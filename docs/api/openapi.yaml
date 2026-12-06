@@ -647,6 +647,127 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { type: about:blank, title: Unprocessable Entity, status: 422, detail: The wallet owner cannot be removed, code: OWNER_CANNOT_BE_REMOVED }
+  /api/v1/wallets/{walletId}/categories:
+    get:
+      operationId: listCategories
+      summary: List wallet categories; owner and members may read
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: includeArchived
+          in: query
+          schema: { type: boolean, default: false }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Categories sorted by normalized name, with pagination metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, size]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Category' }
+                  total: { type: integer, format: int64 }
+                  page: { type: integer }
+                  size: { type: integer }
+              example:
+                items:
+                  - { id: 620be10e-30cd-4afd-b95b-6fbe34236338, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, name: Café, archived: false, version: 0 }
+                total: 1
+                page: 0
+                size: 20
+        '400':
+          description: Invalid pagination
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_PAGE }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '404':
+          description: Wallet absent or inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: WALLET_NOT_FOUND }
+    post:
+      operationId: createCategory
+      summary: Create a category with a wallet-unique NFC/case-insensitive name; owner only
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+            example: { name: Café }
+      responses:
+        '201':
+          description: Category created; spelling is NFC normalized and trimmed
+          headers:
+            ETag:
+              schema: { type: string, example: '"0"' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+              example: { id: 620be10e-30cd-4afd-b95b-6fbe34236338, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, name: Café, archived: false, version: 0 }
+        '400':
+          description: Name empty or too long after trim
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_CATEGORY_NAME }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: Member lacks owner role or CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: OWNER_REQUIRED }
+        '404':
+          description: Wallet absent or inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: WALLET_NOT_FOUND }
+        '409':
+          description: Name already exists or wallet archived
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: CATEGORY_EXISTS }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets
@@ -780,6 +901,15 @@ components:
       in: cookie
       name: ACCESS_TOKEN
   schemas:
+    Category:
+      type: object
+      required: [id, walletId, name, archived, version]
+      properties:
+        id: { type: string, format: uuid }
+        walletId: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        archived: { type: boolean }
+        version: { type: integer, format: int64 }
     BudgetTarget:
       type: object
       required: [code, percentage]

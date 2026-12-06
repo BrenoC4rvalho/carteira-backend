@@ -216,4 +216,25 @@ if (!savedTargets.ok) throw await savedTargets.json();
 const newDistribution = await savedTargets.json() as Distribution;
 ```
 
-As operações de categorias, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
+## Categorias
+
+`listCategories` exige participação na carteira e aceita `includeArchived=false`, `page=0` e `size=20` (1–100); retorna `{ items, total, page, size }`. `createCategory` exige dono e CSRF; `name` tem 1–100 caracteres após trim, normalização NFC e unicidade sem distinguir maiúsculas/minúsculas dentro da carteira. A resposta é `201` com categoria, versão 0 e ETag `"0"`. `Café`, `CAFÉ` e a grafia com acento decomposto são a mesma chave, mas a grafia normalizada é preservada na exibição. Erros: `400 INVALID_PAGE` ou `INVALID_CATEGORY_NAME`, `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED`/`CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 CATEGORY_EXISTS`/`WALLET_ARCHIVED`.
+
+```ts
+type Category = { id: string; walletId: string; name: string; archived: boolean; version: number };
+type CategoryPage = { items: Category[]; total: number; page: number; size: number };
+
+const createdCategory = await authenticatedFetch(`wallets/${walletId}/categories`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf() },
+  body: JSON.stringify({ name: 'Café' }),
+});
+if (createdCategory.status !== 201) throw await createdCategory.json();
+const category = await createdCategory.json() as Category;
+const categoriesResponse = await authenticatedFetch(
+  `wallets/${walletId}/categories?includeArchived=false&page=0&size=20`);
+if (!categoriesResponse.ok) throw await categoriesResponse.json();
+const categories = await categoriesResponse.json() as CategoryPage;
+```
+
+As operações de subcategorias, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
