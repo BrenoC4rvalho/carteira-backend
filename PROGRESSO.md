@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 03, S03-T03B: importação do snapshot de categorias (BUD-02/03).
-- Última verificação: `./mvnw -q verify` passou após S03-T03A, incluindo token de 256 bits, hash persistido, snapshot de nomes e revogação.
-- Próxima ação: escrever teste HTTP de importação no destino, repetição, token expirado/revogado e permissão de dono.
+- Spec 04, S04-T01A: abertura e listagem de contas com diário inicial (ACC-01 parcial).
+- Última verificação: `./mvnw -q verify` passou após S03-T03B, incluindo importação repetida, token expirado/revogado e bloqueio de membro.
+- Próxima ação: escrever teste HTTP de abertura de duas contas e total da carteira, sem tratar saldo inicial como receita.
 
 ## Estado das specs
 
@@ -12,8 +12,8 @@
 | --- | --- | --- |
 | 01 | Concluída | ARQ-01–03; `./mvnw -q verify` passou; tag `spec-01` após o commit de fechamento |
 | 02 | Em andamento | Fluxos de autenticação e carteira implementados; aceites cruzados dependem das próximas specs |
-| 03 | Em andamento | S03-T01 — metas; depois categorias e importação/exportação |
-| 04 | Pendente | Contas e transferências |
+| 03 | Em andamento | Metas/categorias/importação implementadas; BUD-03 exige teste de despesa com subcategoria na Spec 05 antes da tag |
+| 04 | Em andamento | S04-T01A — contas e diário inicial |
 | 05 | Pendente | Movimentações e liquidações |
 | 06 | Pendente | Recorrências, parcelas e alertas |
 | 07 | Pendente | Cartões e faturas |
@@ -41,7 +41,12 @@
 | S03-T02C1 | Criar e listar subcategorias | BUD-03 (subcategoria e FK) | S03-T02B | Concluída | HTTP, normalização e FK composta da categoria |
 | S03-T02C2 | Renomear e arquivar subcategorias | BUD-03 (histórico) | S03-T02C1 | Concluída | HTTP com If-Match e histórico preservado |
 | S03-T03A | Criar e revogar links de exportação | BUD-02/03 (snapshot/token) | S03-T02C2 | Concluída | HTTP, token aleatório e hash, validade e revogação |
-| S03-T03B | Importar snapshot com IDs próprios | BUD-02/03 (importação) | S03-T03A | Em andamento | HTTP, atomicidade, repetição e estado de origem |
+| S03-T03B | Importar snapshot com IDs próprios | BUD-02/03 (importação) | S03-T03A | Concluída | HTTP, atomicidade, repetição e estado de origem |
+| S04-T01A | Abrir e listar contas com saldo inicial no diário | ACC-01 (abertura) | S03-T03B | Em andamento | HTTP e soma SQL até hoje |
+| S04-T01B | Ler conta e extrato com filtros | ACC-01 (leitura) | S04-T01A | Pendente | HTTP e totais independentes dos filtros |
+| S04-T01C | Renomear, arquivar e reativar conta | ACC-03 (arquivo) | S04-T01B | Pendente | HTTP com saldo zero, membro e história |
+| S04-T02A | Transferir entre contas da carteira | ACC-01/02 (par atômico) | S04-T01C | Pendente | HTTP com idempotência, rollback e concorrência |
+| S04-T02B | Listar e reverter transferências | ACC-02 (reversão) | S04-T02A | Pendente | HTTP com duas pernas compensatórias |
 
 ## Entregas verificadas
 
@@ -62,6 +67,7 @@
 - S03-T02C1/BUD-03 parcial: `CategoryIT` falhou inicialmente com 401 na rota inexistente; passou após Flyway V8 e criação/listagem de subcategorias. Testa nome NFC e duplicidade, leitura de membro, 403 em escrita de membro e FK composta rejeitando carteira divergente. `./mvnw -q verify` passou com documentação das rotas.
 - S03-T02C2/BUD-03 parcial: `CategoryIT` falhou inicialmente com 401 no PATCH inexistente; passou após renomeação e arquivo de subcategoria com `If-Match`. A listagem com `includeArchived` preserva o registro, enquanto a listagem padrão o oculta. `./mvnw -q verify` passou com OpenAPI e guia.
 - S03-T03A/BUD-02/03 parcial: `CategoryIT` falhou inicialmente com 401 na exportação inexistente; passou após Flyway V9 e emissão/revogação do link. Testa token de 256 bits, hash persistido em vez de segredo, snapshot imutável após renomear origem e revogação registrada. `./mvnw -q verify` passou com OpenAPI e guia.
+- S03-T03B/BUD-02/03 parcial: `CategoryIT` falhou inicialmente com 401 na importação inexistente; passou após cópia transacional com IDs novos, deduplicação por nome e retorno de itens criados/ignorados. Testa snapshot após renomeação na origem, repetição, token expirado/revogado e 403 para membro. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
 
@@ -73,3 +79,4 @@
 - S02-T02 foi reduzida a login JWT e `/auth/me`; refresh, logout e rate limit estão em S02-T02R, antes das carteiras.
 - S02-T03 foi reduzida a criar/listar/ler carteiras; inclusão de membros está em S02-T03M e remoção/arquivamento em S02-T04.
 - A chave RSA é gerada na inicialização no perfil atual; a leitura obrigatória de segredo persistente no perfil de produção será implementada na Spec 09. Reiniciar a aplicação invalida access tokens atuais nesta fase.
+- A tag `spec-03` fica pendente até a Spec 05 testar vínculo de despesa com subcategoria de outra carteira/categoria, critério BUD-03 cruzado. A mesma regra vale para aceites cruzados da Spec 02.

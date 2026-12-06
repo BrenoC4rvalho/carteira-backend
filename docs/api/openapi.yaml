@@ -1281,6 +1281,87 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 404, code: EXPORT_NOT_FOUND }
+  /api/v1/wallets/{walletId}/category-imports:
+    post:
+      operationId: importCategories
+      summary: Copy snapshot category names to a different wallet; destination owner only
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          description: Destination wallet ID
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, minLength: 43 }
+            example: { token: wHMMv9yZEfpdMXTnR6LPHz0bwn_uBD3w51xMTAswmxM }
+      responses:
+        '200':
+          description: Atomic copy; created have new IDs, ignored are existing or archived
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [created, ignored]
+                properties:
+                  created:
+                    type: array
+                    items: { $ref: '#/components/schemas/ImportedCategory' }
+                  ignored:
+                    type: array
+                    items: { $ref: '#/components/schemas/ImportedCategory' }
+              example:
+                created:
+                  - { id: 3a56fac4-e6a4-485a-9172-7a8dbeb863c1, name: Mercado, status: created }
+                ignored:
+                  - { id: 7f03eb4a-e604-4676-bc89-0b7c490e441c, name: Café, status: existing }
+        '400':
+          description: Missing or blank token
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_EXPORT_TOKEN }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: Member lacks destination owner role or CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: OWNER_REQUIRED }
+        '404':
+          description: Destination wallet inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: WALLET_NOT_FOUND }
+        '409':
+          description: Same source/destination or archived destination
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: SAME_WALLET_IMPORT }
+        '410':
+          description: Token invalid, expired, revoked or source wallet archived
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 410, code: EXPORT_UNAVAILABLE }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets
@@ -1433,6 +1514,13 @@ components:
         name: { type: string, minLength: 1, maxLength: 100 }
         archived: { type: boolean }
         version: { type: integer, format: int64 }
+    ImportedCategory:
+      type: object
+      required: [id, name, status]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status: { type: string, enum: [created, existing, archived] }
     BudgetTarget:
       type: object
       required: [code, percentage]

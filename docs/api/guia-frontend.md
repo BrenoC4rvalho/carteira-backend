@@ -324,4 +324,23 @@ const revokeResponse = await authenticatedFetch(
 if (revokeResponse.status !== 204) throw await revokeResponse.json();
 ```
 
-As operações de importação de categorias, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
+`importCategories` exige ser dono da carteira de destino, CSRF e o token recebido no corpo, nunca na URL da API. O dono da origem não precisa participar do destino e o importador não ganha acesso à origem. A importação copia apenas nomes do snapshot, em uma transação: cria UUIDs novos onde faltar nome normalizado e retorna `{ created, ignored }`, com status `created`, `existing` ou `archived`. Repetir com o mesmo link preserva unicidade; o mesmo link serve para outras carteiras. Destino igual à origem retorna `409 SAME_WALLET_IMPORT`. Token inválido, vencido ou revogado, ou origem arquivada, retorna `410 EXPORT_UNAVAILABLE` sem criar categorias. Outros erros: `400 INVALID_EXPORT_TOKEN`, `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED`/`CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`.
+
+```ts
+const destinationWalletId = '61100000-0000-4000-8000-000000000001'; // ID retornado por createWallet
+const receivedToken = new URLSearchParams(window.location.hash.slice(1)).get('token');
+if (!receivedToken) throw new Error('Token do link ausente');
+const importResponse = await authenticatedFetch(
+  `wallets/${destinationWalletId}/category-imports`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf() },
+    body: JSON.stringify({ token: receivedToken }),
+  });
+if (!importResponse.ok) throw await importResponse.json();
+const imported = await importResponse.json() as {
+  created: { id: string; name: string; status: 'created' }[];
+  ignored: { id: string; name: string; status: 'existing' | 'archived' }[];
+};
+```
+
+As operações de contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

@@ -201,6 +201,72 @@ class CategoryIT {
                 + "where id = ?", Boolean.class, UUID.fromString(id))).isTrue();
     }
 
+    @Test
+    void importUsesNameSnapshotAndPreservesExistingCategory() throws Exception {
+        Browser owner = login(user());
+        Browser destinationOwner = login(user());
+        String source = owner.post("wallets", "{\"name\":\"Origem\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String destination = destinationOwner.post("wallets", "{\"name\":\"Destino\"}")
+                .body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        String sourceCategory = owner.post("wallets/" + source + "/categories",
+                "{\"name\":\"Mercado\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        var export = owner.post("wallets/" + source + "/category-exports",
+                "{\"categoryIds\":[\"" + sourceCategory + "\"]}");
+        String token = export.body().replaceAll(".*\"token\":\"([^\"]+)\".*", "$1");
+        String exportId = export.body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        assertThat(owner.patch("wallets/" + source + "/categories/" + sourceCategory,
+                "{\"name\":\"Feira\"}", "\"0\"").statusCode()).isEqualTo(200);
+
+        String route = "wallets/" + destination + "/category-imports";
+        destinationOwner.csrf();
+        var first = destinationOwner.post(route, "{\"token\":\"" + token + "\"}");
+        assertThat(first.statusCode()).as(first.body()).isEqualTo(200);
+        assertThat(first.body()).contains("Mercado", "created").doesNotContain("Feira");
+        assertThat(first.body()).doesNotContain(sourceCategory);
+        destinationOwner.csrf();
+        var repeated = destinationOwner.post(route, "{\"token\":\"" + token + "\"}");
+        assertThat(repeated.statusCode()).isEqualTo(200);
+        assertThat(repeated.body()).contains("existing");
+        assertThat(destinationOwner.get("wallets/" + destination + "/categories")
+                .body()).contains("Mercado").doesNotContain("Feira");
+
+        owner.csrf();
+        assertThat(owner.delete("wallets/" + source + "/category-exports/" + exportId,
+                null).statusCode()).isEqualTo(204);
+        destinationOwner.csrf();
+        assertThat(destinationOwner.post(route, "{\"token\":\"" + token + "\"}")
+                .statusCode()).isEqualTo(410);
+        assertThat(destinationOwner.get("wallets/" + destination + "/categories")
+                .body()).contains("Mercado");
+
+        owner.csrf();
+        var expiring = owner.post("wallets/" + source + "/category-exports",
+                "{\"categoryIds\":[\"" + sourceCategory + "\"],\"expiresInDays\":1}");
+        String expiringId = expiring.body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String expiringToken = expiring.body().replaceAll(".*\"token\":\"([^\"]+)\".*", "$1");
+        jdbc.update("update category_export set created_at = now() - interval '3 days', "
+                + "expires_at = now() - interval '2 days' where id = ?",
+                UUID.fromString(expiringId));
+        destinationOwner.csrf();
+        assertThat(destinationOwner.post(route, "{\"token\":\"" + expiringToken + "\"}")
+                .statusCode()).isEqualTo(410);
+
+        UUID memberId = user();
+        Browser member = login(memberId);
+        destinationOwner.csrf();
+        assertThat(destinationOwner.post("wallets/" + destination + "/members",
+                "{\"email\":\"" + memberId + "@example.test\"}", "\"0\"")
+                .statusCode()).isEqualTo(201);
+        member.csrf();
+        assertThat(member.post(route, "{\"token\":\"" + token + "\"}")
+                .statusCode()).isEqualTo(403);
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
