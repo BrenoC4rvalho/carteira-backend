@@ -1,0 +1,47 @@
+package br.com.carteira.accounts;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.UUID;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/wallets/{walletId}/bank-accounts")
+class BankAccountController {
+
+    private final BankAccountService accounts;
+
+    BankAccountController(BankAccountService accounts) {
+        this.accounts = accounts;
+    }
+
+    @PostMapping
+    ResponseEntity<BankAccountService.AccountView> create(Authentication authentication,
+            @PathVariable UUID walletId, @RequestBody CreateRequest request) {
+        var account = accounts.create((UUID) authentication.getPrincipal(), walletId,
+                request.name(), request.openingBalance(), request.openingDate(),
+                request.confirmOpening());
+        return ResponseEntity.status(201).eTag(Long.toString(account.version())).body(account);
+    }
+
+    @GetMapping
+    BankAccountService.AccountPage list(Authentication authentication, @PathVariable UUID walletId,
+            @RequestParam(defaultValue = "false") boolean includeArchived,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return accounts.list((UUID) authentication.getPrincipal(), walletId,
+                includeArchived, page, size);
+    }
+
+    record CreateRequest(String name, BigDecimal openingBalance,
+                         LocalDate openingDate, boolean confirmOpening) {
+    }
+}

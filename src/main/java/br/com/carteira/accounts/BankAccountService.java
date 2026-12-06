@@ -1,0 +1,122 @@
+package br.com.carteira.accounts;
+
+import br.com.carteira.ApiException;
+import br.com.carteira.AuditService;
+import br.com.carteira.wallets.WalletAccess;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+class BankAccountService {
+
+    private final JdbcTemplate jdbc;
+    private final WalletAccess access;
+    private final AuditService audit;
+    private final Clock clock;
+
+    BankAccountService(JdbcTemplate jdbc, WalletAccess access, AuditService audit,
+            Clock clock) {
+        this.jdbc = jdbc;
+        this.access = access;
+        this.audit = audit;
+        this.clock = clock;
+    }
+
+    @Transactional
+    AccountView create(UUID actor, UUID walletId, String rawName,
+            BigDecimal openingBalance, LocalDate openingDate, boolean confirmed) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        if (!confirmed) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "OPENING_NOT_CONFIRMED",
+                    "Account opening must be confirmed");
+        }
+        String name = validateName(rawName);
+        BigDecimal balance = openingBalance == null ? new BigDecimal("0.00") : openingBalance;
+        if (balance.scale() > 2 || balance.precision() - balance.scale() > 17) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_AMOUNT",
+                    "Opening balance must fit BRL with two decimal places");
+        }
+        LocalDate today = today(walletId);
+        LocalDate date = openingDate == null ? today : openingDate;
+        if (date.isAfter(today)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_OPENING_DATE",
+                    "Opening date cannot be in the future");
+        }
+        UUID id = UUID.randomUUID();
+        jdbc.update("insert into bank_account "
+                + "(id, wallet_id, name, opening_balance, opening_date) "
+                + "values (?, ?, ?, ?, ?)", id, walletId, name, balance, date);
+        jdbc.update("insert into bank_entry (id, wallet_id, account_id, entry_type, delta, "
+                        + "effective_date, reference_type, reference_id, actor_user_id) "
+                        + "values (?, ?, ?, 'OPENING', ?, ?, 'ACCOUNT_OPENING', ?, ?)",
+                UUID.randomUUID(), walletId, id, balance, date, id, actor);
+        audit.record(actor, walletId, "ACCOUNT_OPENED", "bank_account", id, "{}");
+        return new AccountView(id, walletId, name, "ACTIVE", balance, date,
+                balance, balance.signum() < 0, 0);
+    }
+
+    AccountPage list(UUID actor, UUID walletId, boolean includeArchived, int page, int size) {
+        access.requireMember(actor, walletId);
+        if (page < 0 || size < 1 || size > 100) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PAGE",
+                    "Page must be nonnegative and size must be 1 to 100");
+        }
+        LocalDate today = today(walletId);
+        BigDecimal walletBalance = jdbc.queryForObject("select coalesce(sum(delta), 0) "
+                + "from bank_entry where wallet_id = ? and effective_date <= ?",
+                BigDecimal.class, walletId, today);
+        String where = " from bank_account a where a.wallet_id = ? "
+                + "and (? or a.status = 'ACTIVE')";
+        Long total = jdbc.queryForObject("select count(*)" + where,
+                Long.class, walletId, includeArchived);
+        List<AccountView> items = jdbc.query("select a.id, a.wallet_id, a.name, a.status, "
+                        + "a.opening_balance, a.opening_date, "
+                        + "coalesce((select sum(e.delta) from bank_entry e "
+                        + "where e.wallet_id = a.wallet_id and e.account_id = a.id "
+                        + "and e.effective_date <= ?), 0), a.version" + where
+                        + " order by a.name, a.id limit ? offset ?",
+                (rs, row) -> new AccountView((UUID) rs.getObject(1),
+                        (UUID) rs.getObject(2), rs.getString(3), rs.getString(4),
+                        rs.getBigDecimal(5), rs.getObject(6, LocalDate.class),
+                        rs.getBigDecimal(7), rs.getBigDecimal(7).signum() < 0,
+                        rs.getLong(8)), today, walletId, includeArchived,
+                size, (long) page * size);
+        return new AccountPage(items, total == null ? 0 : total, page, size,
+                walletBalance == null ? BigDecimal.ZERO : walletBalance);
+    }
+
+    private LocalDate today(UUID walletId) {
+        String zone = jdbc.queryForObject("select zone_id from wallet where id = ?",
+                String.class, walletId);
+        return LocalDate.now(clock.withZone(ZoneId.of(zone)));
+    }
+
+    private String validateName(String rawName) {
+        if (rawName == null || rawName.trim().isEmpty() || rawName.trim().length() > 100) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ACCOUNT_NAME",
+                    "Account name must have 1 to 100 characters");
+        }
+        return rawName.trim();
+    }
+
+    record AccountView(UUID id, UUID walletId, String name, String status,
+                       @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal openingBalance,
+                       LocalDate openingDate,
+                       @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal currentBalance,
+                       boolean negativeBalance, long version) {
+    }
+
+    record AccountPage(List<AccountView> items, long total, int page, int size,
+                       @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal walletBalance) {
+    }
+}

@@ -1362,6 +1362,132 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 410, code: EXPORT_UNAVAILABLE }
+  /api/v1/wallets/{walletId}/bank-accounts:
+    get:
+      operationId: listBankAccounts
+      summary: List accounts and the wallet-wide current balance; owner and members
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: includeArchived
+          in: query
+          schema: { type: boolean, default: false }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Paginated accounts; walletBalance always includes all accounts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, size, walletBalance]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/BankAccount' }
+                  total: { type: integer, format: int64 }
+                  page: { type: integer }
+                  size: { type: integer }
+                  walletBalance: { type: string, example: '1100.00' }
+              example:
+                items:
+                  - { id: 6874eefa-de97-41fa-98b3-e06db2c87553, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, name: Banco A, status: ACTIVE, openingBalance: '1000.00', openingDate: '2026-12-06', currentBalance: '1000.00', negativeBalance: false, version: 0 }
+                total: 1
+                page: 0
+                size: 20
+                walletBalance: '1000.00'
+        '400':
+          description: Invalid pagination
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_PAGE }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '404':
+          description: Wallet absent or inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: WALLET_NOT_FOUND }
+    post:
+      operationId: createBankAccount
+      summary: Open an account with an opening journal entry; owner and members
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, confirmOpening]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                openingBalance: { type: string, default: '0.00', example: '1000.00' }
+                openingDate: { type: string, format: date, description: Defaults to wallet-local today }
+                confirmOpening: { type: boolean, enum: [true] }
+            example: { name: Banco A, openingBalance: '1000.00', confirmOpening: true }
+      responses:
+        '201':
+          description: Account and opening entry committed atomically; opening is not income
+          headers:
+            ETag:
+              schema: { type: string, example: '"0"' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BankAccount' }
+              example: { id: 6874eefa-de97-41fa-98b3-e06db2c87553, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, name: Banco A, status: ACTIVE, openingBalance: '1000.00', openingDate: '2026-12-06', currentBalance: '1000.00', negativeBalance: false, version: 0 }
+        '400':
+          description: Invalid name, amount, date or missing confirmation
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: OPENING_NOT_CONFIRMED }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: CSRF_INVALID }
+        '404':
+          description: Wallet absent or inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: WALLET_NOT_FOUND }
+        '409':
+          description: Wallet archived
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: WALLET_ARCHIVED }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets
@@ -1521,6 +1647,19 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         status: { type: string, enum: [created, existing, archived] }
+    BankAccount:
+      type: object
+      required: [id, walletId, name, status, openingBalance, openingDate, currentBalance, negativeBalance, version]
+      properties:
+        id: { type: string, format: uuid }
+        walletId: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        status: { type: string, enum: [ACTIVE, ARCHIVED] }
+        openingBalance: { type: string, example: '1000.00' }
+        openingDate: { type: string, format: date }
+        currentBalance: { type: string, example: '1000.00' }
+        negativeBalance: { type: boolean }
+        version: { type: integer, format: int64 }
     BudgetTarget:
       type: object
       required: [code, percentage]

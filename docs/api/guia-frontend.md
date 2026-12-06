@@ -343,4 +343,29 @@ const imported = await importResponse.json() as {
 };
 ```
 
-As operações de contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
+## Contas bancárias e diário
+
+`createBankAccount` pode ser chamado por dono ou membro da carteira ativa, com CSRF. Envie `name` (1–100 caracteres após trim), `openingBalance` como string decimal com sinal (padrão `"0.00"`), `openingDate` em `YYYY-MM-DD` (padrão: hoje no fuso da carteira; não pode ser futura) e `confirmOpening: true`. A abertura cria um lançamento `OPENING` no diário na mesma transação, mas não conta como receita. `listBankAccounts` aceita `includeArchived=false`, `page=0` e `size=20` (1–100), retorna `{ items, total, page, size, walletBalance }`; o total da carteira inclui todas as contas, independentemente dos filtros da lista. `currentBalance` soma efeitos até hoje local e `negativeBalance` indica saldo negativo. Erros: `400 INVALID_ACCOUNT_NAME`/`INVALID_AMOUNT`/`INVALID_OPENING_DATE`/`OPENING_NOT_CONFIRMED`/`INVALID_PAGE`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`.
+
+```ts
+type BankAccount = { id: string; walletId: string; name: string; status: 'ACTIVE' | 'ARCHIVED';
+  openingBalance: string; openingDate: string; currentBalance: string;
+  negativeBalance: boolean; version: number };
+type BankAccountPage = { items: BankAccount[]; total: number; page: number;
+  size: number; walletBalance: string };
+
+const opened = await authenticatedFetch(`wallets/${walletId}/bank-accounts`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf() },
+  body: JSON.stringify({ name: 'Banco A', openingBalance: '1000.00',
+    confirmOpening: true }),
+});
+if (opened.status !== 201) throw await opened.json();
+const account = await opened.json() as BankAccount;
+const accountList = await authenticatedFetch(
+  `wallets/${walletId}/bank-accounts?includeArchived=false&page=0&size=20`);
+if (!accountList.ok) throw await accountList.json();
+const accountPage = await accountList.json() as BankAccountPage;
+```
+
+As operações de leitura/arquivo de conta, transferências, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
