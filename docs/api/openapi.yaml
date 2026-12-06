@@ -647,6 +647,132 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { type: about:blank, title: Unprocessable Entity, status: 422, detail: The wallet owner cannot be removed, code: OWNER_CANNOT_BE_REMOVED }
+  /api/v1/wallets/{walletId}/budget/targets:
+    get:
+      operationId: getBudgetTargets
+      summary: Read six target percentages, defaulting to 100% financial freedom
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Distribution and version; owner or member
+          headers:
+            ETag:
+              schema: { type: string, example: '"0"' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BudgetTargets' }
+              example:
+                version: 0
+                targets:
+                  - { code: FIXED_COSTS, percentage: 0.00 }
+                  - { code: COMFORT, percentage: 0.00 }
+                  - { code: GOALS, percentage: 0.00 }
+                  - { code: PLEASURES, percentage: 0.00 }
+                  - { code: KNOWLEDGE, percentage: 0.00 }
+                  - { code: FINANCIAL_FREEDOM, percentage: 100.00 }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '404':
+          description: Wallet absent or inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: WALLET_NOT_FOUND }
+    put:
+      operationId: replaceBudgetTargets
+      summary: Atomically replace all six percentages; owner only
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"0"' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targets]
+              properties:
+                targets:
+                  type: array
+                  minItems: 6
+                  maxItems: 6
+                  items: { $ref: '#/components/schemas/BudgetTarget' }
+            example:
+              targets:
+                - { code: FIXED_COSTS, percentage: '0.00' }
+                - { code: COMFORT, percentage: '20.00' }
+                - { code: GOALS, percentage: '0.00' }
+                - { code: PLEASURES, percentage: '0.00' }
+                - { code: KNOWLEDGE, percentage: '0.00' }
+                - { code: FINANCIAL_FREEDOM, percentage: '80.00' }
+      responses:
+        '200':
+          description: New distribution with incremented version and ETag
+          headers:
+            ETag:
+              schema: { type: string, example: '"1"' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BudgetTargets' }
+              example:
+                version: 1
+                targets:
+                  - { code: FIXED_COSTS, percentage: 0.00 }
+                  - { code: COMFORT, percentage: 20.00 }
+                  - { code: GOALS, percentage: 0.00 }
+                  - { code: PLEASURES, percentage: 0.00 }
+                  - { code: KNOWLEDGE, percentage: 0.00 }
+                  - { code: FINANCIAL_FREEDOM, percentage: 80.00 }
+        '400':
+          description: Invalid percentages, missing or repeated code, wrong total, or malformed If-Match
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_TARGETS }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: Member lacks owner role or CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: OWNER_REQUIRED }
+        '404':
+          description: Wallet absent or inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: WALLET_NOT_FOUND }
+        '409':
+          description: Archived wallet or version conflict
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: VERSION_CONFLICT }
 components:
   securitySchemes:
     accessCookie:
@@ -654,6 +780,24 @@ components:
       in: cookie
       name: ACCESS_TOKEN
   schemas:
+    BudgetTarget:
+      type: object
+      required: [code, percentage]
+      properties:
+        code:
+          type: string
+          enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM]
+        percentage: { type: string, pattern: '^([0-9]|[1-9][0-9]|100)(\\.[0-9]{1,2})?$', example: '20.00' }
+    BudgetTargets:
+      type: object
+      required: [targets, version]
+      properties:
+        targets:
+          type: array
+          minItems: 6
+          maxItems: 6
+          items: { $ref: '#/components/schemas/BudgetTarget' }
+        version: { type: integer, format: int64 }
     Wallet:
       type: object
       required: [id, ownerId, name, zoneId, archived, version]

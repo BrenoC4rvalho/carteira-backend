@@ -182,4 +182,38 @@ const archived = await authenticatedFetch(`wallets/${walletId}`, {
 if (archived.status !== 204) throw await archived.json();
 ```
 
-As operações de orçamento, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
+## Metas da carteira
+
+`getBudgetTargets` exige autenticação e participação na carteira; sem distribuição gravada, retorna os seis códigos com `FINANCIAL_FREEDOM=100.00`, demais `0.00`, versão 0 e ETag `"0"`. `replaceBudgetTargets` exige dono, CSRF e `If-Match` atual. Envie os seis códigos exatamente uma vez, cada percentual entre 0 e 100 com no máximo duas casas, somando exatamente 100.00. A troca é atômica e incrementa a versão; gasto poderá exceder a meta. Os percentuais são strings decimais. Respostas: `200`; `400 INVALID_TARGETS` ou `INVALID_VERSION`; `401 UNAUTHENTICATED`; `403 OWNER_REQUIRED` ou `CSRF_INVALID`; `404 WALLET_NOT_FOUND`; `409 VERSION_CONFLICT` ou `WALLET_ARCHIVED`.
+
+```ts
+type TargetCode = 'FIXED_COSTS' | 'COMFORT' | 'GOALS' | 'PLEASURES'
+  | 'KNOWLEDGE' | 'FINANCIAL_FREEDOM';
+type Target = { code: TargetCode; percentage: string };
+type Distribution = { targets: Target[]; version: number };
+
+const targetRoute = `wallets/${walletId}/budget/targets`;
+const currentTargets = await authenticatedFetch(targetRoute);
+if (!currentTargets.ok) throw await currentTargets.json();
+const etag = currentTargets.headers.get('ETag');
+if (!etag) throw new Error('ETag ausente');
+const currentDistribution = await currentTargets.json() as Distribution;
+const replacement: Target[] = [
+  { code: 'FIXED_COSTS', percentage: '0.00' },
+  { code: 'COMFORT', percentage: '20.00' },
+  { code: 'GOALS', percentage: '0.00' },
+  { code: 'PLEASURES', percentage: '0.00' },
+  { code: 'KNOWLEDGE', percentage: '0.00' },
+  { code: 'FINANCIAL_FREEDOM', percentage: '80.00' },
+];
+const savedTargets = await authenticatedFetch(targetRoute, {
+  method: 'PUT',
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+    'If-Match': etag },
+  body: JSON.stringify({ targets: replacement }),
+});
+if (!savedTargets.ok) throw await savedTargets.json();
+const newDistribution = await savedTargets.json() as Distribution;
+```
+
+As operações de categorias, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

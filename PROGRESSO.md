@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 03, S03-T01: distribuição versionada das seis metas por carteira (BUD-01).
-- Última verificação: `./mvnw -q verify` passou após S02-T04, incluindo revogação de membro com JWT ainda válido, controle de versão e leitura de carteira arquivada.
-- Próxima ação: escrever teste de integração da distribuição padrão, isolamento e concorrência antes da implementação.
+- Spec 03, S03-T02: categorias e subcategorias (BUD-03).
+- Última verificação: `./mvnw -q verify` passou após S03-T01, incluindo metas padrão, isolamento, soma exata, códigos repetidos e escritas concorrentes.
+- Próxima ação: escrever teste HTTP/SQL de normalização, permissão de dono, arquivamento e vínculo de subcategoria.
 
 ## Estado das specs
 
@@ -35,8 +35,8 @@
 | S02-T03 | Criar, listar e ler carteiras | AUTH-02, AUTH-03 (isolamento) | S02-T02R | Concluída | HTTP de dono e estranho |
 | S02-T03M | Incluir e listar membros | AUTH-02 | S02-T03 | Concluída | HTTP de dono, membro e estranho |
 | S02-T04 | Revogação de membro e arquivamento | AUTH-02, AUTH-03 | S02-T03M | Concluída | HTTP com JWT válido após remoção, arquivo e versão |
-| S03-T01 | Metas fixas e distribuição atômica versionada | BUD-01 | S02-T04 | Em andamento | Testcontainer: padrão, isolamento, validação e concorrência |
-| S03-T02 | Categorias e subcategorias | BUD-03 (classificação) | S03-T01 | Pendente | HTTP e FKs de carteira/categoria |
+| S03-T01 | Metas fixas e distribuição atômica versionada | BUD-01 | S02-T04 | Concluída | Testcontainer: padrão, isolamento, validação e concorrência |
+| S03-T02 | Categorias e subcategorias | BUD-03 (classificação) | S03-T01 | Em andamento | HTTP e FKs de carteira/categoria |
 | S03-T03 | Exportação e importação de categorias | BUD-02, BUD-03 | S03-T02 | Pendente | Snapshot, token, idempotência e revogação |
 
 ## Entregas verificadas
@@ -52,6 +52,7 @@
 - S02-T03/AUTH-02/03 parcial: `WalletAccessIT` falhou inicialmente com 401 ao criar carteira; passou após Flyway V6 e as rotas de criação, listagem e leitura. O dono vem do JWT e um usuário sem vínculo recebe 404 no detalhe e não vê a carteira na lista. `./mvnw -q verify` passou com documentação das três operações.
 - S02-T03M/AUTH-02 parcial: `WalletAccessIT` falhou inicialmente com 403 ao incluir membro; passou após operações de inclusão/listagem. Dono usa `If-Match`, membro ganha leitura, membro não inclui terceiros e estranho permanece 404. `./mvnw -q verify` passou com OpenAPI e guia atualizados.
 - S02-T04/AUTH-02/03 parcial: `WalletAccessIT` falhou inicialmente em PATCH ainda inexistente; passou após adicionar renomeação, remoção e arquivamento. Usuário removido perde leitura mesmo com JWT válido; membros não administram; carteira arquivada mantém leitura histórica e rejeita alterações. `./mvnw -q verify` passou, com OpenAPI e guia atualizados.
+- S03-T01/BUD-01: `BudgetTargetsIT` falhou inicialmente com 401 no caminho inexistente; passou após Flyway V7, restrições SQL de faixa/soma e troca transacional com bloqueio da carteira. Verifica padrão, isolamento, 99,99% e 100,01%, código duplicado, `If-Match` e duas escritas concorrentes; uma vence, outra recebe 409. `./mvnw -q verify` passou com documentação das rotas.
 
 ## Decisões e bloqueios
 
