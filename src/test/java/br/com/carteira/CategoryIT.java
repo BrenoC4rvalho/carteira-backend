@@ -1,6 +1,7 @@
 package br.com.carteira;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.CookieManager;
 import java.net.CookiePolicy;
@@ -94,6 +95,45 @@ class CategoryIT {
         owner.csrf();
         assertThat(owner.patch(path, "{\"name\":\"Reviver\"}", "\"2\"")
                 .statusCode()).isEqualTo(409);
+    }
+
+    @Test
+    void subcategoriesAreScopedToTheirParentAndWallet() throws Exception {
+        UUID ownerId = user();
+        UUID memberId = user();
+        Browser owner = login(ownerId);
+        Browser member = login(memberId);
+        String firstWallet = owner.post("wallets", "{\"name\":\"Primeira\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        String secondWallet = owner.post("wallets", "{\"name\":\"Segunda\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        assertThat(owner.post("wallets/" + firstWallet + "/members",
+                "{\"email\":\"" + memberId + "@example.test\"}", "\"0\"")
+                .statusCode()).isEqualTo(201);
+        owner.csrf();
+        String categoryId = owner.post("wallets/" + firstWallet + "/categories",
+                "{\"name\":\"Alimentação\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String path = "wallets/" + firstWallet + "/categories/" + categoryId
+                + "/subcategories";
+        owner.csrf();
+        var created = owner.post(path, "{\"name\":\"  Caf\\u00e9  \"}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        assertThat(created.body()).contains("Café", categoryId);
+        assertThat(member.get(path).body()).contains("Café");
+        owner.csrf();
+        assertThat(owner.post(path, "{\"name\":\"CAFE\\u0301\"}").statusCode())
+                .isEqualTo(409);
+        member.csrf();
+        assertThat(member.post(path, "{\"name\":\"Outra\"}").statusCode())
+                .isEqualTo(403);
+        assertThatThrownBy(() -> jdbc.update("insert into subcategory "
+                        + "(id, wallet_id, category_id, name, normalized_name) "
+                        + "values (?, ?, ?, ?, ?)", UUID.randomUUID(),
+                UUID.fromString(secondWallet), UUID.fromString(categoryId), "X", "x"))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 
     private UUID user() {

@@ -894,6 +894,135 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 409, code: VERSION_CONFLICT }
+  /api/v1/wallets/{walletId}/categories/{categoryId}/subcategories:
+    get:
+      operationId: listSubcategories
+      summary: List subcategories of a category; owner and members may read
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: categoryId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: includeArchived
+          in: query
+          schema: { type: boolean, default: false }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Paginated subcategories sorted by normalized name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, size]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Subcategory' }
+                  total: { type: integer, format: int64 }
+                  page: { type: integer }
+                  size: { type: integer }
+              example:
+                items:
+                  - { id: 626cf96a-3789-490a-aa49-42f6f6438bc3, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, categoryId: 620be10e-30cd-4afd-b95b-6fbe34236338, name: Café, archived: false, version: 0 }
+                total: 1
+                page: 0
+                size: 20
+        '400':
+          description: Invalid pagination
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_PAGE }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '404':
+          description: Wallet inaccessible or category not in wallet
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: CATEGORY_NOT_FOUND }
+    post:
+      operationId: createSubcategory
+      summary: Create a subcategory in an active parent category; owner only
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: categoryId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+            example: { name: Café }
+      responses:
+        '201':
+          description: Subcategory created with version 0
+          headers:
+            ETag:
+              schema: { type: string, example: '"0"' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Subcategory' }
+              example: { id: 626cf96a-3789-490a-aa49-42f6f6438bc3, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, categoryId: 620be10e-30cd-4afd-b95b-6fbe34236338, name: Café, archived: false, version: 0 }
+        '400':
+          description: Name empty or too long after trim
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_CATEGORY_NAME }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: Member lacks owner role or CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: OWNER_REQUIRED }
+        '404':
+          description: Wallet inaccessible or category not in wallet
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: CATEGORY_NOT_FOUND }
+        '409':
+          description: Normalized name already exists or category/wallet archived
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: SUBCATEGORY_EXISTS }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets
@@ -1033,6 +1162,16 @@ components:
       properties:
         id: { type: string, format: uuid }
         walletId: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        archived: { type: boolean }
+        version: { type: integer, format: int64 }
+    Subcategory:
+      type: object
+      required: [id, walletId, categoryId, name, archived, version]
+      properties:
+        id: { type: string, format: uuid }
+        walletId: { type: string, format: uuid }
+        categoryId: { type: string, format: uuid }
         name: { type: string, minLength: 1, maxLength: 100 }
         archived: { type: boolean }
         version: { type: integer, format: int64 }

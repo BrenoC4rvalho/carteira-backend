@@ -257,4 +257,27 @@ const archivedCategory = await authenticatedFetch(categoryRoute, {
 if (archivedCategory.status !== 204) throw await archivedCategory.json();
 ```
 
-As operações de subcategorias, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
+## Subcategorias
+
+`listSubcategories` exige participação na carteira e categoria correspondente; aceita `includeArchived=false`, `page=0` e `size=20` (1–100) e devolve `{ items, total, page, size }`. `createSubcategory` exige dono, CSRF, carteira e categoria ativas. O nome é NFC, 1–100 caracteres após trim e único sem distinção de caixa dentro da categoria. A resposta é `201`, ETag `"0"`, UUID e IDs da carteira/categoria. Erros: `400 INVALID_PAGE`/`INVALID_CATEGORY_NAME`, `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED`/`CSRF_INVALID`, `404 WALLET_NOT_FOUND`/`CATEGORY_NOT_FOUND`, `409 SUBCATEGORY_EXISTS`/`CATEGORY_ARCHIVED`/`WALLET_ARCHIVED`.
+
+```ts
+type Subcategory = { id: string; walletId: string; categoryId: string;
+  name: string; archived: boolean; version: number };
+type SubcategoryPage = { items: Subcategory[]; total: number; page: number; size: number };
+
+const subcategoryRoute = `wallets/${walletId}/categories/${category.id}/subcategories`;
+const createdSubcategory = await authenticatedFetch(subcategoryRoute, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf() },
+  body: JSON.stringify({ name: 'Café' }),
+});
+if (createdSubcategory.status !== 201) throw await createdSubcategory.json();
+const subcategory = await createdSubcategory.json() as Subcategory;
+const subcategoryResponse = await authenticatedFetch(
+  `${subcategoryRoute}?includeArchived=false&page=0&size=20`);
+if (!subcategoryResponse.ok) throw await subcategoryResponse.json();
+const subcategories = await subcategoryResponse.json() as SubcategoryPage;
+```
+
+As operações de alteração/arquivamento de subcategorias, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 03, S03-T02C: subcategorias (BUD-03 parcial).
-- Última verificação: `./mvnw -q verify` passou após S03-T02B, incluindo renomeação e arquivamento com ETag.
-- Próxima ação: escrever teste HTTP de subcategorias e migração com FK composta para a categoria da mesma carteira.
+- Spec 03, S03-T02C2: renomear e arquivar subcategorias (BUD-03 parcial).
+- Última verificação: `./mvnw -q verify` passou após S03-T02C1, incluindo FK composta que rejeita categoria de outra carteira.
+- Próxima ação: escrever teste HTTP de alteração/arquivo versionados de subcategoria.
 
 ## Estado das specs
 
@@ -38,8 +38,9 @@
 | S03-T01 | Metas fixas e distribuição atômica versionada | BUD-01 | S02-T04 | Concluída | Testcontainer: padrão, isolamento, validação e concorrência |
 | S03-T02A | Criar e listar categorias normalizadas | BUD-03 (categoria e permissão) | S03-T01 | Concluída | HTTP com dono, membro, duplicata e normalização |
 | S03-T02B | Renomear e arquivar categorias | BUD-03 (histórico) | S03-T02A | Concluída | HTTP com If-Match e vínculo preservado |
-| S03-T02C | CRUD e arquivo de subcategorias | BUD-03 (subcategoria) | S03-T02B | Em andamento | HTTP e FK composta da categoria |
-| S03-T03 | Exportação e importação de categorias | BUD-02, BUD-03 | S03-T02C | Pendente | Snapshot, token, idempotência e revogação |
+| S03-T02C1 | Criar e listar subcategorias | BUD-03 (subcategoria e FK) | S03-T02B | Concluída | HTTP, normalização e FK composta da categoria |
+| S03-T02C2 | Renomear e arquivar subcategorias | BUD-03 (histórico) | S03-T02C1 | Em andamento | HTTP com If-Match e histórico preservado |
+| S03-T03 | Exportação e importação de categorias | BUD-02, BUD-03 | S03-T02C2 | Pendente | Snapshot, token, idempotência e revogação |
 
 ## Entregas verificadas
 
@@ -57,6 +58,7 @@
 - S03-T01/BUD-01: `BudgetTargetsIT` falhou inicialmente com 401 no caminho inexistente; passou após Flyway V7, restrições SQL de faixa/soma e troca transacional com bloqueio da carteira. Verifica padrão, isolamento, 99,99% e 100,01%, código duplicado, `If-Match` e duas escritas concorrentes; uma vence, outra recebe 409. `./mvnw -q verify` passou com documentação das rotas.
 - S03-T02A/BUD-03 parcial: `CategoryIT` falhou inicialmente com 401 no caminho inexistente; passou após serviço transacional e rotas de criação/listagem. Confirma NFC, unicidade por carteira sem distinção de caixa, leitura de membro e 403 ao tentar criar. `./mvnw -q verify` passou com OpenAPI e guia.
 - S03-T02B/BUD-03 parcial: `CategoryIT` falhou inicialmente com 401 no PATCH inexistente; passou após renomeação e arquivamento transacionais com `If-Match`. A categoria arquivada deixa a lista padrão, permanece no histórico e recusa nova alteração. `./mvnw -q verify` passou com OpenAPI e guia.
+- S03-T02C1/BUD-03 parcial: `CategoryIT` falhou inicialmente com 401 na rota inexistente; passou após Flyway V8 e criação/listagem de subcategorias. Testa nome NFC e duplicidade, leitura de membro, 403 em escrita de membro e FK composta rejeitando carteira divergente. `./mvnw -q verify` passou com documentação das rotas.
 
 ## Decisões e bloqueios
 
