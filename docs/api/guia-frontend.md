@@ -1,6 +1,6 @@
 # Guia de integração do frontend
 
-Este guia acompanha a [referência OpenAPI](openapi.yaml). A API ainda não expõe rotas de produto; cada rota e seu fluxo serão acrescentados no mesmo commit da implementação.
+Este guia acompanha a [referência OpenAPI](openapi.yaml). As operações disponíveis agora são `getCsrfToken` e `registerUser`.
 
 ## Convenções do contrato
 
@@ -23,4 +23,21 @@ async function apiFetch(path: string, init: RequestInit = {}): Promise<Response>
 }
 ```
 
-As sequências de autenticação, carteiras, orçamento, contas, movimentações, séries, cartões e visão mensal serão descritas quando as respectivas operações existirem no OpenAPI.
+## Cadastro
+
+`getCsrfToken` é público e retorna o cookie `XSRF-TOKEN` e o mesmo valor no JSON. Envie esse valor no cabeçalho `X-XSRF-TOKEN` ao chamar `registerUser`. O cadastro devolve `201` com `id` e e-mail normalizado; ele ainda não autentica o navegador. Falha de CSRF retorna `403 CSRF_INVALID`, senha fora de 12–72 bytes retorna `400 INVALID_PASSWORD`, e e-mail repetido retorna `409 EMAIL_ALREADY_REGISTERED`.
+
+```ts
+const csrfResponse = await apiFetch('auth/csrf');
+const { token } = await csrfResponse.json() as { token: string };
+
+const registration = await apiFetch('auth/register', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token },
+  body: JSON.stringify({ email: 'ana@example.test', password: 'senha-ficticia-longa' }),
+});
+if (!registration.ok) throw await registration.json();
+const user = await registration.json() as { id: string; email: string };
+```
+
+As sequências de login, carteiras, orçamento, contas, movimentações, séries, cartões e visão mensal serão descritas quando as respectivas operações existirem no OpenAPI.

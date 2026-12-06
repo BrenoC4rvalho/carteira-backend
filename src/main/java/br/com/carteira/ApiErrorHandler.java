@@ -5,6 +5,8 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.http.HttpStatus;
 
 @RestControllerAdvice
 public class ApiErrorHandler {
@@ -22,7 +24,16 @@ public class ApiErrorHandler {
     @ExceptionHandler(IdempotencyConflictException.class)
     public ResponseEntity<ProblemDetail> handleIdempotencyConflict(
             IdempotencyConflictException exception) {
-        return handleApiException(new ApiException(org.springframework.http.HttpStatus.CONFLICT,
+        return handleApiException(new ApiException(HttpStatus.CONFLICT,
                 "IDEMPOTENCY_KEY_CONFLICT", exception.getMessage()));
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ProblemDetail> handleValidation(
+            MethodArgumentNotValidException exception) {
+        String field = exception.getBindingResult().getFieldErrors().isEmpty()
+                ? "request" : exception.getBindingResult().getFieldErrors().getFirst().getField();
+        return handleApiException(new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST",
+                "Invalid field: " + field));
     }
 }
