@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 04, S04-T01C2: arquivamento e reativação de conta (ACC-03 parcial).
-- Última verificação: `./mvnw -q verify` passou após S04-T01C1, incluindo renomeação versionada sem alterar abertura.
-- Próxima ação: escrever teste HTTP de arquivo com saldo zero, proibição de membro e leitura histórica.
+- Spec 04, S04-T02A: transferência entre contas (ACC-01/02 parcial).
+- Última verificação: `./mvnw -q verify` passou após S04-T01C2, incluindo proibição de arquivo com saldo, permissão do dono e leitura histórica.
+- Próxima ação: escrever teste HTTP de transferência atômica com débito/crédito e total constante, cobrindo repetição e carteira cruzada.
 
 ## Estado das specs
 
@@ -45,8 +45,8 @@
 | S04-T01A | Abrir e listar contas com saldo inicial no diário | ACC-01 (abertura) | S03-T03B | Concluída | HTTP e soma SQL até hoje |
 | S04-T01B | Ler conta e extrato com filtros | ACC-01 (leitura) | S04-T01A | Concluída | HTTP e totais independentes dos filtros |
 | S04-T01C1 | Renomear conta versionada | ACC-03 (dados fixos) | S04-T01B | Concluída | HTTP com If-Match e imutabilidade da abertura |
-| S04-T01C2 | Arquivar e reativar conta | ACC-03 (arquivo) | S04-T01C1 | Em andamento | HTTP com saldo zero, membro e história |
-| S04-T02A | Transferir entre contas da carteira | ACC-01/02 (par atômico) | S04-T01C2 | Pendente | HTTP com idempotência, rollback e concorrência |
+| S04-T01C2 | Arquivar e reativar conta | ACC-03 (arquivo) | S04-T01C1 | Concluída | HTTP com saldo zero, membro e história |
+| S04-T02A | Transferir entre contas da carteira | ACC-01/02 (par atômico) | S04-T01C2 | Em andamento | HTTP com idempotência, rollback e concorrência |
 | S04-T02B | Listar e reverter transferências | ACC-02 (reversão) | S04-T02A | Pendente | HTTP com duas pernas compensatórias |
 
 ## Entregas verificadas
@@ -72,6 +72,7 @@
 - S04-T01A/ACC-01 parcial: `BankAccountsIT` falhou inicialmente com 401 na rota inexistente; passou após Flyway V10 e abertura que grava `OPENING` no diário junto da conta. Duas contas de R$ 1.000,00 e R$ 100,00 somam R$ 1.100,00 pelo diário até hoje local, sem tipo de receita. `./mvnw -q verify` passou com OpenAPI e guia.
 - S04-T01B/ACC-01 parcial: `BankAccountsIT` falhou inicialmente na leitura de conta ainda não implementada; passou após GET individual e extrato filtrável por datas. O extrato de abertura exibe `OPENING`; filtro vazio não altera o total global. `./mvnw -q verify` passou com OpenAPI e guia.
 - S04-T01C1/ACC-03 parcial: `BankAccountsIT` falhou inicialmente no PATCH inexistente; passou após renomeação com `If-Match`, transação e auditoria. Saldo inicial permanece fixo e versão antiga retorna 409. `./mvnw -q verify` passou com OpenAPI e guia.
+- S04-T01C2/ACC-03 parcial: `BankAccountsIT` falhou inicialmente no DELETE inexistente; passou após arquivo com saldo zero e reativação por dono, ambos versionados. Membro recebe 403; conta com saldo não é arquivada; histórico e extrato permanecem legíveis. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
 

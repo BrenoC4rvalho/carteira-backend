@@ -166,6 +166,57 @@ class BankAccountService {
         return get(actor, walletId, accountId);
     }
 
+    @Transactional
+    void archive(UUID actor, UUID walletId, UUID accountId, String ifMatch) {
+        access.requireOwner(actor, walletId);
+        access.requireActive(walletId);
+        AccountState state = lockState(walletId, accountId);
+        if (!state.status().equals("ACTIVE")) {
+            throw new ApiException(HttpStatus.CONFLICT, "ACCOUNT_ARCHIVED",
+                    "Bank account is archived");
+        }
+        VersionGuard.check(ifMatch, state.version());
+        BigDecimal balance = jdbc.queryForObject("select coalesce(sum(delta), 0) "
+                        + "from bank_entry where wallet_id = ? and account_id = ? "
+                        + "and effective_date <= ?", BigDecimal.class,
+                walletId, accountId, today(walletId));
+        if (balance != null && balance.signum() != 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "ACCOUNT_BALANCE_NOT_ZERO",
+                    "Only zero-balance accounts can be archived");
+        }
+        jdbc.update("update bank_account set status = 'ARCHIVED', version = version + 1 "
+                + "where wallet_id = ? and id = ?", walletId, accountId);
+        audit.record(actor, walletId, "ACCOUNT_ARCHIVED", "bank_account", accountId, "{}");
+    }
+
+    @Transactional
+    AccountView reactivate(UUID actor, UUID walletId, UUID accountId, String ifMatch) {
+        access.requireOwner(actor, walletId);
+        access.requireActive(walletId);
+        AccountState state = lockState(walletId, accountId);
+        if (!state.status().equals("ARCHIVED")) {
+            throw new ApiException(HttpStatus.CONFLICT, "ACCOUNT_ACTIVE",
+                    "Bank account is already active");
+        }
+        VersionGuard.check(ifMatch, state.version());
+        jdbc.update("update bank_account set status = 'ACTIVE', version = version + 1 "
+                + "where wallet_id = ? and id = ?", walletId, accountId);
+        audit.record(actor, walletId, "ACCOUNT_REACTIVATED", "bank_account", accountId, "{}");
+        return get(actor, walletId, accountId);
+    }
+
+    private AccountState lockState(UUID walletId, UUID accountId) {
+        List<AccountState> states = jdbc.query("select version, status from bank_account "
+                        + "where wallet_id = ? and id = ? for update",
+                (rs, row) -> new AccountState(rs.getLong(1), rs.getString(2)),
+                walletId, accountId);
+        if (states.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND",
+                    "Bank account not found");
+        }
+        return states.getFirst();
+    }
+
     private LocalDate today(UUID walletId) {
         String zone = jdbc.queryForObject("select zone_id from wallet where id = ?",
                 String.class, walletId);

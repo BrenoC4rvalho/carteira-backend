@@ -1595,6 +1595,122 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 409, code: VERSION_CONFLICT }
+    delete:
+      operationId: archiveBankAccount
+      summary: Archive a zero-balance account; owner only; history remains readable
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"0"' }
+      responses:
+        '204':
+          description: Account archived; no response body
+        '400':
+          description: Malformed If-Match
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_VERSION }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: Member lacks owner role or CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: OWNER_REQUIRED }
+        '404':
+          description: Wallet inaccessible or account not in wallet
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: ACCOUNT_NOT_FOUND }
+        '409':
+          description: Nonzero balance, already archived, wallet archived or stale version
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: ACCOUNT_BALANCE_NOT_ZERO }
+  /api/v1/wallets/{walletId}/bank-accounts/{accountId}/reactivate:
+    post:
+      operationId: reactivateBankAccount
+      summary: Reactivate an archived account; owner only
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"1"' }
+      responses:
+        '200':
+          description: Active account with incremented version
+          headers:
+            ETag:
+              schema: { type: string, example: '"2"' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BankAccount' }
+              example: { id: 6874eefa-de97-41fa-98b3-e06db2c87553, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, name: Banco A, status: ACTIVE, openingBalance: '0.00', openingDate: '2026-12-06', currentBalance: '0.00', negativeBalance: false, version: 2 }
+        '400':
+          description: Malformed If-Match
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_VERSION }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: Member lacks owner role or CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: OWNER_REQUIRED }
+        '404':
+          description: Wallet inaccessible or account not in wallet
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: ACCOUNT_NOT_FOUND }
+        '409':
+          description: Account already active, wallet archived or stale version
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: ACCOUNT_ACTIVE }
   /api/v1/wallets/{walletId}/bank-accounts/{accountId}/entries:
     get:
       operationId: listBankEntries

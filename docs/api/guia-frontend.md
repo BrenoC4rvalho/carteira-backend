@@ -398,4 +398,31 @@ const renamedAccount = await authenticatedFetch(
 if (!renamedAccount.ok) throw await renamedAccount.json();
 ```
 
+`archiveBankAccount` e `reactivateBankAccount` exigem dono, CSRF e o ETag atual da conta em `If-Match`. O arquivo é lógico, só aceita saldo atual exatamente zero, devolve `204` sem corpo e mantém `getBankAccount`/`listBankEntries` acessíveis. A conta arquivada sai da lista padrão, mas aparece com `includeArchived=true`; não pode receber novos efeitos bancários. Reativar retorna `200`, conta `ACTIVE` e novo ETag. Erros: `400 INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED`/`CSRF_INVALID`, `404 ACCOUNT_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 ACCOUNT_BALANCE_NOT_ZERO`/`ACCOUNT_ARCHIVED`/`ACCOUNT_ACTIVE`/`VERSION_CONFLICT`/`WALLET_ARCHIVED`.
+
+```ts
+const emptyAccountId = '62200000-0000-4000-8000-000000000001'; // conta com saldo zero
+const emptyDetail = await authenticatedFetch(
+  `wallets/${walletId}/bank-accounts/${emptyAccountId}`);
+if (!emptyDetail.ok) throw await emptyDetail.json();
+const emptyEtag = emptyDetail.headers.get('ETag');
+if (!emptyEtag) throw new Error('ETag ausente');
+const archiveResponse = await authenticatedFetch(
+  `wallets/${walletId}/bank-accounts/${emptyAccountId}`, {
+    method: 'DELETE',
+    headers: { 'X-XSRF-TOKEN': await getCsrf(), 'If-Match': emptyEtag },
+  });
+if (archiveResponse.status !== 204) throw await archiveResponse.json();
+const archivedDetail = await authenticatedFetch(
+  `wallets/${walletId}/bank-accounts/${emptyAccountId}`);
+const archivedEtag = archivedDetail.headers.get('ETag');
+if (!archivedEtag) throw new Error('ETag ausente');
+const reactivateResponse = await authenticatedFetch(
+  `wallets/${walletId}/bank-accounts/${emptyAccountId}/reactivate`, {
+    method: 'POST',
+    headers: { 'X-XSRF-TOKEN': await getCsrf(), 'If-Match': archivedEtag },
+  });
+if (!reactivateResponse.ok) throw await reactivateResponse.json();
+```
+
 As operações de leitura/arquivo de conta, transferências, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

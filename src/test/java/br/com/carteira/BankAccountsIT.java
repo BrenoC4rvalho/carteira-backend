@@ -97,6 +97,46 @@ class BankAccountsIT {
         assertThat(owner.get(route).body()).contains("Renomeada", "500.00");
     }
 
+    @Test
+    void onlyOwnerArchivesZeroBalanceAccountAndHistoryRemainsReadable() throws Exception {
+        UUID memberId = user();
+        Browser owner = login(user());
+        Browser member = login(memberId);
+        String walletId = owner.post("wallets", "{\"name\":\"Casa\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        assertThat(owner.post("wallets/" + walletId + "/members",
+                "{\"email\":\"" + memberId + "@example.test\"}", "\"0\"")
+                .statusCode()).isEqualTo(201);
+        String accountsPath = "wallets/" + walletId + "/bank-accounts";
+        owner.csrf();
+        String fundedId = owner.post(accountsPath,
+                "{\"name\":\"Com saldo\",\"openingBalance\":\"10.00\","
+                        + "\"confirmOpening\":true}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        assertThat(owner.delete(accountsPath + "/" + fundedId, "\"0\"")
+                .statusCode()).isEqualTo(409);
+        owner.csrf();
+        String emptyId = owner.post(accountsPath,
+                "{\"name\":\"Sem saldo\",\"confirmOpening\":true}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String route = accountsPath + "/" + emptyId;
+        member.csrf();
+        assertThat(member.delete(route, "\"0\"").statusCode()).isEqualTo(403);
+        owner.csrf();
+        assertThat(owner.delete(route, "\"0\"").statusCode()).isEqualTo(204);
+        assertThat(owner.get(route).body()).contains("ARCHIVED");
+        assertThat(owner.get(route + "/entries").body()).contains("OPENING");
+        assertThat(owner.get(accountsPath).body()).doesNotContain(emptyId);
+        assertThat(owner.get(accountsPath + "?includeArchived=true").body())
+                .contains(emptyId);
+        owner.csrf();
+        var reactivated = owner.post(route + "/reactivate", "{}", "\"1\"");
+        assertThat(reactivated.statusCode()).as(reactivated.body()).isEqualTo(200);
+        assertThat(reactivated.body()).contains("ACTIVE", "\"version\":2");
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
@@ -137,10 +177,17 @@ class BankAccountsIT {
         }
 
         HttpResponse<String> post(String path, String json) throws Exception {
-            return client.send(HttpRequest.newBuilder(base.resolve(path))
+            return post(path, json, null);
+        }
+
+        HttpResponse<String> post(String path, String json, String version) throws Exception {
+            var request = HttpRequest.newBuilder(base.resolve(path))
                     .header("Content-Type", "application/json")
-                    .header("X-XSRF-TOKEN", csrf)
-                    .POST(HttpRequest.BodyPublishers.ofString(json)).build(),
+                    .header("X-XSRF-TOKEN", csrf);
+            if (version != null) {
+                request.header("If-Match", version);
+            }
+            return client.send(request.POST(HttpRequest.BodyPublishers.ofString(json)).build(),
                     HttpResponse.BodyHandlers.ofString());
         }
 
@@ -150,6 +197,12 @@ class BankAccountsIT {
                     .header("X-XSRF-TOKEN", csrf).header("If-Match", version)
                     .method("PATCH", HttpRequest.BodyPublishers.ofString(json)).build(),
                     HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> delete(String path, String version) throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("X-XSRF-TOKEN", csrf).header("If-Match", version)
+                    .DELETE().build(), HttpResponse.BodyHandlers.ofString());
         }
     }
 }

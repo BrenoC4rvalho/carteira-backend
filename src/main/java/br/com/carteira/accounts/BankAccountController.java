@@ -6,6 +6,7 @@ import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -68,6 +69,23 @@ class BankAccountController {
             @RequestBody RenameRequest request) {
         var account = accounts.rename((UUID) authentication.getPrincipal(), walletId,
                 accountId, request.name(), ifMatch);
+        return ResponseEntity.ok().eTag(Long.toString(account.version())).body(account);
+    }
+
+    @DeleteMapping("/{accountId}")
+    ResponseEntity<Void> archive(Authentication authentication, @PathVariable UUID walletId,
+            @PathVariable UUID accountId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch) {
+        accounts.archive((UUID) authentication.getPrincipal(), walletId, accountId, ifMatch);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{accountId}/reactivate")
+    ResponseEntity<BankAccountService.AccountView> reactivate(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID accountId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch) {
+        var account = accounts.reactivate((UUID) authentication.getPrincipal(), walletId,
+                accountId, ifMatch);
         return ResponseEntity.ok().eTag(Long.toString(account.version())).body(account);
     }
 
