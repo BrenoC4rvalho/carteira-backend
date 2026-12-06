@@ -1,0 +1,4 @@
+@ApplicationModule(allowedDependencies = {"wallets", "budget", "accounts", "transactions", "cards"})
+package br.com.carteira.overview;
+
+import org.springframework.modulith.ApplicationModule;
