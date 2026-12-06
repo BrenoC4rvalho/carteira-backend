@@ -8,6 +8,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -44,7 +45,7 @@ class IdempotencyIT {
 
         try (var workers = Executors.newFixedThreadPool(2)) {
             var first = workers.submit(() -> idempotency.execute(actor, wallet, "transfer",
-                    "same-key", "{\"amount\":\"10.00\"}", () -> {
+                    "same-key", "{\"amount\":\"10.00\"}", () -> { }, () -> {
                         effects.incrementAndGet();
                         entered.countDown();
                         await(release);
@@ -52,7 +53,7 @@ class IdempotencyIT {
                     }));
             assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
             var second = workers.submit(() -> idempotency.execute(actor, wallet, "transfer",
-                    "same-key", "{\"amount\":\"10.00\"}", () -> {
+                    "same-key", "{\"amount\":\"10.00\"}", () -> { }, () -> {
                         effects.incrementAndGet();
                         return new IdempotencyService.Result(201, "{\"id\":\"two\"}");
                     }));
@@ -62,7 +63,8 @@ class IdempotencyIT {
         }
         assertThat(effects).hasValue(1);
         assertThatThrownBy(() -> idempotency.execute(actor, wallet, "transfer", "same-key",
-                "{\"amount\":\"20.00\"}", () -> new IdempotencyService.Result(201, "{}")))
+                "{\"amount\":\"20.00\"}", () -> { },
+                () -> new IdempotencyService.Result(201, "{}")))
                 .isInstanceOf(IdempotencyConflictException.class);
     }
 
@@ -71,7 +73,7 @@ class IdempotencyIT {
         UUID actor = UUID.randomUUID();
         UUID wallet = newWallet(actor);
         assertThatThrownBy(() -> idempotency.execute(actor, wallet, "transfer", "retry-key",
-                "payload", () -> {
+                "payload", () -> { }, () -> {
                     audit.record(actor, wallet, "TRANSFER", "wallet", wallet, "{}");
                     throw new IllegalStateException("rollback");
                 })).isInstanceOf(IllegalStateException.class);
@@ -79,13 +81,32 @@ class IdempotencyIT {
                 Integer.class, wallet)).isZero();
 
         assertThat(idempotency.execute(actor, wallet, "transfer", "retry-key", "payload",
-                () -> {
+                () -> { }, () -> {
                     audit.record(actor, wallet, "TRANSFER", "wallet", wallet, "{}");
                     return new IdempotencyService.Result(201, "ok");
                 }))
                 .isEqualTo(new IdempotencyService.Result(201, "ok"));
         assertThat(jdbc.queryForObject("select count(*) from audit_event where wallet_id = ?",
                 Integer.class, wallet)).isEqualTo(1);
+    }
+
+    @Test
+    void replayChecksCurrentAuthorization() {
+        UUID actor = UUID.randomUUID();
+        UUID wallet = newWallet(actor);
+        AtomicBoolean allowed = new AtomicBoolean(true);
+        Runnable authorization = () -> {
+            if (!allowed.get()) {
+                throw new SecurityException("removed from wallet");
+            }
+        };
+
+        idempotency.execute(actor, wallet, "transfer", "auth-key", "payload", authorization,
+                () -> new IdempotencyService.Result(201, "ok"));
+        allowed.set(false);
+        assertThatThrownBy(() -> idempotency.execute(actor, wallet, "transfer", "auth-key",
+                "payload", authorization, () -> new IdempotencyService.Result(201, "wrong")))
+                .isInstanceOf(SecurityException.class);
     }
 
     private UUID newWallet(UUID actor) {

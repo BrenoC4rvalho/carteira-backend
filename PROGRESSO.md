@@ -2,16 +2,16 @@
 
 ## Em andamento
 
-- Spec 01, S01-T05: OpenAPI, guia frontend e gate de rotas (ARQ-01–03).
-- Última verificação: `./mvnw -q verify` passou com idempotência concorrente, auditoria transacional e guarda de versão.
-- Próxima ação: criar os documentos e validação automática do contrato, então fechar a Spec 01.
+- Spec 02, S02-T01: cadastro, CSRF e login (AUTH-01).
+- Última verificação: `./mvnw -q verify` passou ao fechar a Spec 01, incluindo validação OpenAPI e teste de autorização em replay.
+- Próxima ação: escrever teste HTTP de cadastro/login com CSRF e confirmar a falha esperada.
 
 ## Estado das specs
 
 | Spec | Estado | Evidência ou próximo passo |
 | --- | --- | --- |
-| 01 | Em andamento | S01-T01 |
-| 02 | Pendente | Autenticação e carteiras |
+| 01 | Concluída | ARQ-01–03; `./mvnw -q verify` passou; tag `spec-01` após o commit de fechamento |
+| 02 | Em andamento | S02-T01 |
 | 03 | Pendente | Metas e categorias |
 | 04 | Pendente | Contas e transferências |
 | 05 | Pendente | Movimentações e liquidações |
@@ -28,7 +28,11 @@
 | S01-T02 | PostgreSQL, Flyway, Testcontainers e lint | ARQ-02 | S01-T01 | Concluída | Migração com banco real e verify |
 | S01-T03 | Restrições de carteira no esquema base | ARQ-02 | S01-T02 | Concluída | Teste de FKs cruzadas |
 | S01-T04 | Erros, auditoria, versões e idempotência | ARQ-03 | S01-T03 | Concluída | Teste de concorrência e rollback |
-| S01-T05 | Contrato OpenAPI e guia com gate de rotas | ARQ-01–03 | S01-T04 | Em andamento | verify e validação de contrato |
+| S01-T05 | Contrato OpenAPI e guia com gate de rotas | ARQ-01–03 | S01-T04 | Concluída | verify e validação de contrato |
+| S02-T01 | Cadastro, CSRF, login e limitação de tentativas | AUTH-01 | S01-T05 | Em andamento | HTTP com e sem CSRF e login real |
+| S02-T02 | JWT, refresh, rotação, reuso e logout | AUTH-01 | S02-T01 | Pendente | HTTP com cookies e sessão expirada |
+| S02-T03 | CRUD de carteiras e membros | AUTH-02, AUTH-03 | S02-T02 | Pendente | HTTP de dono, membro e estranho |
+| S02-T04 | Revogação de membro e arquivamento | AUTH-02, AUTH-03 | S02-T03 | Pendente | HTTP com JWT válido após remoção |
 
 ## Entregas verificadas
 
@@ -36,9 +40,11 @@
 - S01-T02/ARQ-02: `DatabaseMigrationIT` falhou inicialmente porque `audit_event` não existia; passou após Flyway V1. `./mvnw -q -Dit.test=DatabaseMigrationIT verify` passou, incluindo Checkstyle e ArchitectureTest, com PostgreSQL 17.12 via Testcontainers.
 - S01-T03/ARQ-02: `WalletForeignKeysIT` falhou inicialmente porque `app_user` não existia; passou após Flyway V2. Banco rejeita referências cruzadas de conta, categoria e fatura. `./mvnw -q verify` passou com os testes atuais.
 - S01-T04/ARQ-03: `IdempotencyIT` falhou inicialmente porque comandos concorrentes retornavam respostas diferentes; passou após Flyway V3 e serviço transacional. Repetição gera um efeito, carga diferente conflita e rollback libera chave e auditoria. `VersionGuardTest` cobre `If-Match`. `./mvnw -q verify` passou.
+- S01-T05/ARQ-01–03: `ApiContractIT` falhou inicialmente porque o OpenAPI não existia; passou após criar OpenAPI 3.1 e guia. Teste compara rotas `/api/v1` com método/caminho do contrato. `./mvnw -q verify` passou, incluindo Checkstyle e PostgreSQL 17 via Testcontainers. Nenhuma rota de produto existe ainda.
 
 ## Decisões e bloqueios
 
 - Pacote Java `br.com.carteira`; Spring Boot 4.0.10 e Spring Modulith 2.0.10.
 - Maven Central só está acessível por comando escalado neste ambiente; o download de Modulith 2.0.10 foi comprovado.
 - Critérios que dependem de funcionalidades de specs posteriores só serão fechados depois da evidência integrada correspondente.
+- A validação de autorização na repetição é um argumento obrigatório do serviço de idempotência e roda antes de buscar a resposta salva. Os chamadores devem fornecer a checagem de acesso atual.

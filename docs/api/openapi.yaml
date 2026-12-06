@@ -1,0 +1,35 @@
+openapi: 3.1.0
+info:
+  title: Carteira API
+  version: 0.1.0
+  description: API de gestão financeira. Rotas serão acrescentadas junto às tarefas que as implementam.
+servers:
+  - url: /api/v1
+paths: {}
+components:
+  securitySchemes:
+    accessCookie:
+      type: apiKey
+      in: cookie
+      name: ACCESS_TOKEN
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, detail, code]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          type: string
+      example:
+        type: about:blank
+        title: Conflict
+        status: 409
+        detail: The resource version has changed
+        code: VERSION_CONFLICT

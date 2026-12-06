@@ -24,7 +24,8 @@ public class IdempotencyService {
 
     @Transactional
     public Result execute(UUID actor, UUID wallet, String operation, String key,
-            String canonicalPayload, Supplier<Result> command) {
+            String canonicalPayload, Runnable authorizationCheck, Supplier<Result> command) {
+        authorizationCheck.run();
         String hash = hash(canonicalPayload);
         jdbc.update("insert into idempotency_record (actor_user_id, wallet_id, operation, "
                         + "idempotency_key, payload_hash) values (?, ?, ?, ?, ?) "
