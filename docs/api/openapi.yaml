@@ -1296,6 +1296,11 @@ paths:
           in: header
           required: true
           schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+          description: Reuse with the same token to receive the exact saved response
       requestBody:
         required: true
         content:
@@ -1327,7 +1332,7 @@ paths:
                 ignored:
                   - { id: 7f03eb4a-e604-4676-bc89-0b7c490e441c, name: Café, status: existing }
         '400':
-          description: Missing or blank token
+          description: Missing or blank token or Idempotency-Key
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -1351,7 +1356,7 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 404, code: WALLET_NOT_FOUND }
         '409':
-          description: Same source/destination or archived destination
+          description: Same source/destination, archived destination, or key reused with another token
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -1435,6 +1440,11 @@ paths:
           in: header
           required: true
           schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+          description: Same key and normalized payload replay the original account response
       requestBody:
         required: true
         content:
@@ -1459,7 +1469,7 @@ paths:
               schema: { $ref: '#/components/schemas/BankAccount' }
               example: { id: 6874eefa-de97-41fa-98b3-e06db2c87553, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, name: Banco A, status: ACTIVE, openingBalance: '1000.00', openingDate: '2026-12-06', currentBalance: '1000.00', negativeBalance: false, version: 0 }
         '400':
-          description: Invalid name, amount, date or missing confirmation
+          description: Invalid name, amount, date, confirmation or Idempotency-Key
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -1483,7 +1493,7 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 404, code: WALLET_NOT_FOUND }
         '409':
-          description: Wallet archived
+          description: Wallet archived or key reused with different payload
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }

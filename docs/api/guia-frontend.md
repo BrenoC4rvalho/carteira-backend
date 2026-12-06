@@ -324,7 +324,7 @@ const revokeResponse = await authenticatedFetch(
 if (revokeResponse.status !== 204) throw await revokeResponse.json();
 ```
 
-`importCategories` exige ser dono da carteira de destino, CSRF e o token recebido no corpo, nunca na URL da API. O dono da origem não precisa participar do destino e o importador não ganha acesso à origem. A importação copia apenas nomes do snapshot, em uma transação: cria UUIDs novos onde faltar nome normalizado e retorna `{ created, ignored }`, com status `created`, `existing` ou `archived`. Repetir com o mesmo link preserva unicidade; o mesmo link serve para outras carteiras. Destino igual à origem retorna `409 SAME_WALLET_IMPORT`. Token inválido, vencido ou revogado, ou origem arquivada, retorna `410 EXPORT_UNAVAILABLE` sem criar categorias. Outros erros: `400 INVALID_EXPORT_TOKEN`, `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED`/`CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`.
+`importCategories` exige ser dono da carteira de destino, CSRF, `Idempotency-Key` e o token recebido no corpo, nunca na URL da API. O dono da origem não precisa participar do destino e o importador não ganha acesso à origem. A importação copia apenas nomes do snapshot, em uma transação: cria UUIDs novos onde faltar nome normalizado e retorna `{ created, ignored }`, com status `created`, `existing` ou `archived`. Repetir com a mesma chave e token devolve a resposta original; outra chave faz uma nova tentativa sem duplicar nomes. Uma carga diferente na mesma chave retorna `409 IDEMPOTENCY_KEY_CONFLICT`. O mesmo link serve para outras carteiras. Destino igual à origem retorna `409 SAME_WALLET_IMPORT`. Token inválido, vencido ou revogado, ou origem arquivada, retorna `410 EXPORT_UNAVAILABLE` sem criar categorias. Outros erros: `400 INVALID_EXPORT_TOKEN`/`IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED`/`CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`.
 
 ```ts
 const destinationWalletId = '61100000-0000-4000-8000-000000000001'; // ID retornado por createWallet
@@ -333,7 +333,8 @@ if (!receivedToken) throw new Error('Token do link ausente');
 const importResponse = await authenticatedFetch(
   `wallets/${destinationWalletId}/category-imports`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf() },
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'Idempotency-Key': crypto.randomUUID() },
     body: JSON.stringify({ token: receivedToken }),
   });
 if (!importResponse.ok) throw await importResponse.json();
@@ -345,7 +346,7 @@ const imported = await importResponse.json() as {
 
 ## Contas bancárias e diário
 
-`createBankAccount` pode ser chamado por dono ou membro da carteira ativa, com CSRF. Envie `name` (1–100 caracteres após trim), `openingBalance` como string decimal com sinal (padrão `"0.00"`), `openingDate` em `YYYY-MM-DD` (padrão: hoje no fuso da carteira; não pode ser futura) e `confirmOpening: true`. A abertura cria um lançamento `OPENING` no diário na mesma transação, mas não conta como receita. `listBankAccounts` aceita `includeArchived=false`, `page=0` e `size=20` (1–100), retorna `{ items, total, page, size, walletBalance }`; o total da carteira inclui todas as contas, independentemente dos filtros da lista. `currentBalance` soma efeitos até hoje local e `negativeBalance` indica saldo negativo. Erros: `400 INVALID_ACCOUNT_NAME`/`INVALID_AMOUNT`/`INVALID_OPENING_DATE`/`OPENING_NOT_CONFIRMED`/`INVALID_PAGE`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`.
+`createBankAccount` pode ser chamado por dono ou membro da carteira ativa, com CSRF e `Idempotency-Key`. Envie `name` (1–100 caracteres após trim), `openingBalance` como string decimal com sinal (padrão `"0.00"`), `openingDate` em `YYYY-MM-DD` (padrão: hoje no fuso da carteira; não pode ser futura) e `confirmOpening: true`. A abertura cria um lançamento `OPENING` no diário na mesma transação, mas não conta como receita. Repetir a mesma chave e carga devolve exatamente a conta original; outra carga na mesma chave retorna `409 IDEMPOTENCY_KEY_CONFLICT`. `listBankAccounts` aceita `includeArchived=false`, `page=0` e `size=20` (1–100), retorna `{ items, total, page, size, walletBalance }`; o total da carteira inclui todas as contas, independentemente dos filtros da lista. `currentBalance` soma efeitos até hoje local e `negativeBalance` indica saldo negativo. Erros: `400 INVALID_ACCOUNT_NAME`/`INVALID_AMOUNT`/`INVALID_OPENING_DATE`/`OPENING_NOT_CONFIRMED`/`INVALID_PAGE`/`IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`.
 
 ```ts
 type BankAccount = { id: string; walletId: string; name: string; status: 'ACTIVE' | 'ARCHIVED';
@@ -356,7 +357,8 @@ type BankAccountPage = { items: BankAccount[]; total: number; page: number;
 
 const opened = await authenticatedFetch(`wallets/${walletId}/bank-accounts`, {
   method: 'POST',
-  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf() },
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+    'Idempotency-Key': crypto.randomUUID() },
   body: JSON.stringify({ name: 'Banco A', openingBalance: '1000.00',
     confirmOpening: true }),
 });

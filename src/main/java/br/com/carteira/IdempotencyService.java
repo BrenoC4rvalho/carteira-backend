@@ -6,6 +6,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,10 @@ public class IdempotencyService {
     public Result execute(UUID actor, UUID wallet, String operation, String key,
             String canonicalPayload, Runnable authorizationCheck, Supplier<Result> command) {
         authorizationCheck.run();
+        if (key == null || key.isBlank() || key.length() > 200) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "IDEMPOTENCY_KEY_REQUIRED",
+                    "Idempotency-Key must have 1 to 200 characters");
+        }
         String hash = hash(canonicalPayload);
         jdbc.update("insert into idempotency_record (actor_user_id, wallet_id, operation, "
                         + "idempotency_key, payload_hash) values (?, ?, ?, ?, ?) "

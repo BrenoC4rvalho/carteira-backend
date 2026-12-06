@@ -137,6 +137,29 @@ class BankAccountsIT {
         assertThat(reactivated.body()).contains("ACTIVE", "\"version\":2");
     }
 
+    @Test
+    void openingReplayReturnsOriginalAccountAndDifferentPayloadConflicts() throws Exception {
+        Browser owner = login(user());
+        String walletId = owner.post("wallets", "{\"name\":\"Casa\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String route = "wallets/" + walletId + "/bank-accounts";
+        String key = UUID.randomUUID().toString();
+        String body = "{\"name\":\"A\",\"openingBalance\":\"10.00\","
+                + "\"confirmOpening\":true}";
+        owner.csrf();
+        var first = owner.post(route, body, null, key);
+        assertThat(first.statusCode()).as(first.body()).isEqualTo(201);
+        owner.csrf();
+        var repeated = owner.post(route, body, null, key);
+        assertThat(repeated.statusCode()).isEqualTo(201);
+        assertThat(repeated.body()).isEqualTo(first.body());
+        owner.csrf();
+        assertThat(owner.post(route, body.replace("10.00", "20.00"), null, key)
+                .statusCode()).isEqualTo(409);
+        assertThat(jdbc.queryForObject("select count(*) from bank_account where wallet_id = ?",
+                Integer.class, UUID.fromString(walletId))).isEqualTo(1);
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
@@ -181,9 +204,14 @@ class BankAccountsIT {
         }
 
         HttpResponse<String> post(String path, String json, String version) throws Exception {
+            return post(path, json, version, UUID.randomUUID().toString());
+        }
+
+        HttpResponse<String> post(String path, String json, String version, String key)
+                throws Exception {
             var request = HttpRequest.newBuilder(base.resolve(path))
                     .header("Content-Type", "application/json")
-                    .header("X-XSRF-TOKEN", csrf);
+                    .header("X-XSRF-TOKEN", csrf).header("Idempotency-Key", key);
             if (version != null) {
                 request.header("If-Match", version);
             }

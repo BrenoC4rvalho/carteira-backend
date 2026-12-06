@@ -224,10 +224,16 @@ class CategoryIT {
 
         String route = "wallets/" + destination + "/category-imports";
         destinationOwner.csrf();
-        var first = destinationOwner.post(route, "{\"token\":\"" + token + "\"}");
+        String importKey = UUID.randomUUID().toString();
+        var first = destinationOwner.post(route, "{\"token\":\"" + token + "\"}",
+                null, importKey);
         assertThat(first.statusCode()).as(first.body()).isEqualTo(200);
         assertThat(first.body()).contains("Mercado", "created").doesNotContain("Feira");
         assertThat(first.body()).doesNotContain(sourceCategory);
+        destinationOwner.csrf();
+        var replay = destinationOwner.post(route, "{\"token\":\"" + token + "\"}",
+                null, importKey);
+        assertThat(replay.body()).isEqualTo(first.body());
         destinationOwner.csrf();
         var repeated = destinationOwner.post(route, "{\"token\":\"" + token + "\"}");
         assertThat(repeated.statusCode()).isEqualTo(200);
@@ -311,8 +317,14 @@ class CategoryIT {
         }
 
         HttpResponse<String> post(String path, String json, String version) throws Exception {
+            return post(path, json, version, UUID.randomUUID().toString());
+        }
+
+        HttpResponse<String> post(String path, String json, String version, String key)
+                throws Exception {
             var request = HttpRequest.newBuilder(base.resolve(path))
-                    .header("Content-Type", "application/json").header("X-XSRF-TOKEN", csrf);
+                    .header("Content-Type", "application/json")
+                    .header("X-XSRF-TOKEN", csrf).header("Idempotency-Key", key);
             if (version != null) {
                 request.header("If-Match", version);
             }

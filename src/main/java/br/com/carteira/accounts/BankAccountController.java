@@ -1,9 +1,14 @@
 package br.com.carteira.accounts;
 
+import br.com.carteira.IdempotencyService;
+import br.com.carteira.wallets.WalletAccess;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -21,18 +26,47 @@ import org.springframework.web.bind.annotation.RestController;
 class BankAccountController {
 
     private final BankAccountService accounts;
+    private final IdempotencyService idempotency;
+    private final WalletAccess access;
+    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
 
-    BankAccountController(BankAccountService accounts) {
+    BankAccountController(BankAccountService accounts, IdempotencyService idempotency,
+            WalletAccess access) {
         this.accounts = accounts;
+        this.idempotency = idempotency;
+        this.access = access;
     }
 
     @PostMapping
-    ResponseEntity<BankAccountService.AccountView> create(Authentication authentication,
-            @PathVariable UUID walletId, @RequestBody CreateRequest request) {
-        var account = accounts.create((UUID) authentication.getPrincipal(), walletId,
-                request.name(), request.openingBalance(), request.openingDate(),
-                request.confirmOpening());
-        return ResponseEntity.status(201).eTag(Long.toString(account.version())).body(account);
+    ResponseEntity<String> create(Authentication authentication,
+            @PathVariable UUID walletId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody CreateRequest request) {
+        UUID actor = (UUID) authentication.getPrincipal();
+        String canonical = json(new Object[]{request.name() == null ? null : request.name().trim(),
+                request.openingBalance() == null ? null
+                        : request.openingBalance().stripTrailingZeros().toPlainString(),
+                request.openingDate(), request.confirmOpening()});
+        var result = idempotency.execute(actor, walletId, "ACCOUNT_CREATE", key,
+                canonical, () -> {
+                    access.requireMember(actor, walletId);
+                    access.requireActive(walletId);
+                }, () -> {
+                    var account = accounts.create(actor, walletId, request.name(),
+                            request.openingBalance(), request.openingDate(),
+                            request.confirmOpening());
+                    return new IdempotencyService.Result(201, json(account));
+                });
+        return ResponseEntity.status(result.status()).eTag("0")
+                .contentType(MediaType.APPLICATION_JSON).body(result.body());
+    }
+
+    private static String json(Object value) {
+        try {
+            return JSON.writeValueAsString(value);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not encode account response", exception);
+        }
     }
 
     @GetMapping
