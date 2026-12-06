@@ -300,4 +300,28 @@ const archivedSubcategory = await authenticatedFetch(subcategoryItemRoute, {
 if (archivedSubcategory.status !== 204) throw await archivedSubcategory.json();
 ```
 
-As operações de exportação/importação de categorias, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
+## Link de categorias
+
+`createCategoryExport` exige dono da origem e CSRF. Envie IDs únicos de categorias ativas; `expiresInDays` vale 7 por padrão e aceita 1–30. A resposta `201` traz `id`, `sourceWalletId`, token aleatório de 256 bits e `expiresAt`; o servidor guarda apenas o hash do token e um snapshot dos nomes. O token só aparece nessa resposta: preserve-o no cliente apenas pelo tempo necessário para compartilhar. O link do frontend pode colocá-lo no fragmento (`#token=...`), nunca na query da API. Alterar nomes na origem depois da emissão não muda o snapshot. `revokeCategoryExport` exige dono e CSRF, retorna `204` sem corpo e impede futuras importações, sem afetar cópias já concluídas. Erros: `400 INVALID_EXPORT`, `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED`/`CSRF_INVALID`, `404 WALLET_NOT_FOUND`/`EXPORT_NOT_FOUND`, `409 WALLET_ARCHIVED`, `422 CATEGORY_UNAVAILABLE`.
+
+```ts
+const exportResponse = await authenticatedFetch(`wallets/${walletId}/category-exports`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf() },
+  body: JSON.stringify({ categoryIds: [category.id], expiresInDays: 7 }),
+});
+if (exportResponse.status !== 201) throw await exportResponse.json();
+const categoryExport = await exportResponse.json() as {
+  id: string; sourceWalletId: string; token: string; expiresAt: string;
+};
+const shareUrl = new URL('/importar-categorias', window.location.origin);
+shareUrl.hash = new URLSearchParams({ token: categoryExport.token }).toString();
+
+const revokeResponse = await authenticatedFetch(
+  `wallets/${walletId}/category-exports/${categoryExport.id}`, {
+    method: 'DELETE', headers: { 'X-XSRF-TOKEN': await getCsrf() },
+  });
+if (revokeResponse.status !== 204) throw await revokeResponse.json();
+```
+
+As operações de importação de categorias, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

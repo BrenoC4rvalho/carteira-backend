@@ -166,6 +166,41 @@ class CategoryIT {
                 .contains(id, "\"archived\":true");
     }
 
+    @Test
+    void ownerExportsNameSnapshotAndCanRevokeTheLink() throws Exception {
+        UUID ownerId = user();
+        Browser owner = login(ownerId);
+        String walletId = owner.post("wallets", "{\"name\":\"Origem\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        String categoryId = owner.post("wallets/" + walletId + "/categories",
+                "{\"name\":\"Mercado\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        var export = owner.post("wallets/" + walletId + "/category-exports",
+                "{\"categoryIds\":[\"" + categoryId + "\"]}");
+        assertThat(export.statusCode()).as(export.body()).isEqualTo(201);
+        String id = export.body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String token = export.body().replaceAll(".*\"token\":\"([^\"]+)\".*", "$1");
+        assertThat(token).hasSizeGreaterThanOrEqualTo(43);
+        String storedHash = jdbc.queryForObject("select token_hash from category_export "
+                + "where id = ?", String.class, UUID.fromString(id));
+        assertThat(storedHash).isNotEqualTo(token);
+        assertThat(jdbc.queryForObject("select snapshot::text from category_export "
+                + "where id = ?", String.class, UUID.fromString(id))).contains("Mercado");
+        owner.csrf();
+        assertThat(owner.patch("wallets/" + walletId + "/categories/" + categoryId,
+                "{\"name\":\"Feira\"}", "\"0\"").statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("select snapshot::text from category_export "
+                + "where id = ?", String.class, UUID.fromString(id)))
+                .contains("Mercado").doesNotContain("Feira");
+        owner.csrf();
+        assertThat(owner.delete("wallets/" + walletId + "/category-exports/" + id,
+                null).statusCode()).isEqualTo(204);
+        assertThat(jdbc.queryForObject("select revoked_at is not null from category_export "
+                + "where id = ?", Boolean.class, UUID.fromString(id))).isTrue();
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
@@ -228,9 +263,12 @@ class CategoryIT {
         }
 
         HttpResponse<String> delete(String path, String version) throws Exception {
-            return client.send(HttpRequest.newBuilder(base.resolve(path))
-                    .header("X-XSRF-TOKEN", csrf).header("If-Match", version)
-                    .DELETE().build(), HttpResponse.BodyHandlers.ofString());
+            var request = HttpRequest.newBuilder(base.resolve(path))
+                    .header("X-XSRF-TOKEN", csrf);
+            if (version != null) {
+                request.header("If-Match", version);
+            }
+            return client.send(request.DELETE().build(), HttpResponse.BodyHandlers.ofString());
         }
     }
 }

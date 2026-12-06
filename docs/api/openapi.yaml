@@ -1157,6 +1157,130 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 409, code: VERSION_CONFLICT }
+  /api/v1/wallets/{walletId}/category-exports:
+    post:
+      operationId: createCategoryExport
+      summary: Create a name-only snapshot and single-disclosure bearer token; source owner only
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [categoryIds]
+              properties:
+                categoryIds:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items: { type: string, format: uuid }
+                expiresInDays: { type: integer, minimum: 1, maximum: 30, default: 7 }
+            example:
+              categoryIds: [620be10e-30cd-4afd-b95b-6fbe34236338]
+              expiresInDays: 7
+      responses:
+        '201':
+          description: Export created; token disclosed only now and never stored in cleartext
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, sourceWalletId, token, expiresAt]
+                properties:
+                  id: { type: string, format: uuid }
+                  sourceWalletId: { type: string, format: uuid }
+                  token: { type: string, minLength: 43 }
+                  expiresAt: { type: string, format: date-time }
+              example:
+                id: 401514d2-b9db-4932-844d-4ce8f18d7352
+                sourceWalletId: 4978e971-56cc-431d-958b-4e8f980f3c95
+                token: wHMMv9yZEfpdMXTnR6LPHz0bwn_uBD3w51xMTAswmxM
+                expiresAt: '2026-12-13T20:00:00-03:00'
+        '400':
+          description: Empty/duplicate selection or invalid expiration
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_EXPORT }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: Member lacks owner role or CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: OWNER_REQUIRED }
+        '404':
+          description: Wallet inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: WALLET_NOT_FOUND }
+        '409':
+          description: Wallet archived
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: WALLET_ARCHIVED }
+        '422':
+          description: Selected category absent, archived, or from another wallet
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 422, code: CATEGORY_UNAVAILABLE }
+  /api/v1/wallets/{walletId}/category-exports/{exportId}:
+    delete:
+      operationId: revokeCategoryExport
+      summary: Revoke an unused or previously used export link; source owner only
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: exportId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: Revoked; no response body; completed copies remain unchanged
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: Member lacks owner role or CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: OWNER_REQUIRED }
+        '404':
+          description: Wallet/export inaccessible or export already revoked
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: EXPORT_NOT_FOUND }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets
