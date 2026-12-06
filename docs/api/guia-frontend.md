@@ -107,4 +107,22 @@ const logout = await apiFetch('auth/logout', {
 if (logout.status !== 204) throw await logout.json();
 ```
 
-Os fluxos de carteiras, orçamento, contas, movimentações, séries, cartões e visão mensal serão descritos quando suas operações existirem no OpenAPI.
+## Criar e consultar carteiras
+
+Após login e um novo `getCsrfToken`, chame `createWallet`. O dono vem da sessão; o fuso IANA é fixo na criação e, se omitido, usa `America/Sao_Paulo`. Use o `id` retornado em `getWallet` e nas rotas subsequentes. `listWallets` devolve `items`, `total`, `page` e `size`, ordenados por ID; o padrão oculta carteiras arquivadas. `getWallet` retorna `404 WALLET_NOT_FOUND` tanto para ID ausente quanto para carteira de outra pessoa.
+
+```ts
+const walletCsrf = await getCsrf();
+const createdWalletResponse = await authenticatedFetch('wallets', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': walletCsrf },
+  body: JSON.stringify({ name: 'Casa', zoneId: 'America/Sao_Paulo' }),
+});
+if (createdWalletResponse.status !== 201) throw await createdWalletResponse.json();
+const wallet = await createdWalletResponse.json() as { id: string; version: number };
+const walletId = wallet.id;
+const walletPage = await authenticatedFetch('wallets?page=0&size=20');
+const walletDetail = await authenticatedFetch(`wallets/${walletId}`);
+```
+
+As operações de membros, arquivamento, orçamento, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

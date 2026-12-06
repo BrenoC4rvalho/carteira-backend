@@ -226,6 +226,127 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { type: about:blank, title: Forbidden, status: 403, detail: Access denied, code: CSRF_INVALID }
+  /api/v1/wallets:
+    post:
+      operationId: createWallet
+      summary: Create a wallet owned by the authenticated user
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                zoneId: { type: string, default: America/Sao_Paulo, description: IANA time zone, fixed after creation }
+            example: { name: Casa, zoneId: America/Sao_Paulo }
+      responses:
+        '201':
+          description: Wallet created
+          headers:
+            ETag:
+              schema: { type: string, example: '"0"' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Wallet' }
+              example: { id: 4978e971-56cc-431d-958b-4e8f980f3c95, ownerId: 18f80b91-5cf9-4d85-8c82-5ca50328e8e3, name: Casa, zoneId: America/Sao_Paulo, archived: false, version: 0 }
+        '400':
+          description: Invalid name or zone
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Bad Request, status: 400, detail: Wallet name must have 1 to 100 characters, code: INVALID_NAME }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Unauthorized, status: 401, detail: Authentication required, code: UNAUTHENTICATED }
+        '403':
+          description: Missing or invalid CSRF token
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Forbidden, status: 403, detail: Access denied, code: CSRF_INVALID }
+    get:
+      operationId: listWallets
+      summary: List wallets owned by or shared with the user
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: includeArchived
+          in: query
+          schema: { type: boolean, default: false }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Wallet page sorted by ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, size]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Wallet' } }
+                  total: { type: integer, format: int64 }
+                  page: { type: integer }
+                  size: { type: integer }
+              example: { items: [], total: 0, page: 0, size: 20 }
+        '400':
+          description: Invalid page or size
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Bad Request, status: 400, detail: Page must be nonnegative and size must be 1 to 100, code: INVALID_PAGE }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Unauthorized, status: 401, detail: Authentication required, code: UNAUTHENTICATED }
+  /api/v1/wallets/{walletId}:
+    get:
+      operationId: getWallet
+      summary: Read a wallet as owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Wallet details
+          headers:
+            ETag:
+              schema: { type: string, example: '"0"' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Wallet' }
+              example: { id: 4978e971-56cc-431d-958b-4e8f980f3c95, ownerId: 18f80b91-5cf9-4d85-8c82-5ca50328e8e3, name: Casa, zoneId: America/Sao_Paulo, archived: false, version: 0 }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Unauthorized, status: 401, detail: Authentication required, code: UNAUTHENTICATED }
+        '404':
+          description: Wallet absent or inaccessible to the user
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Not Found, status: 404, detail: Wallet not found, code: WALLET_NOT_FOUND }
 components:
   securitySchemes:
     accessCookie:
@@ -233,6 +354,16 @@ components:
       in: cookie
       name: ACCESS_TOKEN
   schemas:
+    Wallet:
+      type: object
+      required: [id, ownerId, name, zoneId, archived, version]
+      properties:
+        id: { type: string, format: uuid }
+        ownerId: { type: string, format: uuid }
+        name: { type: string }
+        zoneId: { type: string }
+        archived: { type: boolean }
+        version: { type: integer, format: int64 }
     UserProfile:
       type: object
       required: [id, email]
