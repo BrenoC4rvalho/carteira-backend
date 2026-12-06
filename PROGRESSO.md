@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 03, S03-T02B: renomear e arquivar categorias (BUD-03 parcial).
-- Última verificação: `./mvnw -q verify` passou após S03-T02A, incluindo nome NFC, duplicidade sem distinção de caixa, dono e leitura de membro.
-- Próxima ação: escrever teste HTTP de renomeação/arquivo versionados, com vínculo histórico preservado.
+- Spec 03, S03-T02C: subcategorias (BUD-03 parcial).
+- Última verificação: `./mvnw -q verify` passou após S03-T02B, incluindo renomeação e arquivamento com ETag.
+- Próxima ação: escrever teste HTTP de subcategorias e migração com FK composta para a categoria da mesma carteira.
 
 ## Estado das specs
 
@@ -37,8 +37,8 @@
 | S02-T04 | Revogação de membro e arquivamento | AUTH-02, AUTH-03 | S02-T03M | Concluída | HTTP com JWT válido após remoção, arquivo e versão |
 | S03-T01 | Metas fixas e distribuição atômica versionada | BUD-01 | S02-T04 | Concluída | Testcontainer: padrão, isolamento, validação e concorrência |
 | S03-T02A | Criar e listar categorias normalizadas | BUD-03 (categoria e permissão) | S03-T01 | Concluída | HTTP com dono, membro, duplicata e normalização |
-| S03-T02B | Renomear e arquivar categorias | BUD-03 (histórico) | S03-T02A | Em andamento | HTTP com If-Match e vínculo preservado |
-| S03-T02C | CRUD e arquivo de subcategorias | BUD-03 (subcategoria) | S03-T02B | Pendente | HTTP e FK composta da categoria |
+| S03-T02B | Renomear e arquivar categorias | BUD-03 (histórico) | S03-T02A | Concluída | HTTP com If-Match e vínculo preservado |
+| S03-T02C | CRUD e arquivo de subcategorias | BUD-03 (subcategoria) | S03-T02B | Em andamento | HTTP e FK composta da categoria |
 | S03-T03 | Exportação e importação de categorias | BUD-02, BUD-03 | S03-T02C | Pendente | Snapshot, token, idempotência e revogação |
 
 ## Entregas verificadas
@@ -56,6 +56,7 @@
 - S02-T04/AUTH-02/03 parcial: `WalletAccessIT` falhou inicialmente em PATCH ainda inexistente; passou após adicionar renomeação, remoção e arquivamento. Usuário removido perde leitura mesmo com JWT válido; membros não administram; carteira arquivada mantém leitura histórica e rejeita alterações. `./mvnw -q verify` passou, com OpenAPI e guia atualizados.
 - S03-T01/BUD-01: `BudgetTargetsIT` falhou inicialmente com 401 no caminho inexistente; passou após Flyway V7, restrições SQL de faixa/soma e troca transacional com bloqueio da carteira. Verifica padrão, isolamento, 99,99% e 100,01%, código duplicado, `If-Match` e duas escritas concorrentes; uma vence, outra recebe 409. `./mvnw -q verify` passou com documentação das rotas.
 - S03-T02A/BUD-03 parcial: `CategoryIT` falhou inicialmente com 401 no caminho inexistente; passou após serviço transacional e rotas de criação/listagem. Confirma NFC, unicidade por carteira sem distinção de caixa, leitura de membro e 403 ao tentar criar. `./mvnw -q verify` passou com OpenAPI e guia.
+- S03-T02B/BUD-03 parcial: `CategoryIT` falhou inicialmente com 401 no PATCH inexistente; passou após renomeação e arquivamento transacionais com `If-Match`. A categoria arquivada deixa a lista padrão, permanece no histórico e recusa nova alteração. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
 

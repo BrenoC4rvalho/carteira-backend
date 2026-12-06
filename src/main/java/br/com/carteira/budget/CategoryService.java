@@ -2,6 +2,7 @@ package br.com.carteira.budget;
 
 import br.com.carteira.ApiException;
 import br.com.carteira.AuditService;
+import br.com.carteira.VersionGuard;
 import br.com.carteira.wallets.WalletAccess;
 import java.text.Normalizer;
 import java.time.OffsetDateTime;
@@ -61,6 +62,61 @@ class CategoryService {
                         rs.getObject(4, OffsetDateTime.class) != null, rs.getLong(5)),
                 walletId, includeArchived, size, (long) page * size);
         return new CategoryPage(items, total == null ? 0 : total, page, size);
+    }
+
+    @Transactional
+    CategoryView rename(UUID actor, UUID walletId, UUID categoryId,
+            String rawName, String ifMatch) {
+        access.requireOwner(actor, walletId);
+        access.requireActive(walletId);
+        long version = lockVersion(walletId, categoryId);
+        VersionGuard.check(ifMatch, version);
+        String name = name(rawName);
+        try {
+            jdbc.update("update category set name = ?, normalized_name = ?, "
+                    + "version = version + 1 where wallet_id = ? and id = ?",
+                    name, key(name), walletId, categoryId);
+        } catch (DuplicateKeyException exception) {
+            throw new ApiException(HttpStatus.CONFLICT, "CATEGORY_EXISTS",
+                    "A category with this normalized name already exists");
+        }
+        audit.record(actor, walletId, "CATEGORY_RENAMED", "category", categoryId, "{}");
+        return read(walletId, categoryId);
+    }
+
+    @Transactional
+    void archive(UUID actor, UUID walletId, UUID categoryId, String ifMatch) {
+        access.requireOwner(actor, walletId);
+        access.requireActive(walletId);
+        long version = lockVersion(walletId, categoryId);
+        VersionGuard.check(ifMatch, version);
+        jdbc.update("update category set archived_at = now(), version = version + 1 "
+                + "where wallet_id = ? and id = ?", walletId, categoryId);
+        audit.record(actor, walletId, "CATEGORY_ARCHIVED", "category", categoryId, "{}");
+    }
+
+    private long lockVersion(UUID walletId, UUID categoryId) {
+        List<long[]> rows = jdbc.query("select version, archived_at is not null from category "
+                        + "where wallet_id = ? and id = ? for update",
+                (rs, row) -> new long[]{rs.getLong(1), rs.getBoolean(2) ? 1 : 0},
+                walletId, categoryId);
+        if (rows.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "CATEGORY_NOT_FOUND",
+                    "Category not found");
+        }
+        if (rows.getFirst()[1] == 1) {
+            throw new ApiException(HttpStatus.CONFLICT, "CATEGORY_ARCHIVED",
+                    "Category is archived");
+        }
+        return rows.getFirst()[0];
+    }
+
+    private CategoryView read(UUID walletId, UUID categoryId) {
+        return jdbc.queryForObject("select id, wallet_id, name, archived_at is not null, "
+                        + "version from category where wallet_id = ? and id = ?",
+                (rs, row) -> new CategoryView((UUID) rs.getObject(1),
+                        (UUID) rs.getObject(2), rs.getString(3), rs.getBoolean(4),
+                        rs.getLong(5)), walletId, categoryId);
     }
 
     static String name(String rawName) {

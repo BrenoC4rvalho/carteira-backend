@@ -237,4 +237,24 @@ if (!categoriesResponse.ok) throw await categoriesResponse.json();
 const categories = await categoriesResponse.json() as CategoryPage;
 ```
 
+`renameCategory` e `archiveCategory` exigem dono, CSRF e a versão atual da própria categoria em `If-Match`; a versão da carteira não serve. Renomear retorna `200`, categoria atualizada e novo ETag. Arquivar retorna `204`, mantém referências históricas e retira a categoria da listagem padrão; `includeArchived=true` a mostra. Após o arquivo, outra alteração retorna `409 CATEGORY_ARCHIVED`. Outros erros: `400 INVALID_CATEGORY_NAME`/`INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED`/`CSRF_INVALID`, `404 CATEGORY_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 CATEGORY_EXISTS`/`VERSION_CONFLICT`/`WALLET_ARCHIVED`.
+
+```ts
+const categoryRoute = `wallets/${walletId}/categories/${category.id}`;
+const renamedCategory = await authenticatedFetch(categoryRoute, {
+  method: 'PATCH',
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+    'If-Match': createdCategory.headers.get('ETag') ?? '"0"' },
+  body: JSON.stringify({ name: 'Feira' }),
+});
+if (!renamedCategory.ok) throw await renamedCategory.json();
+const renamedEtag = renamedCategory.headers.get('ETag');
+if (!renamedEtag) throw new Error('ETag ausente');
+const archivedCategory = await authenticatedFetch(categoryRoute, {
+  method: 'DELETE',
+  headers: { 'X-XSRF-TOKEN': await getCsrf(), 'If-Match': renamedEtag },
+});
+if (archivedCategory.status !== 204) throw await archivedCategory.json();
+```
+
 As operações de subcategorias, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

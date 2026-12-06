@@ -67,6 +67,35 @@ class CategoryIT {
         assertThat(member.get(path).body()).doesNotContain("Outra");
     }
 
+    @Test
+    void ownerRenamesAndArchivesWithVersionAndKeepsHistory() throws Exception {
+        UUID ownerId = user();
+        Browser owner = login(ownerId);
+        var wallet = owner.post("wallets", "{\"name\":\"Casa\"}");
+        String walletId = wallet.body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String listPath = "wallets/" + walletId + "/categories";
+        owner.csrf();
+        var created = owner.post(listPath, "{\"name\":\"Mercado\"}");
+        assertThat(created.statusCode()).isEqualTo(201);
+        String categoryId = created.body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String path = listPath + "/" + categoryId;
+        owner.csrf();
+        var renamed = owner.patch(path, "{\"name\":\"Feira\"}", "\"0\"");
+        assertThat(renamed.statusCode()).as(renamed.body()).isEqualTo(200);
+        assertThat(renamed.body()).contains("Feira", "\"version\":1");
+        owner.csrf();
+        assertThat(owner.patch(path, "{\"name\":\"Outro\"}", "\"0\"")
+                .statusCode()).isEqualTo(409);
+        owner.csrf();
+        assertThat(owner.delete(path, "\"1\"").statusCode()).isEqualTo(204);
+        assertThat(owner.get(listPath).body()).doesNotContain(categoryId);
+        assertThat(owner.get(listPath + "?includeArchived=true").body())
+                .contains(categoryId, "\"archived\":true");
+        owner.csrf();
+        assertThat(owner.patch(path, "{\"name\":\"Reviver\"}", "\"2\"")
+                .statusCode()).isEqualTo(409);
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
@@ -118,6 +147,20 @@ class CategoryIT {
             }
             return client.send(request.POST(HttpRequest.BodyPublishers.ofString(json)).build(),
                     HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> patch(String path, String json, String version) throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("Content-Type", "application/json")
+                    .header("X-XSRF-TOKEN", csrf).header("If-Match", version)
+                    .method("PATCH", HttpRequest.BodyPublishers.ofString(json)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> delete(String path, String version) throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("X-XSRF-TOKEN", csrf).header("If-Match", version)
+                    .DELETE().build(), HttpResponse.BodyHandlers.ofString());
         }
     }
 }
