@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 01, S01-T03: restrições de carteira no esquema (ARQ-02).
-- Última verificação: `./mvnw -q -Dit.test=DatabaseMigrationIT verify` passou com PostgreSQL 17 real, Flyway e Checkstyle.
-- Próxima ação: testar FKs compostas entre carteiras, confirmar a falha e adicionar as restrições ao esquema.
+- Spec 01, S01-T04: erros, auditoria, versões e idempotência (ARQ-03).
+- Última verificação: `./mvnw -q verify` passou com PostgreSQL 17 real e FKs compostas.
+- Próxima ação: escrever teste concorrente de idempotência, confirmar a falha e implementar o registro transacional.
 
 ## Estado das specs
 
@@ -26,14 +26,15 @@
 | --- | --- | --- | --- | --- | --- |
 | S01-T01 | Maven Wrapper, estrutura modular e CI inicial | ARQ-01 | — | Concluída | ArchitectureTest e build Maven |
 | S01-T02 | PostgreSQL, Flyway, Testcontainers e lint | ARQ-02 | S01-T01 | Concluída | Migração com banco real e verify |
-| S01-T03 | Restrições de carteira no esquema base | ARQ-02 | S01-T02 | Em andamento | Teste de FKs cruzadas |
-| S01-T04 | Erros, auditoria, versões e idempotência | ARQ-03 | S01-T03 | Pendente | Teste de concorrência e rollback |
+| S01-T03 | Restrições de carteira no esquema base | ARQ-02 | S01-T02 | Concluída | Teste de FKs cruzadas |
+| S01-T04 | Erros, auditoria, versões e idempotência | ARQ-03 | S01-T03 | Em andamento | Teste de concorrência e rollback |
 | S01-T05 | Contrato OpenAPI e guia com gate de rotas | ARQ-01–03 | S01-T04 | Pendente | verify e validação de contrato |
 
 ## Entregas verificadas
 
 - S01-T01/ARQ-01: `ArchitectureTest` falhou inicialmente porque nenhum módulo existia; passou após a criação dos oito módulos declarados. `./mvnw -q -Dtest=ArchitectureTest test` passou. Maven Wrapper 3.9.12 e CI mínima criados.
 - S01-T02/ARQ-02: `DatabaseMigrationIT` falhou inicialmente porque `audit_event` não existia; passou após Flyway V1. `./mvnw -q -Dit.test=DatabaseMigrationIT verify` passou, incluindo Checkstyle e ArchitectureTest, com PostgreSQL 17.12 via Testcontainers.
+- S01-T03/ARQ-02: `WalletForeignKeysIT` falhou inicialmente porque `app_user` não existia; passou após Flyway V2. Banco rejeita referências cruzadas de conta, categoria e fatura. `./mvnw -q verify` passou com os testes atuais.
 
 ## Decisões e bloqueios
 

@@ -27,7 +27,8 @@ class DatabaseMigrationIT {
         assertThat(jdbc.queryForObject("select count(*) from audit_event", Integer.class))
                 .isZero();
         assertThat(jdbc.queryForObject(
-                "select count(*) from flyway_schema_history where success = true", Integer.class))
+                "select count(*) from flyway_schema_history where version = '1' "
+                        + "and success = true", Integer.class))
                 .isEqualTo(1);
     }
 }
