@@ -1918,6 +1918,12 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 422, code: EFFECT_BEFORE_OPENING }
+        '500':
+          description: Unexpected database failure; transaction including both legs rolled back
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 500, code: INTERNAL_ERROR }
   /api/v1/wallets/{walletId}/transfers/{transferId}/reverse:
     post:
       operationId: reverseTransfer

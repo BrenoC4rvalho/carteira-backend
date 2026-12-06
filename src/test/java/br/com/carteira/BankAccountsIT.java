@@ -11,6 +11,7 @@ import java.net.http.HttpResponse;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -255,6 +256,69 @@ class BankAccountsIT {
                 + "and reference_id = ?", Integer.class,
                 UUID.fromString(walletId), UUID.fromString(transferId))).isEqualTo(4);
         assertThat(owner.get(transfers).body()).contains("\"reversed\":true");
+    }
+
+    @Test
+    void concurrentReplayAndSecondLegFailureNeverLeaveAnOrphanLeg() throws Exception {
+        Browser owner = login(user());
+        String walletId = owner.post("wallets", "{\"name\":\"Casa\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String accounts = "wallets/" + walletId + "/bank-accounts";
+        owner.csrf();
+        String source = owner.post(accounts,
+                "{\"name\":\"A\",\"openingBalance\":\"100.00\","
+                        + "\"confirmOpening\":true}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        String destination = owner.post(accounts,
+                "{\"name\":\"B\",\"confirmOpening\":true}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String route = "wallets/" + walletId + "/transfers";
+        String body = "{\"sourceAccountId\":\"" + source
+                + "\",\"destinationAccountId\":\"" + destination
+                + "\",\"amount\":\"20.00\",\"effectiveDate\":\""
+                + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}";
+        String key = UUID.randomUUID().toString();
+        owner.csrf();
+        var first = CompletableFuture.supplyAsync(() -> postUnchecked(owner, route, body, key));
+        var second = CompletableFuture.supplyAsync(() -> postUnchecked(owner, route, body, key));
+        assertThat(first.join().statusCode()).isEqualTo(201);
+        assertThat(second.join().statusCode()).isEqualTo(201);
+        assertThat(first.join().body()).isEqualTo(second.join().body());
+        assertThat(jdbc.queryForObject("select count(*) from bank_transfer where wallet_id = ?",
+                Integer.class, UUID.fromString(walletId))).isEqualTo(1);
+
+        jdbc.execute("create function fail_transfer_credit() returns trigger as $$ "
+                + "begin if new.entry_type = 'TRANSFER_IN' then "
+                + "raise exception 'forced second-leg failure'; end if; return new; end; "
+                + "$$ language plpgsql");
+        jdbc.execute("create trigger fail_transfer_credit before insert on bank_entry "
+                + "for each row execute function fail_transfer_credit()");
+        String failedKey = UUID.randomUUID().toString();
+        try {
+            owner.csrf();
+            assertThat(owner.post(route, body, null, failedKey).statusCode())
+                    .isEqualTo(500);
+        } finally {
+            jdbc.execute("drop trigger fail_transfer_credit on bank_entry");
+            jdbc.execute("drop function fail_transfer_credit()");
+        }
+        assertThat(jdbc.queryForObject("select count(*) from bank_transfer where wallet_id = ?",
+                Integer.class, UUID.fromString(walletId))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from bank_entry where wallet_id = ? "
+                + "and entry_type like 'TRANSFER_%'", Integer.class,
+                UUID.fromString(walletId))).isEqualTo(2);
+        owner.csrf();
+        assertThat(owner.post(route, body, null, failedKey).statusCode()).isEqualTo(201);
+    }
+
+    private static HttpResponse<String> postUnchecked(Browser browser, String route,
+            String body, String key) {
+        try {
+            return browser.post(route, body, null, key);
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
     }
 
     private UUID user() {

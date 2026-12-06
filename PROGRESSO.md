@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 04, S04-T02C: concorrência/rollback de transferências (ACC-02).
-- Última verificação: `./mvnw -q verify` passou após S04-T02B, incluindo listagem, reversão única e duas pernas compensatórias.
-- Próxima ação: escrever teste de duas requisições simultâneas com mesma chave e falha injetada em segunda perna, sem efeito parcial.
+- Spec 05, S05-T01A: criação e leitura de movimentação pendente (TX-01 parcial).
+- Última verificação: `./mvnw -q verify` passou após S04-T02C, incluindo duas requisições simultâneas e rollback forçado na segunda perna.
+- Próxima ação: escrever teste HTTP de receita/despesa, meta obrigatória na despesa e classificação por carteira.
 
 ## Estado das specs
 
@@ -13,8 +13,8 @@
 | 01 | Concluída | ARQ-01–03; `./mvnw -q verify` passou; tag `spec-01` após o commit de fechamento |
 | 02 | Em andamento | Fluxos de autenticação e carteira implementados; aceites cruzados dependem das próximas specs |
 | 03 | Em andamento | Metas/categorias/importação implementadas; BUD-03 exige teste de despesa com subcategoria na Spec 05 antes da tag |
-| 04 | Em andamento | S04-T01A — contas e diário inicial |
-| 05 | Pendente | Movimentações e liquidações |
+| 04 | Em andamento | Contas e transferências implementadas; ACC-03 exige liquidação de pendência com conta arquivada na Spec 05 antes da tag |
+| 05 | Em andamento | S05-T01A — movimentações pendentes |
 | 06 | Pendente | Recorrências, parcelas e alertas |
 | 07 | Pendente | Cartões e faturas |
 | 08 | Pendente | Visão mensal e cenário integrado |
@@ -49,7 +49,15 @@
 | S04-T01D | Idempotência em abertura e importação | ARQ-03 (comandos POST) | S04-T01C2 | Concluída | HTTP com repetição e chave de carga diferente |
 | S04-T02A | Transferir entre contas da carteira | ACC-01/02 (par atômico) | S04-T01D | Concluída | HTTP com idempotência, rollback e concorrência |
 | S04-T02B | Listar e reverter transferências | ACC-02 (reversão) | S04-T02A | Concluída | HTTP com duas pernas compensatórias |
-| S04-T02C | Concorrência e rollback de transferência | ACC-02 (concorrência/falha) | S04-T02B | Em andamento | HTTP simultâneo e gatilho de falha no segundo lançamento |
+| S04-T02C | Concorrência e rollback de transferência | ACC-02 (concorrência/falha) | S04-T02B | Concluída | HTTP simultâneo e gatilho de falha no segundo lançamento |
+| S05-T01A | Criar e listar movimentações pendentes | TX-01 (modelo/validação) | S04-T02C | Em andamento | HTTP: meta, categoria, subcategoria, carteira e filtros |
+| S05-T01B | Liquidação inicial no cadastro | TX-01 (atomicidade) | S05-T01A | Pendente | HTTP com rollback de conta/data inválida |
+| S05-T02A | Baixa parcial/total e leitura individual | TX-02 (estados/atraso) | S05-T01B | Pendente | HTTP, diário e Clock |
+| S05-T02B | Estorno de baixa | TX-04 (estorno) | S05-T02A | Pendente | HTTP, compensação única e histórico |
+| S05-T03A | Editar ocorrência e classificação | TX-04 (edição) | S05-T02B | Pendente | HTTP versionado em pendente/quitado |
+| S05-T03B | Corrigir valor/baixa e cancelar | TX-04 (correção/cancelamento) | S05-T03A | Pendente | HTTP, compensação e rollback |
+| S05-T04A | Lote explícito por IDs | TX-03 (lote) | S05-T03B | Pendente | HTTP, locks ordenados e idempotência |
+| S05-T04B | Lote por mês/tipo | TX-03 (mês) | S05-T04A | Pendente | HTTP, mês vazio, parcial e concorrência |
 
 ## Entregas verificadas
 
@@ -78,6 +86,7 @@
 - S04-T01D/ARQ-03: testes de abertura e importação falharam porque uma repetição retornava novo ID/estado; passaram após `Idempotency-Key` obrigatório e resposta salva transacionalmente. Abertura com mesma chave/carga retorna a conta original; carga distinta retorna 409; importação repete a lista de criados original. Autorização atual é checada antes do replay. `./mvnw -q verify` passou com OpenAPI e guia.
 - S04-T02A/ACC-01/02 parcial: `BankAccountsIT` falhou inicialmente na rota de transferência inexistente; passou após Flyway V11 e comando idempotente que grava débito/crédito na mesma transação. A=1.000, B=100 viram 800/300, total 1.100; repetição não duplica e conta de outra carteira retorna 404 sem nova perna. `./mvnw -q verify` passou com OpenAPI e guia.
 - S04-T02B/ACC-02 parcial: `BankAccountsIT` falhou inicialmente na listagem inexistente; passou após GET paginado e reversão idempotente. Reversão compensa as duas pernas, restaura saldos e mantém quatro entradas históricas; nova chave é rejeitada após reversão. `./mvnw -q verify` passou com OpenAPI e guia.
+- S04-T02C/ACC-02: novo teste de robustez encontrou 401 inesperado em falha injetada no banco, causado pelo encaminhamento de erro sem handler; corrigido para `500 INTERNAL_ERROR` sem detalhe sensível. Duas requisições simultâneas da mesma chave produzem um par, e falha forçada na segunda perna faz rollback integral e libera a chave para repetição. `./mvnw -q verify` passou com OpenAPI e guia atualizados.
 
 ## Decisões e bloqueios
 
@@ -90,4 +99,5 @@
 - S02-T03 foi reduzida a criar/listar/ler carteiras; inclusão de membros está em S02-T03M e remoção/arquivamento em S02-T04.
 - A chave RSA é gerada na inicialização no perfil atual; a leitura obrigatória de segredo persistente no perfil de produção será implementada na Spec 09. Reiniciar a aplicação invalida access tokens atuais nesta fase.
 - A tag `spec-03` fica pendente até a Spec 05 testar vínculo de despesa com subcategoria de outra carteira/categoria, critério BUD-03 cruzado. A mesma regra vale para aceites cruzados da Spec 02.
+- A tag `spec-04` fica pendente até a Spec 05 comprovar que pendência com conta sugerida arquivada exige conta ativa na liquidação (ACC-03).
 - Auditoria de contrato detectou que os POSTs de abertura de conta e importação de categorias ainda não aplicavam `Idempotency-Key` de ARQ-03; S04-T01D corrigiu ambos antes de transferências.
