@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -33,10 +34,10 @@ class AuthController {
     }
 
     @GetMapping("/csrf")
-    ResponseEntity<CsrfResponse> csrf(HttpServletRequest request) {
+    ResponseEntity<Void> csrf(HttpServletRequest request) {
         CsrfToken token = (CsrfToken) request.getAttribute(CsrfToken.class.getName());
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new CsrfResponse(token.getToken()));
+        token.getToken();
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
     @PostMapping("/register")
@@ -46,8 +47,10 @@ class AuthController {
     }
 
     @PostMapping("/login")
-    ResponseEntity<SessionService.UserProfile> login(@Valid @RequestBody LoginRequest request) {
-        var result = sessions.login(request.email(), request.password());
+    ResponseEntity<SessionService.UserProfile> login(@Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest) {
+        var result = sessions.login(request.email(), request.password(),
+                httpRequest.getRemoteAddr());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .header("Set-Cookie", cookie("ACCESS_TOKEN", result.access(), "/api/v1",
                                 Duration.ofMinutes(15)).toString(),
@@ -58,6 +61,32 @@ class AuthController {
                 .body(new SessionService.UserProfile(result.id(), result.email()));
     }
 
+    @PostMapping("/refresh")
+    ResponseEntity<SessionService.UserProfile> refresh(
+            @CookieValue(value = "REFRESH_TOKEN", required = false) String token) {
+        var result = sessions.refresh(token);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .header("Set-Cookie", cookie("ACCESS_TOKEN", result.access(), "/api/v1",
+                                Duration.ofMinutes(15)).toString(),
+                        cookie("REFRESH_TOKEN", result.refresh(), "/api/v1/auth",
+                                Duration.ofDays(14)).toString())
+                .body(new SessionService.UserProfile(result.id(), result.email()));
+    }
+
+    @PostMapping("/logout")
+    ResponseEntity<Void> logout(
+            @CookieValue(value = "REFRESH_TOKEN", required = false) String token) {
+        sessions.logout(token);
+        return ResponseEntity.noContent()
+                .header("Set-Cookie", cookie("ACCESS_TOKEN", "", "/api/v1",
+                                Duration.ZERO).toString(),
+                        cookie("REFRESH_TOKEN", "", "/api/v1/auth",
+                                Duration.ZERO).toString(),
+                        ResponseCookie.from("XSRF-TOKEN", "").path("/")
+                                .maxAge(Duration.ZERO).sameSite("Lax").build().toString())
+                .build();
+    }
+
     @GetMapping("/me")
     SessionService.UserProfile me(Authentication authentication) {
         return sessions.profile((UUID) authentication.getPrincipal());
@@ -66,9 +95,6 @@ class AuthController {
     private ResponseCookie cookie(String name, String value, String path, Duration age) {
         return ResponseCookie.from(name, value).httpOnly(true).secure(secureCookies)
                 .sameSite("Lax").path(path).maxAge(age).build();
-    }
-
-    record CsrfResponse(String token) {
     }
 
     record RegisterRequest(@NotBlank String email, @NotBlank String password) {

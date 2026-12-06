@@ -44,7 +44,8 @@ class AuthRegistrationIT {
         URI base = URI.create("http://localhost:" + port + "/api/v1/auth/");
         var csrf = client.send(HttpRequest.newBuilder(base.resolve("csrf")).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
-        assertThat(csrf.statusCode()).isEqualTo(200);
+        assertThat(csrf.statusCode()).isEqualTo(204);
+        assertThat(csrf.body()).isEmpty();
         assertThat(csrf.headers().firstValue("Cache-Control")).hasValueSatisfying(
                 value -> assertThat(value).contains("no-store"));
         String token = cookieManager.getCookieStore().getCookies().stream()

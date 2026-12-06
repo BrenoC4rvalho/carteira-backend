@@ -1,12 +1,12 @@
 # Guia de integração do frontend
 
-Este guia acompanha a [referência OpenAPI](openapi.yaml). As operações disponíveis agora são `getCsrfToken`, `registerUser`, `loginUser` e `getCurrentUser`.
+Este guia acompanha a [referência OpenAPI](openapi.yaml). As operações disponíveis agora são `getCsrfToken`, `registerUser`, `loginUser`, `getCurrentUser`, `refreshSession` e `logoutSession`.
 
 ## Convenções do contrato
 
 - Prefixo: `/api/v1`. Configure a URL base para a mesma origem do frontend em produção.
 - Os cookies de autenticação serão gerenciados pelo navegador. Toda chamada autenticada usará `credentials: 'include'`.
-- Escritas usarão `X-XSRF-TOKEN`, obtido pela rota de CSRF da Spec 02. Após login e logout, o cliente buscará o token novamente.
+- Escritas usam `X-XSRF-TOKEN` com o valor do cookie legível `XSRF-TOKEN`. Chame `getCsrfToken` para receber o cookie; a resposta é `204` sem corpo. Após login e logout, busque o token novamente.
 - Dinheiro e percentuais são strings decimais, por exemplo `"120.00"` e `"25.00"`. Datas financeiras são `YYYY-MM-DD`; meses são `YYYY-MM`.
 - Recursos mutáveis devolvem `ETag: "0"`, `"1"` etc. Envie o valor recebido em `If-Match` ao alterar ou excluir o recurso; uma versão desatualizada gera `409 VERSION_CONFLICT`.
 - Comandos financeiros `POST` exigem `Idempotency-Key`. Reenvie a mesma chave com a mesma carga se o resultado for incerto; outra carga com a mesma chave gera `409 IDEMPOTENCY_KEY_CONFLICT`.
@@ -21,15 +21,28 @@ async function apiFetch(path: string, init: RequestInit = {}): Promise<Response>
     credentials: 'include',
   });
 }
+
+function readCookie(name: string): string | undefined {
+  return document.cookie.split('; ')
+    .find(part => part.startsWith(`${name}=`))
+    ?.slice(name.length + 1);
+}
+
+async function getCsrf(): Promise<string> {
+  const response = await apiFetch('auth/csrf');
+  if (response.status !== 204) throw await response.json();
+  const token = readCookie('XSRF-TOKEN');
+  if (!token) throw new Error('Cookie XSRF-TOKEN ausente');
+  return decodeURIComponent(token);
+}
 ```
 
 ## Cadastro
 
-`getCsrfToken` é público e retorna o cookie `XSRF-TOKEN` e o mesmo valor no JSON. Envie esse valor no cabeçalho `X-XSRF-TOKEN` ao chamar `registerUser`. O cadastro devolve `201` com `id` e e-mail normalizado; ele ainda não autentica o navegador. Falha de CSRF retorna `403 CSRF_INVALID`, senha fora de 12–72 bytes retorna `400 INVALID_PASSWORD`, e e-mail repetido retorna `409 EMAIL_ALREADY_REGISTERED`.
+`getCsrfToken` é público e define o cookie `XSRF-TOKEN`. Envie seu valor no cabeçalho `X-XSRF-TOKEN` ao chamar `registerUser`. O cadastro devolve `201` com `id` e e-mail normalizado; ele ainda não autentica o navegador. Falha de CSRF retorna `403 CSRF_INVALID`, senha fora de 12–72 bytes retorna `400 INVALID_PASSWORD`, e e-mail repetido retorna `409 EMAIL_ALREADY_REGISTERED`.
 
 ```ts
-const csrfResponse = await apiFetch('auth/csrf');
-const { token } = await csrfResponse.json() as { token: string };
+const token = await getCsrf();
 
 const registration = await apiFetch('auth/register', {
   method: 'POST',
@@ -45,8 +58,7 @@ const user = await registration.json() as { id: string; email: string };
 `loginUser` exige CSRF e retorna os cookies `ACCESS_TOKEN` (15 minutos) e `REFRESH_TOKEN` (14 dias). Ambos são `HttpOnly`, `SameSite=Lax` e não devem ser lidos nem persistidos pelo frontend. Em produção, terão `Secure`. Após login, chame `getCsrfToken` novamente antes de outra escrita. `getCurrentUser` usa o cookie de acesso e retorna `401 UNAUTHENTICATED` se ele faltar, expirar ou a sessão for revogada. Login inválido usa sempre `401 INVALID_CREDENTIALS`.
 
 ```ts
-const loginCsrf = await apiFetch('auth/csrf').then(async response =>
-  (await response.json() as { token: string }).token);
+const loginCsrf = await getCsrf();
 const login = await apiFetch('auth/login', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': loginCsrf },
@@ -57,8 +69,42 @@ const currentUser = await apiFetch('auth/me').then(async response => {
   if (!response.ok) throw await response.json();
   return response.json() as Promise<{ id: string; email: string }>;
 });
-const nextCsrf = await apiFetch('auth/csrf').then(async response =>
-  (await response.json() as { token: string }).token);
+const nextCsrf = await getCsrf();
 ```
 
-Os fluxos de refresh, logout, carteiras, orçamento, contas, movimentações, séries, cartões e visão mensal serão descritos quando suas operações existirem no OpenAPI.
+Cinco falhas de senha para a mesma conta e origem em 15 minutos levam a `429 LOGIN_RATE_LIMITED` nas próximas tentativas. O proxy de produção também limitará tentativas por origem.
+
+## Renovação e saída
+
+`refreshSession` usa o cookie HttpOnly de refresh mesmo quando o access expirou. Envie CSRF; o servidor rotaciona o refresh e devolve cookies novos. Faça apenas uma chamada de refresh por vez quando várias chamadas retornarem 401: chamadas simultâneas com o refresh antigo seriam interpretadas como reuso e revogariam a sessão. Se refresh retornar `401 INVALID_REFRESH` ou `401 REFRESH_REUSED`, encaminhe o usuário ao login. `logoutSession` devolve `204` sem corpo, expira os cookies nos caminhos originais e invalida o access imediatamente.
+
+```ts
+let refreshInFlight: Promise<void> | undefined;
+
+async function refreshOnce(): Promise<void> {
+  refreshInFlight ??= (async () => {
+    const csrf = await getCsrf();
+    const response = await apiFetch('auth/refresh', {
+      method: 'POST', headers: { 'X-XSRF-TOKEN': csrf },
+    });
+    if (!response.ok) throw await response.json();
+  })().finally(() => { refreshInFlight = undefined; });
+  return refreshInFlight;
+}
+
+async function authenticatedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  let response = await apiFetch(path, init);
+  if (response.status !== 401) return response;
+  await refreshOnce();
+  response = await apiFetch(path, init);
+  return response;
+}
+
+const csrfForLogout = await getCsrf();
+const logout = await apiFetch('auth/logout', {
+  method: 'POST', headers: { 'X-XSRF-TOKEN': csrfForLogout },
+});
+if (logout.status !== 204) throw await logout.json();
+```
+
+Os fluxos de carteiras, orçamento, contas, movimentações, séries, cartões e visão mensal serão descritos quando suas operações existirem no OpenAPI.

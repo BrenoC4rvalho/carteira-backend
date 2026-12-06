@@ -9,25 +9,17 @@ paths:
   /api/v1/auth/csrf:
     get:
       operationId: getCsrfToken
-      summary: Obtain a CSRF token and readable XSRF-TOKEN cookie
+      summary: Obtain a readable XSRF-TOKEN cookie
       security: []
       responses:
-        '200':
-          description: CSRF token; Cache-Control is no-store
+        '204':
+          description: XSRF-TOKEN cookie; no response body; Cache-Control is no-store
           headers:
             Cache-Control:
               schema: { type: string }
             Set-Cookie:
               description: XSRF-TOKEN cookie, readable by browser JavaScript
               schema: { type: string }
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [token]
-                properties:
-                  token: { type: string }
-              example: { token: 8c9507b0-1f2a-4b8a-beb2-8ba91e708a04 }
   /api/v1/auth/register:
     post:
       operationId: registerUser
@@ -38,7 +30,7 @@ paths:
           in: header
           required: true
           schema: { type: string }
-          description: Value returned by getCsrfToken, also in the XSRF-TOKEN cookie
+          description: Value of the XSRF-TOKEN cookie set by getCsrfToken
       requestBody:
         required: true
         content:
@@ -136,6 +128,12 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { type: about:blank, title: Forbidden, status: 403, detail: Access denied, code: CSRF_INVALID }
+        '429':
+          description: Too many failed attempts for the account and origin in 15 minutes
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Too Many Requests, status: 429, detail: Too many login attempts; try again later, code: LOGIN_RATE_LIMITED }
   /api/v1/auth/me:
     get:
       operationId: getCurrentUser
@@ -154,6 +152,80 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { type: about:blank, title: Unauthorized, status: 401, detail: Authentication required, code: UNAUTHENTICATED }
+  /api/v1/auth/refresh:
+    post:
+      operationId: refreshSession
+      summary: Rotate the opaque refresh token and renew access
+      description: Works without a valid access cookie. Reuse of a rotated token revokes its session family.
+      security: []
+      parameters:
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: REFRESH_TOKEN
+          in: cookie
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: New access and refresh cookies; absolute session expiry remains unchanged
+          headers:
+            Cache-Control:
+              schema: { type: string, example: no-store }
+            Set-Cookie:
+              description: Rotated HttpOnly ACCESS_TOKEN and REFRESH_TOKEN cookies
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+              example: { id: 18f80b91-5cf9-4d85-8c82-5ca50328e8e3, email: ana@example.test }
+        '401':
+          description: Invalid, expired, revoked or reused refresh token
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Unauthorized, status: 401, detail: Refresh token reuse revoked the session, code: REFRESH_REUSED }
+        '403':
+          description: Missing or invalid CSRF token
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Forbidden, status: 403, detail: Access denied, code: CSRF_INVALID }
+  /api/v1/auth/logout:
+    post:
+      operationId: logoutSession
+      summary: Revoke the session identified by the refresh cookie
+      description: Works without a valid access cookie.
+      security: []
+      parameters:
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: REFRESH_TOKEN
+          in: cookie
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: Session revoked and cookies expired at their original paths; no response body
+          headers:
+            Set-Cookie:
+              description: Expired ACCESS_TOKEN, REFRESH_TOKEN and XSRF-TOKEN cookies
+              schema: { type: string }
+        '401':
+          description: Missing or invalid refresh token
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Unauthorized, status: 401, detail: Invalid refresh token, code: INVALID_REFRESH }
+        '403':
+          description: Missing or invalid CSRF token
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Forbidden, status: 403, detail: Access denied, code: CSRF_INVALID }
 components:
   securitySchemes:
     accessCookie:

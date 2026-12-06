@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 02, S02-T02R: refresh, rotação, reuso, logout e rate limit (AUTH-01).
-- Última verificação: `./mvnw -q verify` passou com login JWT e `/auth/me` via HTTP real.
-- Próxima ação: escrever testes de refresh e logout, confirmar falha, implementar rotação e revogação persistente.
+- Spec 02, S02-T03: carteiras e membros (AUTH-02/03).
+- Última verificação: `./mvnw -q verify` passou com refresh, reuso, logout, rate limit e contrato OpenAPI.
+- Próxima ação: escrever teste HTTP de criação e acesso por dono, membro e estranho.
 
 ## Estado das specs
 
@@ -31,8 +31,8 @@
 | S01-T05 | Contrato OpenAPI e guia com gate de rotas | ARQ-01–03 | S01-T04 | Concluída | verify e validação de contrato |
 | S02-T01 | Cadastro e CSRF | AUTH-01 (cadastro e CSRF) | S01-T05 | Concluída | HTTP com e sem CSRF, senha e duplicidade |
 | S02-T02 | Login JWT e usuário atual | AUTH-01 (login e access) | S02-T01 | Concluída | HTTP com cookies, JWT e /me |
-| S02-T02R | Refresh, rotação, reuso, logout e rate limit | AUTH-01 (refresh e revogação) | S02-T02 | Em andamento | HTTP com refresh vencido e reuso |
-| S02-T03 | CRUD de carteiras e membros | AUTH-02, AUTH-03 | S02-T02R | Pendente | HTTP de dono, membro e estranho |
+| S02-T02R | Refresh, rotação, reuso, logout e rate limit | AUTH-01 (refresh e revogação) | S02-T02 | Concluída | HTTP com refresh sem access, reuso, logout e 429 |
+| S02-T03 | CRUD de carteiras e membros | AUTH-02, AUTH-03 | S02-T02R | Em andamento | HTTP de dono, membro e estranho |
 | S02-T04 | Revogação de membro e arquivamento | AUTH-02, AUTH-03 | S02-T03 | Pendente | HTTP com JWT válido após remoção |
 
 ## Entregas verificadas
@@ -44,6 +44,7 @@
 - S01-T05/ARQ-01–03: `ApiContractIT` falhou inicialmente porque o OpenAPI não existia; passou após criar OpenAPI 3.1 e guia. Teste compara rotas `/api/v1` com método/caminho do contrato. `./mvnw -q verify` passou, incluindo Checkstyle e PostgreSQL 17 via Testcontainers. Nenhuma rota de produto existe ainda.
 - S02-T01/AUTH-01 parcial: `AuthRegistrationIT` falhou inicialmente com 401 em `/auth/csrf`; passou após CSRF SPA e cadastro. Testa 403 sem CSRF, e-mail normalizado, hash BCrypt, senha inválida e duplicidade. `ApiContractIT` cobre ambas as rotas documentadas. `./mvnw -q verify` passou.
 - S02-T02/AUTH-01 parcial: `AuthLoginIT` falhou inicialmente com 403 em `/auth/login`; passou após criar sessão persistida, JWT RS256 de 15 minutos, cookies HttpOnly e leitura de `/auth/me`. Testa 401 anônimo e credenciais inválidas. `./mvnw -q verify` passou e OpenAPI cobre as novas rotas.
+- S02-T02R/AUTH-01 parcial: `AuthRefreshIT` falhou inicialmente com 401 no refresh/logout e sem 429 no sexto login; passou após Flyway V5, rotação serializada, detecção de reuso com revogação confirmada e limitação persistente por conta/origem. Ajustado `/auth/csrf` para 204 sem corpo, com uso do cookie legível pelo frontend; `AuthRegistrationIT` e guia validam o contrato. `./mvnw -q verify` passou.
 
 ## Decisões e bloqueios
 
