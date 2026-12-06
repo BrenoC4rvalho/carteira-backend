@@ -1488,6 +1488,107 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 409, code: WALLET_ARCHIVED }
+  /api/v1/wallets/{walletId}/bank-accounts/{accountId}:
+    get:
+      operationId: getBankAccount
+      summary: Read current balance and immutable opening data; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Account, including archived account history
+          headers:
+            ETag:
+              schema: { type: string, example: '"0"' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BankAccount' }
+              example: { id: 6874eefa-de97-41fa-98b3-e06db2c87553, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, name: Banco A, status: ACTIVE, openingBalance: '1000.00', openingDate: '2026-12-06', currentBalance: '1000.00', negativeBalance: false, version: 0 }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '404':
+          description: Wallet inaccessible or account not in wallet
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: ACCOUNT_NOT_FOUND }
+  /api/v1/wallets/{walletId}/bank-accounts/{accountId}/entries:
+    get:
+      operationId: listBankEntries
+      summary: Read immutable bank journal entries; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Paginated entries sorted by effective date and ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, size]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/BankEntry' }
+                  total: { type: integer, format: int64 }
+                  page: { type: integer }
+                  size: { type: integer }
+              example:
+                items:
+                  - { id: 7f03eb4a-e604-4676-bc89-0b7c490e441c, accountId: 6874eefa-de97-41fa-98b3-e06db2c87553, entryType: OPENING, delta: '1000.00', effectiveDate: '2026-12-06', referenceType: ACCOUNT_OPENING, referenceId: 6874eefa-de97-41fa-98b3-e06db2c87553, actorUserId: 18f80b91-5cf9-4d85-8c82-5ca50328e8e3 }
+                total: 1
+                page: 0
+                size: 20
+        '400':
+          description: Invalid date range or pagination
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_ENTRY_FILTER }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '404':
+          description: Wallet inaccessible or account not in wallet
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: ACCOUNT_NOT_FOUND }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets
@@ -1660,6 +1761,18 @@ components:
         currentBalance: { type: string, example: '1000.00' }
         negativeBalance: { type: boolean }
         version: { type: integer, format: int64 }
+    BankEntry:
+      type: object
+      required: [id, accountId, entryType, delta, effectiveDate, referenceType, referenceId, actorUserId]
+      properties:
+        id: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        entryType: { type: string }
+        delta: { type: string, example: '-200.00' }
+        effectiveDate: { type: string, format: date }
+        referenceType: { type: string }
+        referenceId: { type: string, format: uuid }
+        actorUserId: { type: string, format: uuid }
     BudgetTarget:
       type: object
       required: [code, percentage]

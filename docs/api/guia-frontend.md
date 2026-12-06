@@ -368,4 +368,20 @@ if (!accountList.ok) throw await accountList.json();
 const accountPage = await accountList.json() as BankAccountPage;
 ```
 
+`getBankAccount` exige participação na carteira e retorna `200`, dados da conta e ETag mesmo após arquivamento. `listBankEntries` exige a mesma permissão e aceita `from`/`to` em `YYYY-MM-DD`, `page=0`, `size=20` (1–100); devolve `{ items, total, page, size }`. Cada entrada informa `entryType`, `delta` com sinal, `effectiveDate`, referência única e ator. Filtros do extrato não mudam `walletBalance` de `listBankAccounts`. Erros: `400 INVALID_ENTRY_FILTER`, `401 UNAUTHENTICATED`, `404 ACCOUNT_NOT_FOUND`/`WALLET_NOT_FOUND`.
+
+```ts
+type BankEntry = { id: string; accountId: string; entryType: string; delta: string;
+  effectiveDate: string; referenceType: string; referenceId: string; actorUserId: string };
+type BankEntryPage = { items: BankEntry[]; total: number; page: number; size: number };
+const accountDetail = await authenticatedFetch(
+  `wallets/${walletId}/bank-accounts/${account.id}`);
+if (!accountDetail.ok) throw await accountDetail.json();
+const accountEtag = accountDetail.headers.get('ETag');
+const entriesResponse = await authenticatedFetch(
+  `wallets/${walletId}/bank-accounts/${account.id}/entries?from=2026-12-01&to=2026-12-31&page=0&size=20`);
+if (!entriesResponse.ok) throw await entriesResponse.json();
+const entries = await entriesResponse.json() as BankEntryPage;
+```
+
 As operações de leitura/arquivo de conta, transferências, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

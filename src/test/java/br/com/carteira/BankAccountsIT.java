@@ -64,6 +64,16 @@ class BankAccountsIT {
         assertThat(jdbc.queryForObject("select coalesce(sum(delta), 0) from bank_entry "
                 + "where wallet_id = ?", java.math.BigDecimal.class, UUID.fromString(walletId)))
                 .isEqualByComparingTo("1100.00");
+
+        String accountId = first.body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        assertThat(owner.get(path + "/" + accountId).body())
+                .contains("Banco A", "1000.00");
+        var entries = owner.get(path + "/" + accountId + "/entries");
+        assertThat(entries.statusCode()).isEqualTo(200);
+        assertThat(entries.body()).contains("OPENING", "1000.00");
+        assertThat(owner.get(path + "/" + accountId
+                + "/entries?from=2100-01-01").body()).contains("\"items\":[]");
+        assertThat(owner.get(path).body()).contains("1100.00");
     }
 
     private UUID user() {

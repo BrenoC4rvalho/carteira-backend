@@ -41,6 +41,24 @@ class BankAccountController {
                 includeArchived, page, size);
     }
 
+    @GetMapping("/{accountId}")
+    ResponseEntity<BankAccountService.AccountView> get(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID accountId) {
+        var account = accounts.get((UUID) authentication.getPrincipal(), walletId, accountId);
+        return ResponseEntity.ok().eTag(Long.toString(account.version())).body(account);
+    }
+
+    @GetMapping("/{accountId}/entries")
+    BankAccountService.EntryPage entries(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID accountId,
+            @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return accounts.entries((UUID) authentication.getPrincipal(), walletId, accountId,
+                from, to, page, size);
+    }
+
     record CreateRequest(String name, BigDecimal openingBalance,
                          LocalDate openingDate, boolean confirmOpening) {
     }

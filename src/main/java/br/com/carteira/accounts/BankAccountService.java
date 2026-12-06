@@ -95,6 +95,51 @@ class BankAccountService {
                 walletBalance == null ? BigDecimal.ZERO : walletBalance);
     }
 
+    AccountView get(UUID actor, UUID walletId, UUID accountId) {
+        access.requireMember(actor, walletId);
+        LocalDate today = today(walletId);
+        List<AccountView> found = jdbc.query("select a.id, a.wallet_id, a.name, a.status, "
+                        + "a.opening_balance, a.opening_date, "
+                        + "coalesce((select sum(e.delta) from bank_entry e "
+                        + "where e.wallet_id = a.wallet_id and e.account_id = a.id "
+                        + "and e.effective_date <= ?), 0), a.version "
+                        + "from bank_account a where a.wallet_id = ? and a.id = ?",
+                (rs, row) -> new AccountView((UUID) rs.getObject(1),
+                        (UUID) rs.getObject(2), rs.getString(3), rs.getString(4),
+                        rs.getBigDecimal(5), rs.getObject(6, LocalDate.class),
+                        rs.getBigDecimal(7), rs.getBigDecimal(7).signum() < 0,
+                        rs.getLong(8)), today, walletId, accountId);
+        if (found.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND",
+                    "Bank account not found");
+        }
+        return found.getFirst();
+    }
+
+    EntryPage entries(UUID actor, UUID walletId, UUID accountId,
+            LocalDate from, LocalDate to, int page, int size) {
+        get(actor, walletId, accountId);
+        if (page < 0 || size < 1 || size > 100 || from != null && to != null
+                && from.isAfter(to)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ENTRY_FILTER",
+                    "Use a valid date range, page and size from 1 to 100");
+        }
+        String where = " from bank_entry where wallet_id = ? and account_id = ? "
+                + "and (?::date is null or effective_date >= ?::date) "
+                + "and (?::date is null or effective_date <= ?::date)";
+        Long total = jdbc.queryForObject("select count(*)" + where,
+                Long.class, walletId, accountId, from, from, to, to);
+        List<EntryView> items = jdbc.query("select id, account_id, entry_type, delta, "
+                        + "effective_date, reference_type, reference_id, actor_user_id"
+                        + where + " order by effective_date, id limit ? offset ?",
+                (rs, row) -> new EntryView((UUID) rs.getObject(1),
+                        (UUID) rs.getObject(2), rs.getString(3), rs.getBigDecimal(4),
+                        rs.getObject(5, LocalDate.class), rs.getString(6),
+                        (UUID) rs.getObject(7), (UUID) rs.getObject(8)),
+                walletId, accountId, from, from, to, to, size, (long) page * size);
+        return new EntryPage(items, total == null ? 0 : total, page, size);
+    }
+
     private LocalDate today(UUID walletId) {
         String zone = jdbc.queryForObject("select zone_id from wallet where id = ?",
                 String.class, walletId);
@@ -118,5 +163,14 @@ class BankAccountService {
 
     record AccountPage(List<AccountView> items, long total, int page, int size,
                        @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal walletBalance) {
+    }
+
+    record EntryView(UUID id, UUID accountId, String entryType,
+                     @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal delta,
+                     LocalDate effectiveDate, String referenceType, UUID referenceId,
+                     UUID actorUserId) {
+    }
+
+    record EntryPage(List<EntryView> items, long total, int page, int size) {
     }
 }
