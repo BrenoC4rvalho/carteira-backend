@@ -1023,6 +1023,140 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 409, code: SUBCATEGORY_EXISTS }
+  /api/v1/wallets/{walletId}/categories/{categoryId}/subcategories/{subcategoryId}:
+    patch:
+      operationId: renameSubcategory
+      summary: Rename an active subcategory; owner only
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: categoryId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: subcategoryId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"0"' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+            example: { name: Feira }
+      responses:
+        '200':
+          description: Renamed subcategory and incremented version
+          headers:
+            ETag:
+              schema: { type: string, example: '"1"' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Subcategory' }
+              example: { id: 626cf96a-3789-490a-aa49-42f6f6438bc3, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, categoryId: 620be10e-30cd-4afd-b95b-6fbe34236338, name: Feira, archived: false, version: 1 }
+        '400':
+          description: Invalid name or malformed If-Match
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_CATEGORY_NAME }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: Member lacks owner role or CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: OWNER_REQUIRED }
+        '404':
+          description: Wallet/category inaccessible or subcategory not in category
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: SUBCATEGORY_NOT_FOUND }
+        '409':
+          description: Duplicate name, archived parent/resource, or stale version
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: VERSION_CONFLICT }
+    delete:
+      operationId: archiveSubcategory
+      summary: Archive a subcategory without removing historical links; owner only
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: categoryId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: subcategoryId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"1"' }
+      responses:
+        '204':
+          description: Archived; no response body
+        '400':
+          description: Malformed If-Match
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_VERSION }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: Member lacks owner role or CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: OWNER_REQUIRED }
+        '404':
+          description: Wallet/category inaccessible or subcategory not in category
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: SUBCATEGORY_NOT_FOUND }
+        '409':
+          description: Archived parent/resource or stale version
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: VERSION_CONFLICT }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets

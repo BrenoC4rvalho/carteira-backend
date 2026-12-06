@@ -4,9 +4,12 @@ import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -38,6 +41,26 @@ class SubcategoryController {
         var view = subcategories.create((UUID) authentication.getPrincipal(), walletId,
                 categoryId, request.name());
         return ResponseEntity.status(201).eTag(Long.toString(view.version())).body(view);
+    }
+
+    @PatchMapping("/{subcategoryId}")
+    ResponseEntity<SubcategoryService.View> rename(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID categoryId,
+            @PathVariable UUID subcategoryId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
+            @RequestBody Request request) {
+        var view = subcategories.rename((UUID) authentication.getPrincipal(), walletId,
+                categoryId, subcategoryId, request.name(), ifMatch);
+        return ResponseEntity.ok().eTag(Long.toString(view.version())).body(view);
+    }
+
+    @DeleteMapping("/{subcategoryId}")
+    ResponseEntity<Void> archive(Authentication authentication, @PathVariable UUID walletId,
+            @PathVariable UUID categoryId, @PathVariable UUID subcategoryId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch) {
+        subcategories.archive((UUID) authentication.getPrincipal(), walletId,
+                categoryId, subcategoryId, ifMatch);
+        return ResponseEntity.noContent().build();
     }
 
     record Request(String name) {

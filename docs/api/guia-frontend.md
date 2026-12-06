@@ -280,4 +280,24 @@ if (!subcategoryResponse.ok) throw await subcategoryResponse.json();
 const subcategories = await subcategoryResponse.json() as SubcategoryPage;
 ```
 
-As operações de alteração/arquivamento de subcategorias, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
+`renameSubcategory` e `archiveSubcategory` exigem dono, CSRF e a versão atual da subcategoria em `If-Match`. PATCH retorna `200`, dados e ETag atualizados; DELETE retorna `204` e preserva vínculos históricos. A listagem padrão a oculta após o arquivo, mas `includeArchived=true` a devolve. Categoria ou subcategoria arquivada impede novas alterações. Erros: `400 INVALID_CATEGORY_NAME`/`INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED`/`CSRF_INVALID`, `404 CATEGORY_NOT_FOUND`/`SUBCATEGORY_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 SUBCATEGORY_EXISTS`/`VERSION_CONFLICT`/`CATEGORY_ARCHIVED`/`SUBCATEGORY_ARCHIVED`/`WALLET_ARCHIVED`.
+
+```ts
+const subcategoryItemRoute = `${subcategoryRoute}/${subcategory.id}`;
+const renamedSubcategory = await authenticatedFetch(subcategoryItemRoute, {
+  method: 'PATCH',
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+    'If-Match': createdSubcategory.headers.get('ETag') ?? '"0"' },
+  body: JSON.stringify({ name: 'Feira' }),
+});
+if (!renamedSubcategory.ok) throw await renamedSubcategory.json();
+const subcategoryEtag = renamedSubcategory.headers.get('ETag');
+if (!subcategoryEtag) throw new Error('ETag ausente');
+const archivedSubcategory = await authenticatedFetch(subcategoryItemRoute, {
+  method: 'DELETE',
+  headers: { 'X-XSRF-TOKEN': await getCsrf(), 'If-Match': subcategoryEtag },
+});
+if (archivedSubcategory.status !== 204) throw await archivedSubcategory.json();
+```
+
+As operações de exportação/importação de categorias, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

@@ -2,6 +2,7 @@ package br.com.carteira.budget;
 
 import br.com.carteira.ApiException;
 import br.com.carteira.AuditService;
+import br.com.carteira.VersionGuard;
 import br.com.carteira.wallets.WalletAccess;
 import java.util.List;
 import java.util.UUID;
@@ -63,6 +64,70 @@ class SubcategoryService {
                         rs.getLong(6)), walletId, categoryId, includeArchived,
                 size, (long) page * size);
         return new Page(items, total == null ? 0 : total, page, size);
+    }
+
+    @Transactional
+    View rename(UUID actor, UUID walletId, UUID categoryId, UUID subcategoryId,
+            String rawName, String ifMatch) {
+        access.requireOwner(actor, walletId);
+        access.requireActive(walletId);
+        requireCategory(walletId, categoryId, true);
+        long version = lockVersion(walletId, categoryId, subcategoryId);
+        VersionGuard.check(ifMatch, version);
+        String name = CategoryService.name(rawName);
+        try {
+            jdbc.update("update subcategory set name = ?, normalized_name = ?, "
+                    + "version = version + 1 where wallet_id = ? and category_id = ? "
+                    + "and id = ?", name, CategoryService.key(name),
+                    walletId, categoryId, subcategoryId);
+        } catch (DuplicateKeyException exception) {
+            throw new ApiException(HttpStatus.CONFLICT, "SUBCATEGORY_EXISTS",
+                    "A subcategory with this normalized name already exists");
+        }
+        audit.record(actor, walletId, "SUBCATEGORY_RENAMED", "subcategory",
+                subcategoryId, "{}");
+        return read(walletId, categoryId, subcategoryId);
+    }
+
+    @Transactional
+    void archive(UUID actor, UUID walletId, UUID categoryId, UUID subcategoryId,
+            String ifMatch) {
+        access.requireOwner(actor, walletId);
+        access.requireActive(walletId);
+        requireCategory(walletId, categoryId, true);
+        long version = lockVersion(walletId, categoryId, subcategoryId);
+        VersionGuard.check(ifMatch, version);
+        jdbc.update("update subcategory set archived_at = now(), version = version + 1 "
+                + "where wallet_id = ? and category_id = ? and id = ?",
+                walletId, categoryId, subcategoryId);
+        audit.record(actor, walletId, "SUBCATEGORY_ARCHIVED", "subcategory",
+                subcategoryId, "{}");
+    }
+
+    private long lockVersion(UUID walletId, UUID categoryId, UUID subcategoryId) {
+        List<long[]> rows = jdbc.query("select version, archived_at is not null from "
+                        + "subcategory where wallet_id = ? and category_id = ? and id = ? "
+                        + "for update",
+                (rs, row) -> new long[]{rs.getLong(1), rs.getBoolean(2) ? 1 : 0},
+                walletId, categoryId, subcategoryId);
+        if (rows.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "SUBCATEGORY_NOT_FOUND",
+                    "Subcategory not found");
+        }
+        if (rows.getFirst()[1] == 1) {
+            throw new ApiException(HttpStatus.CONFLICT, "SUBCATEGORY_ARCHIVED",
+                    "Subcategory is archived");
+        }
+        return rows.getFirst()[0];
+    }
+
+    private View read(UUID walletId, UUID categoryId, UUID subcategoryId) {
+        return jdbc.queryForObject("select id, wallet_id, category_id, name, "
+                        + "archived_at is not null, version from subcategory "
+                        + "where wallet_id = ? and category_id = ? and id = ?",
+                (rs, row) -> new View((UUID) rs.getObject(1), (UUID) rs.getObject(2),
+                        (UUID) rs.getObject(3), rs.getString(4), rs.getBoolean(5),
+                        rs.getLong(6)), walletId, categoryId, subcategoryId);
     }
 
     private void requireCategory(UUID walletId, UUID categoryId, boolean requireActive) {

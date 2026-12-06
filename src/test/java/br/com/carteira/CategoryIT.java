@@ -136,6 +136,36 @@ class CategoryIT {
                 .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 
+    @Test
+    void ownerRenamesAndArchivesSubcategoryWithVersion() throws Exception {
+        Browser owner = login(user());
+        String walletId = owner.post("wallets", "{\"name\":\"Casa\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        String categoryId = owner.post("wallets/" + walletId + "/categories",
+                "{\"name\":\"Alimentação\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String listPath = "wallets/" + walletId + "/categories/" + categoryId
+                + "/subcategories";
+        owner.csrf();
+        var created = owner.post(listPath, "{\"name\":\"Café\"}");
+        assertThat(created.statusCode()).isEqualTo(201);
+        String id = created.body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String path = listPath + "/" + id;
+        owner.csrf();
+        var renamed = owner.patch(path, "{\"name\":\"Feira\"}", "\"0\"");
+        assertThat(renamed.statusCode()).as(renamed.body()).isEqualTo(200);
+        assertThat(renamed.body()).contains("Feira", "\"version\":1");
+        owner.csrf();
+        assertThat(owner.patch(path, "{\"name\":\"Outro\"}", "\"0\"")
+                .statusCode()).isEqualTo(409);
+        owner.csrf();
+        assertThat(owner.delete(path, "\"1\"").statusCode()).isEqualTo(204);
+        assertThat(owner.get(listPath).body()).doesNotContain(id);
+        assertThat(owner.get(listPath + "?includeArchived=true").body())
+                .contains(id, "\"archived\":true");
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
