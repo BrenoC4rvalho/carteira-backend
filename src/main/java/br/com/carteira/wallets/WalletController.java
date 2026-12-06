@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -46,6 +47,28 @@ class WalletController {
         return ResponseEntity.ok().eTag(Long.toString(wallet.version())).body(wallet);
     }
 
+    @PostMapping("/{walletId}/members")
+    ResponseEntity<WalletService.MemberView> addMember(Authentication authentication,
+            @PathVariable UUID walletId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
+            @Valid @RequestBody AddMemberRequest request) {
+        return ResponseEntity.status(201).eTag(Long.toString(
+                wallets.get((UUID) authentication.getPrincipal(), walletId).version() + 1))
+                .body(wallets.addMember((UUID) authentication.getPrincipal(), walletId,
+                        request.email(), ifMatch));
+    }
+
+    @GetMapping("/{walletId}/members")
+    WalletService.MemberPage listMembers(Authentication authentication,
+            @PathVariable UUID walletId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return wallets.listMembers((UUID) authentication.getPrincipal(), walletId, page, size);
+    }
+
     record CreateWalletRequest(@NotBlank String name, String zoneId) {
+    }
+
+    record AddMemberRequest(@NotBlank String email) {
     }
 }

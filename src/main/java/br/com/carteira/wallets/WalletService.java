@@ -2,10 +2,15 @@ package br.com.carteira.wallets;
 
 import br.com.carteira.ApiException;
 import br.com.carteira.AuditService;
+import br.com.carteira.VersionGuard;
+import java.time.Clock;
 import java.time.DateTimeException;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -17,11 +22,13 @@ class WalletService {
     private final JdbcTemplate jdbc;
     private final WalletAccess access;
     private final AuditService audit;
+    private final Clock clock;
 
-    WalletService(JdbcTemplate jdbc, WalletAccess access, AuditService audit) {
+    WalletService(JdbcTemplate jdbc, WalletAccess access, AuditService audit, Clock clock) {
         this.jdbc = jdbc;
         this.access = access;
         this.audit = audit;
+        this.clock = clock;
     }
 
     @Transactional
@@ -64,6 +71,56 @@ class WalletService {
         return new WalletPage(items, total == null ? 0 : total, page, size);
     }
 
+    @Transactional
+    MemberView addMember(UUID actor, UUID walletId, String rawEmail, String ifMatch) {
+        access.requireOwner(actor, walletId);
+        access.requireActive(walletId);
+        Long version = jdbc.queryForObject("select version from wallet where id = ? for update",
+                Long.class, walletId);
+        VersionGuard.check(ifMatch, version == null ? -1 : version);
+        String email = rawEmail.trim().toLowerCase(Locale.ROOT);
+        List<UUID> ids = jdbc.query("select id from app_user where email = ?",
+                (rs, row) -> (UUID) rs.getObject(1), email);
+        if (ids.isEmpty()) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "USER_NOT_FOUND",
+                    "Only a registered user can be added");
+        }
+        UUID userId = ids.getFirst();
+        UUID ownerId = jdbc.queryForObject("select owner_user_id from wallet where id = ?",
+                UUID.class, walletId);
+        if (userId.equals(ownerId)) {
+            throw new ApiException(HttpStatus.CONFLICT, "OWNER_ALREADY_MEMBER",
+                    "The owner already has access");
+        }
+        OffsetDateTime joined = OffsetDateTime.now(clock);
+        try {
+            jdbc.update("insert into wallet_member (wallet_id, user_id, joined_at) "
+                    + "values (?, ?, ?)", walletId, userId, joined);
+        } catch (DuplicateKeyException exception) {
+            throw new ApiException(HttpStatus.CONFLICT, "MEMBER_EXISTS",
+                    "User is already a member");
+        }
+        jdbc.update("update wallet set version = version + 1 where id = ?", walletId);
+        audit.record(actor, walletId, "MEMBER_ADDED", "user", userId, "{}");
+        return new MemberView(userId, email, joined);
+    }
+
+    MemberPage listMembers(UUID actor, UUID walletId, int page, int size) {
+        access.requireMember(actor, walletId);
+        if (page < 0 || size < 1 || size > 100) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PAGE",
+                    "Page must be nonnegative and size must be 1 to 100");
+        }
+        Long total = jdbc.queryForObject("select count(*) from wallet_member "
+                + "where wallet_id = ?", Long.class, walletId);
+        List<MemberView> items = jdbc.query("select u.id, u.email, m.joined_at "
+                        + "from wallet_member m join app_user u on u.id = m.user_id "
+                        + "where m.wallet_id = ? order by u.id limit ? offset ?",
+                (rs, row) -> new MemberView((UUID) rs.getObject(1), rs.getString(2),
+                        rs.getObject(3, OffsetDateTime.class)), walletId, size, (long) page * size);
+        return new MemberPage(items, total == null ? 0 : total, page, size);
+    }
+
     private String validateName(String rawName) {
         String name = rawName.trim();
         if (name.isEmpty() || name.length() > 100) {
@@ -88,5 +145,11 @@ class WalletService {
     }
 
     record WalletPage(List<WalletView> items, long total, int page, int size) {
+    }
+
+    record MemberView(UUID userId, String email, OffsetDateTime joinedAt) {
+    }
+
+    record MemberPage(List<MemberView> items, long total, int page, int size) {
     }
 }

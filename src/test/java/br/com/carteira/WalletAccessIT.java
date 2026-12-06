@@ -59,6 +59,37 @@ class WalletAccessIT {
         assertThat(bob.get("wallets").body()).doesNotContain(walletId);
     }
 
+    @Test
+    void ownerAddsRegisteredMemberAndMemberCanReadButNotAdminister() throws Exception {
+        UUID aliceId = createUser();
+        UUID bobId = createUser();
+        UUID charlieId = createUser();
+        Browser alice = login(aliceId);
+        Browser bob = login(bobId);
+        Browser charlie = login(charlieId);
+        var created = alice.post("wallets", "{\"name\":\"Compartilhada\"}");
+        assertThat(created.statusCode()).isEqualTo(201);
+        String walletId = Pattern.compile("\"id\":\"([^\"]+)\"")
+                .matcher(created.body()).results().findFirst().orElseThrow().group(1);
+        assertThat(bob.get("wallets/" + walletId).statusCode()).isEqualTo(404);
+
+        alice.csrf();
+        var added = alice.postWithVersion("wallets/" + walletId + "/members",
+                "{\"email\":\"" + bobId + "@example.test\"}", "\"0\"");
+        assertThat(added.statusCode()).as(added.body()).isEqualTo(201);
+        assertThat(added.body()).contains(bobId.toString());
+        assertThat(bob.get("wallets/" + walletId).statusCode()).isEqualTo(200);
+        assertThat(alice.get("wallets/" + walletId + "/members").body())
+                .contains(bobId.toString());
+        assertThat(charlie.get("wallets/" + walletId).statusCode()).isEqualTo(404);
+
+        bob.csrf();
+        var memberAdminAttempt = bob.postWithVersion("wallets/" + walletId + "/members",
+                "{\"email\":\"" + charlieId + "@example.test\"}", "\"1\"");
+        assertThat(memberAdminAttempt.statusCode()).isEqualTo(403);
+        assertThat(memberAdminAttempt.body()).contains("OWNER_REQUIRED");
+    }
+
     private UUID createUser() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
@@ -104,6 +135,16 @@ class WalletAccessIT {
             return client.send(HttpRequest.newBuilder(base.resolve(path))
                     .header("Content-Type", "application/json")
                     .header("X-XSRF-TOKEN", csrf)
+                    .POST(HttpRequest.BodyPublishers.ofString(json)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> postWithVersion(String path, String json, String version)
+                throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("Content-Type", "application/json")
+                    .header("X-XSRF-TOKEN", csrf)
+                    .header("If-Match", version)
                     .POST(HttpRequest.BodyPublishers.ofString(json)).build(),
                     HttpResponse.BodyHandlers.ofString());
         }

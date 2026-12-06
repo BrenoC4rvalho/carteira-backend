@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 02, S02-T03M: inclusão e listagem de membros (AUTH-02/03).
-- Última verificação: `./mvnw -q verify` passou com criação, listagem e leitura de carteiras isoladas.
-- Próxima ação: escrever teste HTTP de inclusão por dono, acesso de membro e bloqueio de estranho.
+- Spec 02, S02-T04: remoção de membro, alteração e arquivamento da carteira (AUTH-02/03).
+- Última verificação: `./mvnw -q verify` passou com inclusão de membro, 403 para membro administrador e 404 para estranho.
+- Próxima ação: escrever teste HTTP de remoção com JWT ainda válido, versão e leitura da carteira arquivada.
 
 ## Estado das specs
 
@@ -33,8 +33,8 @@
 | S02-T02 | Login JWT e usuário atual | AUTH-01 (login e access) | S02-T01 | Concluída | HTTP com cookies, JWT e /me |
 | S02-T02R | Refresh, rotação, reuso, logout e rate limit | AUTH-01 (refresh e revogação) | S02-T02 | Concluída | HTTP com refresh sem access, reuso, logout e 429 |
 | S02-T03 | Criar, listar e ler carteiras | AUTH-02, AUTH-03 (isolamento) | S02-T02R | Concluída | HTTP de dono e estranho |
-| S02-T03M | Incluir e listar membros | AUTH-02 | S02-T03 | Em andamento | HTTP de dono, membro e estranho |
-| S02-T04 | Revogação de membro e arquivamento | AUTH-02, AUTH-03 | S02-T03M | Pendente | HTTP com JWT válido após remoção |
+| S02-T03M | Incluir e listar membros | AUTH-02 | S02-T03 | Concluída | HTTP de dono, membro e estranho |
+| S02-T04 | Revogação de membro e arquivamento | AUTH-02, AUTH-03 | S02-T03M | Em andamento | HTTP com JWT válido após remoção |
 
 ## Entregas verificadas
 
@@ -47,6 +47,7 @@
 - S02-T02/AUTH-01 parcial: `AuthLoginIT` falhou inicialmente com 403 em `/auth/login`; passou após criar sessão persistida, JWT RS256 de 15 minutos, cookies HttpOnly e leitura de `/auth/me`. Testa 401 anônimo e credenciais inválidas. `./mvnw -q verify` passou e OpenAPI cobre as novas rotas.
 - S02-T02R/AUTH-01 parcial: `AuthRefreshIT` falhou inicialmente com 401 no refresh/logout e sem 429 no sexto login; passou após Flyway V5, rotação serializada, detecção de reuso com revogação confirmada e limitação persistente por conta/origem. Ajustado `/auth/csrf` para 204 sem corpo, com uso do cookie legível pelo frontend; `AuthRegistrationIT` e guia validam o contrato. `./mvnw -q verify` passou.
 - S02-T03/AUTH-02/03 parcial: `WalletAccessIT` falhou inicialmente com 401 ao criar carteira; passou após Flyway V6 e as rotas de criação, listagem e leitura. O dono vem do JWT e um usuário sem vínculo recebe 404 no detalhe e não vê a carteira na lista. `./mvnw -q verify` passou com documentação das três operações.
+- S02-T03M/AUTH-02 parcial: `WalletAccessIT` falhou inicialmente com 403 ao incluir membro; passou após operações de inclusão/listagem. Dono usa `If-Match`, membro ganha leitura, membro não inclui terceiros e estranho permanece 404. `./mvnw -q verify` passou com OpenAPI e guia atualizados.
 
 ## Decisões e bloqueios
 

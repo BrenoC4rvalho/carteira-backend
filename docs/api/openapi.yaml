@@ -347,6 +347,128 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { type: about:blank, title: Not Found, status: 404, detail: Wallet not found, code: WALLET_NOT_FOUND }
+  /api/v1/wallets/{walletId}/members:
+    get:
+      operationId: listWalletMembers
+      summary: List non-owner members as owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Member page sorted by user ID; the owner is in the wallet resource
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, size]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/WalletMember' } }
+                  total: { type: integer, format: int64 }
+                  page: { type: integer }
+                  size: { type: integer }
+              example: { items: [], total: 0, page: 0, size: 20 }
+        '400':
+          description: Invalid page or size
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Bad Request, status: 400, detail: Page must be nonnegative and size must be 1 to 100, code: INVALID_PAGE }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Unauthorized, status: 401, detail: Authentication required, code: UNAUTHENTICATED }
+        '404':
+          description: Wallet absent or inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Not Found, status: 404, detail: Wallet not found, code: WALLET_NOT_FOUND }
+    post:
+      operationId: addWalletMember
+      summary: Add an already registered user by email; owner only
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"0"' }
+          description: Current ETag of the wallet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+            example: { email: beatriz@example.test }
+      responses:
+        '201':
+          description: Member added; wallet version increased
+          headers:
+            ETag:
+              schema: { type: string, example: '"1"' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WalletMember' }
+              example: { userId: 7682c5f0-277b-4e4a-a7fb-227974b89784, email: beatriz@example.test, joinedAt: '2026-12-06T19:00:00Z' }
+        '400':
+          description: Invalid email or If-Match
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Bad Request, status: 400, detail: A strong numeric If-Match value is required, code: INVALID_VERSION }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Unauthorized, status: 401, detail: Authentication required, code: UNAUTHENTICATED }
+        '403':
+          description: Member cannot add users, or CSRF is invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Forbidden, status: 403, detail: Only the wallet owner can perform this action, code: OWNER_REQUIRED }
+        '404':
+          description: Wallet absent or inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Not Found, status: 404, detail: Wallet not found, code: WALLET_NOT_FOUND }
+        '409':
+          description: Stale wallet version or duplicate member
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Conflict, status: 409, detail: User is already a member, code: MEMBER_EXISTS }
+        '422':
+          description: Email is not registered
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Unprocessable Entity, status: 422, detail: Only a registered user can be added, code: USER_NOT_FOUND }
 components:
   securitySchemes:
     accessCookie:
@@ -364,6 +486,13 @@ components:
         zoneId: { type: string }
         archived: { type: boolean }
         version: { type: integer, format: int64 }
+    WalletMember:
+      type: object
+      required: [userId, email, joinedAt]
+      properties:
+        userId: { type: string, format: uuid }
+        email: { type: string, format: email }
+        joinedAt: { type: string, format: date-time }
     UserProfile:
       type: object
       required: [id, email]

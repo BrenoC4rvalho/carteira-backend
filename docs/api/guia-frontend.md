@@ -125,4 +125,27 @@ const walletPage = await authenticatedFetch('wallets?page=0&size=20');
 const walletDetail = await authenticatedFetch(`wallets/${walletId}`);
 ```
 
-As operações de membros, arquivamento, orçamento, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
+## Incluir membros
+
+O dono chama `addWalletMember` com o e-mail de alguém já cadastrado e o ETag atual de `getWallet` em `If-Match`. O retorno `201` traz `userId`; a versão da carteira aumenta. `listWalletMembers` lista os demais participantes, sem repetir o dono. Membros podem consultar a carteira, mas recebem `403 OWNER_REQUIRED` ao tentar administrar outros membros. Quem não pertence à carteira recebe `404 WALLET_NOT_FOUND`. Uma versão desatualizada retorna `409 VERSION_CONFLICT`; busque a carteira novamente antes de decidir se deve repetir a alteração.
+
+```ts
+const currentWallet = await authenticatedFetch(`wallets/${walletId}`);
+const etag = currentWallet.headers.get('ETag');
+if (!etag) throw new Error('ETag ausente');
+const memberCsrf = await getCsrf();
+const addedMember = await authenticatedFetch(`wallets/${walletId}/members`, {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'X-XSRF-TOKEN': memberCsrf,
+    'If-Match': etag,
+  },
+  body: JSON.stringify({ email: 'beatriz@example.test' }),
+});
+if (addedMember.status !== 201) throw await addedMember.json();
+const member = await addedMember.json() as { userId: string; email: string };
+const memberPage = await authenticatedFetch(`wallets/${walletId}/members?page=0&size=20`);
+```
+
+As operações de remoção e arquivamento, orçamento, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
