@@ -8,6 +8,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -158,6 +160,56 @@ class BankAccountsIT {
                 .statusCode()).isEqualTo(409);
         assertThat(jdbc.queryForObject("select count(*) from bank_account where wallet_id = ?",
                 Integer.class, UUID.fromString(walletId))).isEqualTo(1);
+    }
+
+    @Test
+    void transferPostsBothLegsOnceAndRejectsCrossWalletAccount() throws Exception {
+        Browser owner = login(user());
+        String walletId = owner.post("wallets", "{\"name\":\"Casa\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String accountRoute = "wallets/" + walletId + "/bank-accounts";
+        owner.csrf();
+        String sourceId = owner.post(accountRoute,
+                "{\"name\":\"A\",\"openingBalance\":\"1000.00\","
+                        + "\"confirmOpening\":true}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        String targetId = owner.post(accountRoute,
+                "{\"name\":\"B\",\"openingBalance\":\"100.00\","
+                        + "\"confirmOpening\":true}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String date = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String body = "{\"sourceAccountId\":\"" + sourceId
+                + "\",\"destinationAccountId\":\"" + targetId
+                + "\",\"amount\":\"200.00\",\"effectiveDate\":\"" + date + "\"}";
+        String route = "wallets/" + walletId + "/transfers";
+        String key = UUID.randomUUID().toString();
+        owner.csrf();
+        var transferred = owner.post(route, body, null, key);
+        assertThat(transferred.statusCode()).as(transferred.body()).isEqualTo(201);
+        assertThat(owner.get(accountRoute + "/" + sourceId).body()).contains("800.00");
+        assertThat(owner.get(accountRoute + "/" + targetId).body()).contains("300.00");
+        assertThat(owner.get(accountRoute).body()).contains("1100.00");
+        owner.csrf();
+        assertThat(owner.post(route, body, null, key).body()).isEqualTo(transferred.body());
+        assertThat(jdbc.queryForObject("select count(*) from bank_entry where wallet_id = ? "
+                + "and entry_type like 'TRANSFER_%'", Integer.class,
+                UUID.fromString(walletId))).isEqualTo(2);
+
+        owner.csrf();
+        String otherWallet = owner.post("wallets", "{\"name\":\"Outra\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        String foreignId = owner.post("wallets/" + otherWallet + "/bank-accounts",
+                "{\"name\":\"Fora\",\"confirmOpening\":true}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        var invalid = owner.post(route, body.replace(targetId, foreignId),
+                null, UUID.randomUUID().toString());
+        assertThat(invalid.statusCode()).isEqualTo(404);
+        assertThat(jdbc.queryForObject("select count(*) from bank_entry where wallet_id = ? "
+                + "and entry_type like 'TRANSFER_%'", Integer.class,
+                UUID.fromString(walletId))).isEqualTo(2);
     }
 
     private UUID user() {

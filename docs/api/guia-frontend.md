@@ -427,4 +427,26 @@ const reactivateResponse = await authenticatedFetch(
 if (!reactivateResponse.ok) throw await reactivateResponse.json();
 ```
 
-As operações de leitura/arquivo de conta, transferências, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
+## Transferências
+
+`createTransfer` pode ser chamado por dono ou membro, exige CSRF e `Idempotency-Key`. Envie IDs distintos de contas ativas na mesma carteira, `amount` positivo como string BRL de até duas casas e `effectiveDate` entre as datas de abertura das duas contas e hoje local. A resposta `201` traz o par; o diário recebe `TRANSFER_OUT` e `TRANSFER_IN` na mesma transação. A soma dos saldos da carteira não muda e transferências não são receita/despesa. Reenvie a mesma chave e carga se a resposta for incerta; outra carga na mesma chave retorna `409 IDEMPOTENCY_KEY_CONFLICT`. Erros: `400 INVALID_TRANSFER_ACCOUNTS`/`INVALID_AMOUNT`/`INVALID_EFFECTIVE_DATE`/`IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 ACCOUNT_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 ACCOUNT_ARCHIVED`/`WALLET_ARCHIVED`, `422 EFFECT_BEFORE_OPENING`.
+
+```ts
+type Transfer = { id: string; walletId: string; sourceAccountId: string;
+  destinationAccountId: string; amount: string; effectiveDate: string;
+  reversed: boolean; reversalDate: string | null };
+const transferKey = crypto.randomUUID();
+const transferBody = JSON.stringify({ sourceAccountId: account.id,
+  destinationAccountId: '63300000-0000-4000-8000-000000000001',
+  amount: '200.00', effectiveDate: '2026-12-06' });
+const transferResponse = await authenticatedFetch(`wallets/${walletId}/transfers`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+    'Idempotency-Key': transferKey },
+  body: transferBody,
+});
+if (transferResponse.status !== 201) throw await transferResponse.json();
+const transfer = await transferResponse.json() as Transfer;
+```
+
+As operações de listagem/reversão de transferências, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

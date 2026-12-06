@@ -1786,6 +1786,84 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 404, code: ACCOUNT_NOT_FOUND }
+  /api/v1/wallets/{walletId}/transfers:
+    post:
+      operationId: createTransfer
+      summary: Atomically debit and credit two active accounts of the same wallet
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceAccountId, destinationAccountId, amount, effectiveDate]
+              properties:
+                sourceAccountId: { type: string, format: uuid }
+                destinationAccountId: { type: string, format: uuid }
+                amount: { type: string, example: '200.00' }
+                effectiveDate: { type: string, format: date }
+            example:
+              sourceAccountId: 6874eefa-de97-41fa-98b3-e06db2c87553
+              destinationAccountId: 1932a2b3-8727-411a-bd88-489687a13855
+              amount: '200.00'
+              effectiveDate: '2026-12-06'
+      responses:
+        '201':
+          description: Both journal legs committed; wallet total unchanged
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transfer' }
+              example: { id: 8a8ce51c-5b50-45f3-a587-ad07459fcf04, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, sourceAccountId: 6874eefa-de97-41fa-98b3-e06db2c87553, destinationAccountId: 1932a2b3-8727-411a-bd88-489687a13855, amount: '200.00', effectiveDate: '2026-12-06', reversed: false, reversalDate: null }
+        '400':
+          description: Invalid accounts, amount, date or Idempotency-Key
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_AMOUNT }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: CSRF_INVALID }
+        '404':
+          description: Wallet inaccessible or account from another wallet
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: ACCOUNT_NOT_FOUND }
+        '409':
+          description: Archived account/wallet or key reused with different payload
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: IDEMPOTENCY_KEY_CONFLICT }
+        '422':
+          description: Effect before account opening
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 422, code: EFFECT_BEFORE_OPENING }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets
@@ -1970,6 +2048,18 @@ components:
         referenceType: { type: string }
         referenceId: { type: string, format: uuid }
         actorUserId: { type: string, format: uuid }
+    Transfer:
+      type: object
+      required: [id, walletId, sourceAccountId, destinationAccountId, amount, effectiveDate, reversed]
+      properties:
+        id: { type: string, format: uuid }
+        walletId: { type: string, format: uuid }
+        sourceAccountId: { type: string, format: uuid }
+        destinationAccountId: { type: string, format: uuid }
+        amount: { type: string, example: '200.00' }
+        effectiveDate: { type: string, format: date }
+        reversed: { type: boolean }
+        reversalDate: { type: string, format: date, nullable: true }
     BudgetTarget:
       type: object
       required: [code, percentage]
