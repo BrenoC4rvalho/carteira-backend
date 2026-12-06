@@ -384,4 +384,18 @@ if (!entriesResponse.ok) throw await entriesResponse.json();
 const entries = await entriesResponse.json() as BankEntryPage;
 ```
 
+`renameBankAccount` pode ser chamado por dono ou membro, exige CSRF e o ETag atual da conta em `If-Match`, e altera apenas `name`; saldo e data de abertura permanecem fixos. Retorna `200`, conta atualizada e novo ETag. Erros: `400 INVALID_ACCOUNT_NAME`/`INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 ACCOUNT_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 VERSION_CONFLICT`/`ACCOUNT_ARCHIVED`/`WALLET_ARCHIVED`.
+
+```ts
+if (!accountEtag) throw new Error('ETag ausente');
+const renamedAccount = await authenticatedFetch(
+  `wallets/${walletId}/bank-accounts/${account.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'If-Match': accountEtag },
+    body: JSON.stringify({ name: 'Banco renomeado' }),
+  });
+if (!renamedAccount.ok) throw await renamedAccount.json();
+```
+
 As operações de leitura/arquivo de conta, transferências, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

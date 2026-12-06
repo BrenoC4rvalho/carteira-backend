@@ -76,6 +76,27 @@ class BankAccountsIT {
         assertThat(owner.get(path).body()).contains("1100.00");
     }
 
+    @Test
+    void memberRenamesAccountWithoutChangingOpeningPosition() throws Exception {
+        Browser owner = login(user());
+        String walletId = owner.post("wallets", "{\"name\":\"Casa\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        var opened = owner.post("wallets/" + walletId + "/bank-accounts",
+                "{\"name\":\"Original\",\"openingBalance\":\"500.00\","
+                        + "\"confirmOpening\":true}");
+        String accountId = opened.body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String route = "wallets/" + walletId + "/bank-accounts/" + accountId;
+        owner.csrf();
+        var renamed = owner.patch(route, "{\"name\":\"Renomeada\"}", "\"0\"");
+        assertThat(renamed.statusCode()).as(renamed.body()).isEqualTo(200);
+        assertThat(renamed.body()).contains("Renomeada", "500.00", "\"version\":1");
+        owner.csrf();
+        assertThat(owner.patch(route, "{\"name\":\"De novo\"}", "\"0\"")
+                .statusCode()).isEqualTo(409);
+        assertThat(owner.get(route).body()).contains("Renomeada", "500.00");
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
@@ -120,6 +141,14 @@ class BankAccountsIT {
                     .header("Content-Type", "application/json")
                     .header("X-XSRF-TOKEN", csrf)
                     .POST(HttpRequest.BodyPublishers.ofString(json)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> patch(String path, String json, String version) throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("Content-Type", "application/json")
+                    .header("X-XSRF-TOKEN", csrf).header("If-Match", version)
+                    .method("PATCH", HttpRequest.BodyPublishers.ofString(json)).build(),
                     HttpResponse.BodyHandlers.ofString());
         }
     }

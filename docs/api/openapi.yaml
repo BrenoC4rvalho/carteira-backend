@@ -1524,6 +1524,77 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 404, code: ACCOUNT_NOT_FOUND }
+    patch:
+      operationId: renameBankAccount
+      summary: Rename active account, preserving opening balance and date; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"0"' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+            example: { name: Banco renomeado }
+      responses:
+        '200':
+          description: Account renamed and version incremented
+          headers:
+            ETag:
+              schema: { type: string, example: '"1"' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BankAccount' }
+              example: { id: 6874eefa-de97-41fa-98b3-e06db2c87553, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, name: Banco renomeado, status: ACTIVE, openingBalance: '1000.00', openingDate: '2026-12-06', currentBalance: '1000.00', negativeBalance: false, version: 1 }
+        '400':
+          description: Invalid name or malformed If-Match
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_ACCOUNT_NAME }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: CSRF_INVALID }
+        '404':
+          description: Wallet inaccessible or account not in wallet
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: ACCOUNT_NOT_FOUND }
+        '409':
+          description: Archived wallet/account or stale version
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: VERSION_CONFLICT }
   /api/v1/wallets/{walletId}/bank-accounts/{accountId}/entries:
     get:
       operationId: listBankEntries

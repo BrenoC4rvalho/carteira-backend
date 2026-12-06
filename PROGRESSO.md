@@ -2,8 +2,8 @@
 
 ## Em andamento
 
-- Spec 04, S04-T01C: alteração, arquivamento e reativação de contas (ACC-03 parcial).
-- Última verificação: `./mvnw -q verify` passou após S04-T01B, incluindo leitura individual e extrato filtrado sem afetar o total.
+- Spec 04, S04-T01C2: arquivamento e reativação de conta (ACC-03 parcial).
+- Última verificação: `./mvnw -q verify` passou após S04-T01C1, incluindo renomeação versionada sem alterar abertura.
 - Próxima ação: escrever teste HTTP de arquivo com saldo zero, proibição de membro e leitura histórica.
 
 ## Estado das specs
@@ -44,8 +44,9 @@
 | S03-T03B | Importar snapshot com IDs próprios | BUD-02/03 (importação) | S03-T03A | Concluída | HTTP, atomicidade, repetição e estado de origem |
 | S04-T01A | Abrir e listar contas com saldo inicial no diário | ACC-01 (abertura) | S03-T03B | Concluída | HTTP e soma SQL até hoje |
 | S04-T01B | Ler conta e extrato com filtros | ACC-01 (leitura) | S04-T01A | Concluída | HTTP e totais independentes dos filtros |
-| S04-T01C | Renomear, arquivar e reativar conta | ACC-03 (arquivo) | S04-T01B | Em andamento | HTTP com saldo zero, membro e história |
-| S04-T02A | Transferir entre contas da carteira | ACC-01/02 (par atômico) | S04-T01C | Pendente | HTTP com idempotência, rollback e concorrência |
+| S04-T01C1 | Renomear conta versionada | ACC-03 (dados fixos) | S04-T01B | Concluída | HTTP com If-Match e imutabilidade da abertura |
+| S04-T01C2 | Arquivar e reativar conta | ACC-03 (arquivo) | S04-T01C1 | Em andamento | HTTP com saldo zero, membro e história |
+| S04-T02A | Transferir entre contas da carteira | ACC-01/02 (par atômico) | S04-T01C2 | Pendente | HTTP com idempotência, rollback e concorrência |
 | S04-T02B | Listar e reverter transferências | ACC-02 (reversão) | S04-T02A | Pendente | HTTP com duas pernas compensatórias |
 
 ## Entregas verificadas
@@ -70,6 +71,7 @@
 - S03-T03B/BUD-02/03 parcial: `CategoryIT` falhou inicialmente com 401 na importação inexistente; passou após cópia transacional com IDs novos, deduplicação por nome e retorno de itens criados/ignorados. Testa snapshot após renomeação na origem, repetição, token expirado/revogado e 403 para membro. `./mvnw -q verify` passou com OpenAPI e guia.
 - S04-T01A/ACC-01 parcial: `BankAccountsIT` falhou inicialmente com 401 na rota inexistente; passou após Flyway V10 e abertura que grava `OPENING` no diário junto da conta. Duas contas de R$ 1.000,00 e R$ 100,00 somam R$ 1.100,00 pelo diário até hoje local, sem tipo de receita. `./mvnw -q verify` passou com OpenAPI e guia.
 - S04-T01B/ACC-01 parcial: `BankAccountsIT` falhou inicialmente na leitura de conta ainda não implementada; passou após GET individual e extrato filtrável por datas. O extrato de abertura exibe `OPENING`; filtro vazio não altera o total global. `./mvnw -q verify` passou com OpenAPI e guia.
+- S04-T01C1/ACC-03 parcial: `BankAccountsIT` falhou inicialmente no PATCH inexistente; passou após renomeação com `If-Match`, transação e auditoria. Saldo inicial permanece fixo e versão antiga retorna 409. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
 

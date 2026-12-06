@@ -2,6 +2,7 @@ package br.com.carteira.accounts;
 
 import br.com.carteira.ApiException;
 import br.com.carteira.AuditService;
+import br.com.carteira.VersionGuard;
 import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
@@ -140,6 +141,31 @@ class BankAccountService {
         return new EntryPage(items, total == null ? 0 : total, page, size);
     }
 
+    @Transactional
+    AccountView rename(UUID actor, UUID walletId, UUID accountId,
+            String rawName, String ifMatch) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        List<AccountState> states = jdbc.query("select version, status from bank_account "
+                        + "where wallet_id = ? and id = ? for update",
+                (rs, row) -> new AccountState(rs.getLong(1), rs.getString(2)),
+                walletId, accountId);
+        if (states.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND",
+                    "Bank account not found");
+        }
+        if (!states.getFirst().status().equals("ACTIVE")) {
+            throw new ApiException(HttpStatus.CONFLICT, "ACCOUNT_ARCHIVED",
+                    "Bank account is archived");
+        }
+        VersionGuard.check(ifMatch, states.getFirst().version());
+        String name = validateName(rawName);
+        jdbc.update("update bank_account set name = ?, version = version + 1 "
+                + "where wallet_id = ? and id = ?", name, walletId, accountId);
+        audit.record(actor, walletId, "ACCOUNT_RENAMED", "bank_account", accountId, "{}");
+        return get(actor, walletId, accountId);
+    }
+
     private LocalDate today(UUID walletId) {
         String zone = jdbc.queryForObject("select zone_id from wallet where id = ?",
                 String.class, walletId);
@@ -172,5 +198,8 @@ class BankAccountService {
     }
 
     record EntryPage(List<EntryView> items, long total, int page, int size) {
+    }
+
+    private record AccountState(long version, String status) {
     }
 }
