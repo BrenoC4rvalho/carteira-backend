@@ -3,8 +3,13 @@ package br.com.carteira.identity;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import java.time.Duration;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,9 +22,14 @@ import org.springframework.web.bind.annotation.RestController;
 class AuthController {
 
     private final IdentityService identity;
+    private final SessionService sessions;
+    private final boolean secureCookies;
 
-    AuthController(IdentityService identity) {
+    AuthController(IdentityService identity, SessionService sessions,
+            @Value("${app.auth.secure-cookies:false}") boolean secureCookies) {
         this.identity = identity;
+        this.sessions = sessions;
+        this.secureCookies = secureCookies;
     }
 
     @GetMapping("/csrf")
@@ -35,9 +45,35 @@ class AuthController {
         return ResponseEntity.status(201).body(identity.register(request.email(), request.password()));
     }
 
+    @PostMapping("/login")
+    ResponseEntity<SessionService.UserProfile> login(@Valid @RequestBody LoginRequest request) {
+        var result = sessions.login(request.email(), request.password());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .header("Set-Cookie", cookie("ACCESS_TOKEN", result.access(), "/api/v1",
+                                Duration.ofMinutes(15)).toString(),
+                        cookie("REFRESH_TOKEN", result.refresh(), "/api/v1/auth",
+                                Duration.ofDays(14)).toString(),
+                        ResponseCookie.from("XSRF-TOKEN", "").path("/")
+                                .maxAge(Duration.ZERO).sameSite("Lax").build().toString())
+                .body(new SessionService.UserProfile(result.id(), result.email()));
+    }
+
+    @GetMapping("/me")
+    SessionService.UserProfile me(Authentication authentication) {
+        return sessions.profile((UUID) authentication.getPrincipal());
+    }
+
+    private ResponseCookie cookie(String name, String value, String path, Duration age) {
+        return ResponseCookie.from(name, value).httpOnly(true).secure(secureCookies)
+                .sameSite("Lax").path(path).maxAge(age).build();
+    }
+
     record CsrfResponse(String token) {
     }
 
     record RegisterRequest(@NotBlank String email, @NotBlank String password) {
+    }
+
+    record LoginRequest(@NotBlank String email, @NotBlank String password) {
     }
 }

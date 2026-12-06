@@ -84,6 +84,76 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { type: about:blank, title: Conflict, status: 409, detail: Email is already registered, code: EMAIL_ALREADY_REGISTERED }
+  /api/v1/auth/login:
+    post:
+      operationId: loginUser
+      summary: Verify credentials and create a session
+      security: []
+      parameters:
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+            example: { email: ana@example.test, password: senha-ficticia-longa }
+      responses:
+        '200':
+          description: Session created; obtain a new CSRF token before the next write
+          headers:
+            Cache-Control:
+              schema: { type: string, example: no-store }
+            Set-Cookie:
+              description: HttpOnly ACCESS_TOKEN (Path=/api/v1) and REFRESH_TOKEN (Path=/api/v1/auth), SameSite=Lax; XSRF-TOKEN is expired
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+              example: { id: 18f80b91-5cf9-4d85-8c82-5ca50328e8e3, email: ana@example.test }
+        '400':
+          description: Missing or malformed fields
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Bad Request, status: 400, detail: 'Invalid field: email', code: INVALID_REQUEST }
+        '401':
+          description: Invalid credentials, with the same response for unknown email and wrong password
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Unauthorized, status: 401, detail: Invalid email or password, code: INVALID_CREDENTIALS }
+        '403':
+          description: Missing or invalid CSRF token
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Forbidden, status: 403, detail: Access denied, code: CSRF_INVALID }
+  /api/v1/auth/me:
+    get:
+      operationId: getCurrentUser
+      summary: Get the user from the current access cookie and active session
+      security: [{ accessCookie: [] }]
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+              example: { id: 18f80b91-5cf9-4d85-8c82-5ca50328e8e3, email: ana@example.test }
+        '401':
+          description: Missing, expired, invalid or revoked access token
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Unauthorized, status: 401, detail: Authentication required, code: UNAUTHENTICATED }
 components:
   securitySchemes:
     accessCookie:
@@ -91,6 +161,12 @@ components:
       in: cookie
       name: ACCESS_TOKEN
   schemas:
+    UserProfile:
+      type: object
+      required: [id, email]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
     Problem:
       type: object
       required: [type, title, status, detail, code]

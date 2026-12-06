@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 02, S02-T02: login JWT, refresh, rotação, reuso e logout (AUTH-01).
-- Última verificação: `./mvnw -q verify` passou com cadastro e CSRF via HTTP real.
-- Próxima ação: escrever teste HTTP de login e cookies, confirmar a falha e implementar sessão JWT/refresh.
+- Spec 02, S02-T02R: refresh, rotação, reuso, logout e rate limit (AUTH-01).
+- Última verificação: `./mvnw -q verify` passou com login JWT e `/auth/me` via HTTP real.
+- Próxima ação: escrever testes de refresh e logout, confirmar falha, implementar rotação e revogação persistente.
 
 ## Estado das specs
 
@@ -30,8 +30,9 @@
 | S01-T04 | Erros, auditoria, versões e idempotência | ARQ-03 | S01-T03 | Concluída | Teste de concorrência e rollback |
 | S01-T05 | Contrato OpenAPI e guia com gate de rotas | ARQ-01–03 | S01-T04 | Concluída | verify e validação de contrato |
 | S02-T01 | Cadastro e CSRF | AUTH-01 (cadastro e CSRF) | S01-T05 | Concluída | HTTP com e sem CSRF, senha e duplicidade |
-| S02-T02 | Login JWT, refresh, rotação, reuso, logout e rate limit | AUTH-01 (sessão) | S02-T01 | Em andamento | HTTP com cookies e sessão expirada |
-| S02-T03 | CRUD de carteiras e membros | AUTH-02, AUTH-03 | S02-T02 | Pendente | HTTP de dono, membro e estranho |
+| S02-T02 | Login JWT e usuário atual | AUTH-01 (login e access) | S02-T01 | Concluída | HTTP com cookies, JWT e /me |
+| S02-T02R | Refresh, rotação, reuso, logout e rate limit | AUTH-01 (refresh e revogação) | S02-T02 | Em andamento | HTTP com refresh vencido e reuso |
+| S02-T03 | CRUD de carteiras e membros | AUTH-02, AUTH-03 | S02-T02R | Pendente | HTTP de dono, membro e estranho |
 | S02-T04 | Revogação de membro e arquivamento | AUTH-02, AUTH-03 | S02-T03 | Pendente | HTTP com JWT válido após remoção |
 
 ## Entregas verificadas
@@ -42,6 +43,7 @@
 - S01-T04/ARQ-03: `IdempotencyIT` falhou inicialmente porque comandos concorrentes retornavam respostas diferentes; passou após Flyway V3 e serviço transacional. Repetição gera um efeito, carga diferente conflita e rollback libera chave e auditoria. `VersionGuardTest` cobre `If-Match`. `./mvnw -q verify` passou.
 - S01-T05/ARQ-01–03: `ApiContractIT` falhou inicialmente porque o OpenAPI não existia; passou após criar OpenAPI 3.1 e guia. Teste compara rotas `/api/v1` com método/caminho do contrato. `./mvnw -q verify` passou, incluindo Checkstyle e PostgreSQL 17 via Testcontainers. Nenhuma rota de produto existe ainda.
 - S02-T01/AUTH-01 parcial: `AuthRegistrationIT` falhou inicialmente com 401 em `/auth/csrf`; passou após CSRF SPA e cadastro. Testa 403 sem CSRF, e-mail normalizado, hash BCrypt, senha inválida e duplicidade. `ApiContractIT` cobre ambas as rotas documentadas. `./mvnw -q verify` passou.
+- S02-T02/AUTH-01 parcial: `AuthLoginIT` falhou inicialmente com 403 em `/auth/login`; passou após criar sessão persistida, JWT RS256 de 15 minutos, cookies HttpOnly e leitura de `/auth/me`. Testa 401 anônimo e credenciais inválidas. `./mvnw -q verify` passou e OpenAPI cobre as novas rotas.
 
 ## Decisões e bloqueios
 
@@ -50,3 +52,5 @@
 - Critérios que dependem de funcionalidades de specs posteriores só serão fechados depois da evidência integrada correspondente.
 - A validação de autorização na repetição é um argumento obrigatório do serviço de idempotência e roda antes de buscar a resposta salva. Os chamadores devem fornecer a checagem de acesso atual.
 - S02-T01 foi reduzida a cadastro e CSRF para manter a fatia pequena; o login e a limitação de tentativas passaram para S02-T02, sem alterar dependências.
+- S02-T02 foi reduzida a login JWT e `/auth/me`; refresh, logout e rate limit estão em S02-T02R, antes das carteiras.
+- A chave RSA é gerada na inicialização no perfil atual; a leitura obrigatória de segredo persistente no perfil de produção será implementada na Spec 09. Reiniciar a aplicação invalida access tokens atuais nesta fase.

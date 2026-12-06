@@ -1,6 +1,6 @@
 # Guia de integração do frontend
 
-Este guia acompanha a [referência OpenAPI](openapi.yaml). As operações disponíveis agora são `getCsrfToken` e `registerUser`.
+Este guia acompanha a [referência OpenAPI](openapi.yaml). As operações disponíveis agora são `getCsrfToken`, `registerUser`, `loginUser` e `getCurrentUser`.
 
 ## Convenções do contrato
 
@@ -40,4 +40,25 @@ if (!registration.ok) throw await registration.json();
 const user = await registration.json() as { id: string; email: string };
 ```
 
-As sequências de login, carteiras, orçamento, contas, movimentações, séries, cartões e visão mensal serão descritas quando as respectivas operações existirem no OpenAPI.
+## Login e usuário atual
+
+`loginUser` exige CSRF e retorna os cookies `ACCESS_TOKEN` (15 minutos) e `REFRESH_TOKEN` (14 dias). Ambos são `HttpOnly`, `SameSite=Lax` e não devem ser lidos nem persistidos pelo frontend. Em produção, terão `Secure`. Após login, chame `getCsrfToken` novamente antes de outra escrita. `getCurrentUser` usa o cookie de acesso e retorna `401 UNAUTHENTICATED` se ele faltar, expirar ou a sessão for revogada. Login inválido usa sempre `401 INVALID_CREDENTIALS`.
+
+```ts
+const loginCsrf = await apiFetch('auth/csrf').then(async response =>
+  (await response.json() as { token: string }).token);
+const login = await apiFetch('auth/login', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': loginCsrf },
+  body: JSON.stringify({ email: 'ana@example.test', password: 'senha-ficticia-longa' }),
+});
+if (!login.ok) throw await login.json();
+const currentUser = await apiFetch('auth/me').then(async response => {
+  if (!response.ok) throw await response.json();
+  return response.json() as Promise<{ id: string; email: string }>;
+});
+const nextCsrf = await apiFetch('auth/csrf').then(async response =>
+  (await response.json() as { token: string }).token);
+```
+
+Os fluxos de refresh, logout, carteiras, orçamento, contas, movimentações, séries, cartões e visão mensal serão descritos quando suas operações existirem no OpenAPI.
