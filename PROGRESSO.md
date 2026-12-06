@@ -2,17 +2,17 @@
 
 ## Em andamento
 
-- Spec 02, S02-T04: remoção de membro, alteração e arquivamento da carteira (AUTH-02/03).
-- Última verificação: `./mvnw -q verify` passou com inclusão de membro, 403 para membro administrador e 404 para estranho.
-- Próxima ação: escrever teste HTTP de remoção com JWT ainda válido, versão e leitura da carteira arquivada.
+- Spec 03, S03-T01: distribuição versionada das seis metas por carteira (BUD-01).
+- Última verificação: `./mvnw -q verify` passou após S02-T04, incluindo revogação de membro com JWT ainda válido, controle de versão e leitura de carteira arquivada.
+- Próxima ação: escrever teste de integração da distribuição padrão, isolamento e concorrência antes da implementação.
 
 ## Estado das specs
 
 | Spec | Estado | Evidência ou próximo passo |
 | --- | --- | --- |
 | 01 | Concluída | ARQ-01–03; `./mvnw -q verify` passou; tag `spec-01` após o commit de fechamento |
-| 02 | Em andamento | S02-T01 |
-| 03 | Pendente | Metas e categorias |
+| 02 | Em andamento | Fluxos de autenticação e carteira implementados; aceites cruzados dependem das próximas specs |
+| 03 | Em andamento | S03-T01 — metas; depois categorias e importação/exportação |
 | 04 | Pendente | Contas e transferências |
 | 05 | Pendente | Movimentações e liquidações |
 | 06 | Pendente | Recorrências, parcelas e alertas |
@@ -34,7 +34,10 @@
 | S02-T02R | Refresh, rotação, reuso, logout e rate limit | AUTH-01 (refresh e revogação) | S02-T02 | Concluída | HTTP com refresh sem access, reuso, logout e 429 |
 | S02-T03 | Criar, listar e ler carteiras | AUTH-02, AUTH-03 (isolamento) | S02-T02R | Concluída | HTTP de dono e estranho |
 | S02-T03M | Incluir e listar membros | AUTH-02 | S02-T03 | Concluída | HTTP de dono, membro e estranho |
-| S02-T04 | Revogação de membro e arquivamento | AUTH-02, AUTH-03 | S02-T03M | Em andamento | HTTP com JWT válido após remoção |
+| S02-T04 | Revogação de membro e arquivamento | AUTH-02, AUTH-03 | S02-T03M | Concluída | HTTP com JWT válido após remoção, arquivo e versão |
+| S03-T01 | Metas fixas e distribuição atômica versionada | BUD-01 | S02-T04 | Em andamento | Testcontainer: padrão, isolamento, validação e concorrência |
+| S03-T02 | Categorias e subcategorias | BUD-03 (classificação) | S03-T01 | Pendente | HTTP e FKs de carteira/categoria |
+| S03-T03 | Exportação e importação de categorias | BUD-02, BUD-03 | S03-T02 | Pendente | Snapshot, token, idempotência e revogação |
 
 ## Entregas verificadas
 
@@ -48,6 +51,7 @@
 - S02-T02R/AUTH-01 parcial: `AuthRefreshIT` falhou inicialmente com 401 no refresh/logout e sem 429 no sexto login; passou após Flyway V5, rotação serializada, detecção de reuso com revogação confirmada e limitação persistente por conta/origem. Ajustado `/auth/csrf` para 204 sem corpo, com uso do cookie legível pelo frontend; `AuthRegistrationIT` e guia validam o contrato. `./mvnw -q verify` passou.
 - S02-T03/AUTH-02/03 parcial: `WalletAccessIT` falhou inicialmente com 401 ao criar carteira; passou após Flyway V6 e as rotas de criação, listagem e leitura. O dono vem do JWT e um usuário sem vínculo recebe 404 no detalhe e não vê a carteira na lista. `./mvnw -q verify` passou com documentação das três operações.
 - S02-T03M/AUTH-02 parcial: `WalletAccessIT` falhou inicialmente com 403 ao incluir membro; passou após operações de inclusão/listagem. Dono usa `If-Match`, membro ganha leitura, membro não inclui terceiros e estranho permanece 404. `./mvnw -q verify` passou com OpenAPI e guia atualizados.
+- S02-T04/AUTH-02/03 parcial: `WalletAccessIT` falhou inicialmente em PATCH ainda inexistente; passou após adicionar renomeação, remoção e arquivamento. Usuário removido perde leitura mesmo com JWT válido; membros não administram; carteira arquivada mantém leitura histórica e rejeita alterações. `./mvnw -q verify` passou, com OpenAPI e guia atualizados.
 
 ## Decisões e bloqueios
 

@@ -347,6 +347,123 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { type: about:blank, title: Not Found, status: 404, detail: Wallet not found, code: WALLET_NOT_FOUND }
+    patch:
+      operationId: renameWallet
+      summary: Rename an active wallet; owner only
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"0"' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+            example: { name: Casa atualizada }
+      responses:
+        '200':
+          description: Renamed wallet with increased version
+          headers:
+            ETag:
+              schema: { type: string, example: '"1"' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Wallet' }
+              example: { id: 4978e971-56cc-431d-958b-4e8f980f3c95, ownerId: 18f80b91-5cf9-4d85-8c82-5ca50328e8e3, name: Casa atualizada, zoneId: America/Sao_Paulo, archived: false, version: 1 }
+        '400':
+          description: Invalid name or If-Match
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Bad Request, status: 400, detail: A strong numeric If-Match value is required, code: INVALID_VERSION }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Unauthorized, status: 401, detail: Authentication required, code: UNAUTHENTICATED }
+        '403':
+          description: Member lacks owner role or CSRF is invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Forbidden, status: 403, detail: Only the wallet owner can perform this action, code: OWNER_REQUIRED }
+        '404':
+          description: Wallet absent or inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Not Found, status: 404, detail: Wallet not found, code: WALLET_NOT_FOUND }
+        '409':
+          description: Archived wallet or version conflict
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Conflict, status: 409, detail: The resource version has changed, code: VERSION_CONFLICT }
+    delete:
+      operationId: archiveWallet
+      summary: Archive an active wallet without deleting history; owner only
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"1"' }
+      responses:
+        '204':
+          description: Archived; no response body
+        '400':
+          description: Invalid If-Match
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Bad Request, status: 400, detail: A strong numeric If-Match value is required, code: INVALID_VERSION }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Unauthorized, status: 401, detail: Authentication required, code: UNAUTHENTICATED }
+        '403':
+          description: Member lacks owner role or CSRF is invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Forbidden, status: 403, detail: Only the wallet owner can perform this action, code: OWNER_REQUIRED }
+        '404':
+          description: Wallet absent or inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Not Found, status: 404, detail: Wallet not found, code: WALLET_NOT_FOUND }
+        '409':
+          description: Already archived or version conflict
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Conflict, status: 409, detail: Wallet is archived, code: WALLET_ARCHIVED }
   /api/v1/wallets/{walletId}/members:
     get:
       operationId: listWalletMembers
@@ -469,6 +586,67 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { type: about:blank, title: Unprocessable Entity, status: 422, detail: Only a registered user can be added, code: USER_NOT_FOUND }
+  /api/v1/wallets/{walletId}/members/{userId}:
+    delete:
+      operationId: removeWalletMember
+      summary: Remove a non-owner member and revoke wallet access immediately; owner only
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"2"' }
+      responses:
+        '204':
+          description: Membership removed; wallet version increased; no response body
+        '400':
+          description: Invalid If-Match
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Bad Request, status: 400, detail: A strong numeric If-Match value is required, code: INVALID_VERSION }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Unauthorized, status: 401, detail: Authentication required, code: UNAUTHENTICATED }
+        '403':
+          description: Member lacks owner role or CSRF is invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Forbidden, status: 403, detail: Only the wallet owner can perform this action, code: OWNER_REQUIRED }
+        '404':
+          description: Wallet inaccessible or member absent
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Not Found, status: 404, detail: Member not found, code: MEMBER_NOT_FOUND }
+        '409':
+          description: Archived wallet or version conflict
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Conflict, status: 409, detail: The resource version has changed, code: VERSION_CONFLICT }
+        '422':
+          description: The wallet owner cannot be removed
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Unprocessable Entity, status: 422, detail: The wallet owner cannot be removed, code: OWNER_CANNOT_BE_REMOVED }
 components:
   securitySchemes:
     accessCookie:

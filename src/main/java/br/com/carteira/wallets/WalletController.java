@@ -6,6 +6,8 @@ import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -66,9 +68,37 @@ class WalletController {
         return wallets.listMembers((UUID) authentication.getPrincipal(), walletId, page, size);
     }
 
+    @PatchMapping("/{walletId}")
+    ResponseEntity<WalletService.WalletView> rename(Authentication authentication,
+            @PathVariable UUID walletId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
+            @Valid @RequestBody RenameWalletRequest request) {
+        var wallet = wallets.rename((UUID) authentication.getPrincipal(), walletId,
+                request.name(), ifMatch);
+        return ResponseEntity.ok().eTag(Long.toString(wallet.version())).body(wallet);
+    }
+
+    @DeleteMapping("/{walletId}")
+    ResponseEntity<Void> archive(Authentication authentication, @PathVariable UUID walletId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch) {
+        wallets.archive((UUID) authentication.getPrincipal(), walletId, ifMatch);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{walletId}/members/{userId}")
+    ResponseEntity<Void> removeMember(Authentication authentication, @PathVariable UUID walletId,
+            @PathVariable UUID userId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch) {
+        wallets.removeMember((UUID) authentication.getPrincipal(), walletId, userId, ifMatch);
+        return ResponseEntity.noContent().build();
+    }
+
     record CreateWalletRequest(@NotBlank String name, String zoneId) {
     }
 
     record AddMemberRequest(@NotBlank String email) {
+    }
+
+    record RenameWalletRequest(@NotBlank String name) {
     }
 }

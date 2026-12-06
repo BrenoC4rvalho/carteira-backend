@@ -148,4 +148,38 @@ const member = await addedMember.json() as { userId: string; email: string };
 const memberPage = await authenticatedFetch(`wallets/${walletId}/members?page=0&size=20`);
 ```
 
-As operações de remoção e arquivamento, orçamento, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
+## Alterar, remover membro e arquivar
+
+`renameWallet`, `removeWalletMember` e `archiveWallet` exigem dono, CSRF e o ETag atual em `If-Match`. Após cada alteração, busque o ETag novo com `getWallet` antes da próxima. Remover um membro bloqueia suas próximas chamadas mesmo que seu JWT continue válido; o dono não pode ser removido. Arquivar oculta a carteira de `listWallets` por padrão, mas dono e membros restantes ainda podem ler seu histórico com `getWallet` e `includeArchived=true`. Alterações em carteira arquivada retornam `409 WALLET_ARCHIVED`. Os dois DELETE retornam `204` sem corpo.
+
+```ts
+const etagForRename = (await authenticatedFetch(`wallets/${walletId}`)).headers.get('ETag');
+if (!etagForRename) throw new Error('ETag ausente');
+const renamedWallet = await authenticatedFetch(`wallets/${walletId}`, {
+  method: 'PATCH',
+  headers: {
+    'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+    'If-Match': etagForRename,
+  },
+  body: JSON.stringify({ name: 'Casa atualizada' }),
+});
+if (!renamedWallet.ok) throw await renamedWallet.json();
+
+const currentEtag = (await authenticatedFetch(`wallets/${walletId}`)).headers.get('ETag');
+if (!currentEtag) throw new Error('ETag ausente');
+const removed = await authenticatedFetch(`wallets/${walletId}/members/${member.userId}`, {
+  method: 'DELETE',
+  headers: { 'X-XSRF-TOKEN': await getCsrf(), 'If-Match': currentEtag },
+});
+if (removed.status !== 204) throw await removed.json();
+
+const archiveEtag = (await authenticatedFetch(`wallets/${walletId}`)).headers.get('ETag');
+if (!archiveEtag) throw new Error('ETag ausente');
+const archived = await authenticatedFetch(`wallets/${walletId}`, {
+  method: 'DELETE',
+  headers: { 'X-XSRF-TOKEN': await getCsrf(), 'If-Match': archiveEtag },
+});
+if (archived.status !== 204) throw await archived.json();
+```
+
+As operações de orçamento, contas, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

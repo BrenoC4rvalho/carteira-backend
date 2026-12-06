@@ -90,6 +90,43 @@ class WalletAccessIT {
         assertThat(memberAdminAttempt.body()).contains("OWNER_REQUIRED");
     }
 
+    @Test
+    void removingMemberRevokesValidJwtAndArchivedWalletRemainsReadable() throws Exception {
+        UUID aliceId = createUser();
+        UUID bobId = createUser();
+        Browser alice = login(aliceId);
+        Browser bob = login(bobId);
+        var created = alice.post("wallets", "{\"name\":\"Original\"}");
+        String walletId = Pattern.compile("\"id\":\"([^\"]+)\"")
+                .matcher(created.body()).results().findFirst().orElseThrow().group(1);
+        alice.csrf();
+        assertThat(alice.postWithVersion("wallets/" + walletId + "/members",
+                "{\"email\":\"" + bobId + "@example.test\"}", "\"0\"")
+                .statusCode()).isEqualTo(201);
+
+        alice.csrf();
+        var renamed = alice.patchWithVersion("wallets/" + walletId,
+                "{\"name\":\"Renomeada\"}", "\"1\"");
+        assertThat(renamed.statusCode()).isEqualTo(200);
+        assertThat(renamed.body()).contains("Renomeada");
+        assertThat(bob.get("wallets/" + walletId).statusCode()).isEqualTo(200);
+
+        bob.csrf();
+        assertThat(bob.deleteWithVersion("wallets/" + walletId, "\"2\"")
+                .statusCode()).isEqualTo(403);
+        alice.csrf();
+        assertThat(alice.deleteWithVersion("wallets/" + walletId + "/members/" + bobId,
+                "\"2\"").statusCode()).isEqualTo(204);
+        assertThat(bob.get("wallets/" + walletId).statusCode()).isEqualTo(404);
+
+        alice.csrf();
+        assertThat(alice.deleteWithVersion("wallets/" + walletId, "\"3\"")
+                .statusCode()).isEqualTo(204);
+        assertThat(alice.get("wallets/" + walletId).body()).contains("\"archived\":true");
+        assertThat(alice.get("wallets").body()).doesNotContain(walletId);
+        assertThat(alice.get("wallets?includeArchived=true").body()).contains(walletId);
+    }
+
     private UUID createUser() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
@@ -147,6 +184,23 @@ class WalletAccessIT {
                     .header("If-Match", version)
                     .POST(HttpRequest.BodyPublishers.ofString(json)).build(),
                     HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> patchWithVersion(String path, String json, String version)
+                throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("Content-Type", "application/json")
+                    .header("X-XSRF-TOKEN", csrf)
+                    .header("If-Match", version)
+                    .method("PATCH", HttpRequest.BodyPublishers.ofString(json)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> deleteWithVersion(String path, String version) throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("X-XSRF-TOKEN", csrf)
+                    .header("If-Match", version)
+                    .DELETE().build(), HttpResponse.BodyHandlers.ofString());
         }
     }
 }

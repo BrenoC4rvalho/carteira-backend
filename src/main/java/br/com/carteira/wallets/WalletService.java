@@ -121,6 +121,55 @@ class WalletService {
         return new MemberPage(items, total == null ? 0 : total, page, size);
     }
 
+    @Transactional
+    WalletView rename(UUID actor, UUID walletId, String rawName, String ifMatch) {
+        access.requireOwner(actor, walletId);
+        access.requireActive(walletId);
+        VersionGuard.check(ifMatch, lockVersion(walletId));
+        String name = validateName(rawName);
+        jdbc.update("update wallet set name = ?, version = version + 1 where id = ?",
+                name, walletId);
+        audit.record(actor, walletId, "WALLET_RENAMED", "wallet", walletId, "{}");
+        return get(actor, walletId);
+    }
+
+    @Transactional
+    void removeMember(UUID actor, UUID walletId, UUID userId, String ifMatch) {
+        access.requireOwner(actor, walletId);
+        access.requireActive(walletId);
+        VersionGuard.check(ifMatch, lockVersion(walletId));
+        UUID ownerId = jdbc.queryForObject("select owner_user_id from wallet where id = ?",
+                UUID.class, walletId);
+        if (userId.equals(ownerId)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "OWNER_CANNOT_BE_REMOVED",
+                    "The wallet owner cannot be removed");
+        }
+        int removed = jdbc.update("delete from wallet_member where wallet_id = ? and user_id = ?",
+                walletId, userId);
+        if (removed == 0) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "MEMBER_NOT_FOUND",
+                    "Member not found");
+        }
+        jdbc.update("update wallet set version = version + 1 where id = ?", walletId);
+        audit.record(actor, walletId, "MEMBER_REMOVED", "user", userId, "{}");
+    }
+
+    @Transactional
+    void archive(UUID actor, UUID walletId, String ifMatch) {
+        access.requireOwner(actor, walletId);
+        access.requireActive(walletId);
+        VersionGuard.check(ifMatch, lockVersion(walletId));
+        jdbc.update("update wallet set archived_at = ?, version = version + 1 where id = ?",
+                OffsetDateTime.now(clock), walletId);
+        audit.record(actor, walletId, "WALLET_ARCHIVED", "wallet", walletId, "{}");
+    }
+
+    private long lockVersion(UUID walletId) {
+        Long version = jdbc.queryForObject("select version from wallet where id = ? for update",
+                Long.class, walletId);
+        return version == null ? -1 : version;
+    }
+
     private String validateName(String rawName) {
         String name = rawName.trim();
         if (name.isEmpty() || name.length() > 100) {
