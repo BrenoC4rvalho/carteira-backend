@@ -449,4 +449,24 @@ if (transferResponse.status !== 201) throw await transferResponse.json();
 const transfer = await transferResponse.json() as Transfer;
 ```
 
-As operações de listagem/reversão de transferências, movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
+`listTransfers` exige participação e aceita `page=0` e `size=20` (1–100); retorna `{ items, total, page, size }` com o par original e `reversed`. `reverseTransfer` exige participação, CSRF, `Idempotency-Key` e `effectiveDate` entre a data original e hoje local. Retorna `200`, `reversed: true` e duas entradas compensatórias no diário, sem apagar o histórico. Outra chave depois da reversão recebe `409 TRANSFER_ALREADY_REVERSED`; a mesma chave/carga repete a resposta salva. Contas arquivadas devem ser reativadas antes da reversão. Erros: `400 INVALID_PAGE`/`INVALID_REVERSAL_DATE`/`IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`/`TRANSFER_NOT_FOUND`, `409 TRANSFER_ALREADY_REVERSED`/`ACCOUNT_ARCHIVED`/`WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`.
+
+```ts
+const transferList = await authenticatedFetch(`wallets/${walletId}/transfers?page=0&size=20`);
+if (!transferList.ok) throw await transferList.json();
+const transferPage = await transferList.json() as {
+  items: Transfer[]; total: number; page: number; size: number;
+};
+const reversalKey = crypto.randomUUID();
+const reversedResponse = await authenticatedFetch(
+  `wallets/${walletId}/transfers/${transfer.id}/reverse`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'Idempotency-Key': reversalKey },
+    body: JSON.stringify({ effectiveDate: '2026-12-06' }),
+  });
+if (!reversedResponse.ok) throw await reversedResponse.json();
+const reversedTransfer = await reversedResponse.json() as Transfer;
+```
+
+As operações de movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

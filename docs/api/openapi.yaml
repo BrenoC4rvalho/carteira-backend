@@ -1787,6 +1787,60 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 404, code: ACCOUNT_NOT_FOUND }
   /api/v1/wallets/{walletId}/transfers:
+    get:
+      operationId: listTransfers
+      summary: List original transfer pairs and reversal status; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Paginated transfers ordered by date and ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, size]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Transfer' }
+                  total: { type: integer, format: int64 }
+                  page: { type: integer }
+                  size: { type: integer }
+              example:
+                items:
+                  - { id: 8a8ce51c-5b50-45f3-a587-ad07459fcf04, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, sourceAccountId: 6874eefa-de97-41fa-98b3-e06db2c87553, destinationAccountId: 1932a2b3-8727-411a-bd88-489687a13855, amount: '200.00', effectiveDate: '2026-12-06', reversed: false, reversalDate: null }
+                total: 1
+                page: 0
+                size: 20
+        '400':
+          description: Invalid pagination
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_PAGE }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '404':
+          description: Wallet inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: WALLET_NOT_FOUND }
     post:
       operationId: createTransfer
       summary: Atomically debit and credit two active accounts of the same wallet
@@ -1864,6 +1918,75 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 422, code: EFFECT_BEFORE_OPENING }
+  /api/v1/wallets/{walletId}/transfers/{transferId}/reverse:
+    post:
+      operationId: reverseTransfer
+      summary: Compensate both transfer legs once; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: transferId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [effectiveDate]
+              properties:
+                effectiveDate: { type: string, format: date }
+            example: { effectiveDate: '2026-12-06' }
+      responses:
+        '200':
+          description: Reversed transfer; compensating entries committed atomically
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transfer' }
+              example: { id: 8a8ce51c-5b50-45f3-a587-ad07459fcf04, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, sourceAccountId: 6874eefa-de97-41fa-98b3-e06db2c87553, destinationAccountId: 1932a2b3-8727-411a-bd88-489687a13855, amount: '200.00', effectiveDate: '2026-12-06', reversed: true, reversalDate: '2026-12-06' }
+        '400':
+          description: Invalid reversal date or Idempotency-Key
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_REVERSAL_DATE }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: CSRF_INVALID }
+        '404':
+          description: Wallet or transfer inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: TRANSFER_NOT_FOUND }
+        '409':
+          description: Transfer already reversed, account/wallet archived, or key conflict
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: TRANSFER_ALREADY_REVERSED }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets

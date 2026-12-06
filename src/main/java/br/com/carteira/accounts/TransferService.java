@@ -83,6 +83,76 @@ class TransferService {
                 false, null);
     }
 
+    TransferPage list(UUID actor, UUID walletId, int page, int size) {
+        access.requireMember(actor, walletId);
+        if (page < 0 || size < 1 || size > 100) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PAGE",
+                    "Page must be nonnegative and size must be 1 to 100");
+        }
+        Long total = jdbc.queryForObject("select count(*) from bank_transfer "
+                + "where wallet_id = ?", Long.class, walletId);
+        List<TransferView> items = jdbc.query("select id, wallet_id, source_account_id, "
+                        + "destination_account_id, amount, effective_date, "
+                        + "reversed_at is not null, reversal_date from bank_transfer "
+                        + "where wallet_id = ? order by effective_date, id limit ? offset ?",
+                (rs, row) -> new TransferView((UUID) rs.getObject(1),
+                        (UUID) rs.getObject(2), (UUID) rs.getObject(3),
+                        (UUID) rs.getObject(4), rs.getBigDecimal(5),
+                        rs.getObject(6, LocalDate.class), rs.getBoolean(7),
+                        rs.getObject(8, LocalDate.class)), walletId, size, (long) page * size);
+        return new TransferPage(items, total == null ? 0 : total, page, size);
+    }
+
+    @Transactional
+    TransferView reverse(UUID actor, UUID walletId, UUID transferId, LocalDate reversalDate) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        List<TransferView> found = jdbc.query("select id, wallet_id, source_account_id, "
+                        + "destination_account_id, amount, effective_date, "
+                        + "reversed_at is not null, reversal_date from bank_transfer "
+                        + "where wallet_id = ? and id = ? for update",
+                (rs, row) -> new TransferView((UUID) rs.getObject(1),
+                        (UUID) rs.getObject(2), (UUID) rs.getObject(3),
+                        (UUID) rs.getObject(4), rs.getBigDecimal(5),
+                        rs.getObject(6, LocalDate.class), rs.getBoolean(7),
+                        rs.getObject(8, LocalDate.class)), walletId, transferId);
+        if (found.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "TRANSFER_NOT_FOUND",
+                    "Transfer not found");
+        }
+        TransferView transfer = found.getFirst();
+        if (transfer.reversed()) {
+            throw new ApiException(HttpStatus.CONFLICT, "TRANSFER_ALREADY_REVERSED",
+                    "Transfer was already reversed");
+        }
+        String zone = jdbc.queryForObject("select zone_id from wallet where id = ?",
+                String.class, walletId);
+        LocalDate today = LocalDate.now(clock.withZone(ZoneId.of(zone)));
+        if (reversalDate == null || reversalDate.isBefore(transfer.effectiveDate())
+                || reversalDate.isAfter(today)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REVERSAL_DATE",
+                    "Reversal date must be between transfer date and wallet-local today");
+        }
+        List<String> statuses = jdbc.query("select status from bank_account where "
+                        + "wallet_id = ? and id in (?, ?) order by id for update",
+                (rs, row) -> rs.getString(1), walletId,
+                transfer.sourceAccountId(), transfer.destinationAccountId());
+        if (statuses.size() != 2 || statuses.stream().anyMatch(s -> !s.equals("ACTIVE"))) {
+            throw new ApiException(HttpStatus.CONFLICT, "ACCOUNT_ARCHIVED",
+                    "Reactivate both accounts before reversing");
+        }
+        postLeg(walletId, transfer.sourceAccountId(), transferId,
+                "TRANSFER_REVERSAL_IN", transfer.amount(), reversalDate, actor);
+        postLeg(walletId, transfer.destinationAccountId(), transferId,
+                "TRANSFER_REVERSAL_OUT", transfer.amount().negate(), reversalDate, actor);
+        jdbc.update("update bank_transfer set reversed_at = now(), reversal_date = ? "
+                + "where wallet_id = ? and id = ?", reversalDate, walletId, transferId);
+        audit.record(actor, walletId, "TRANSFER_REVERSED", "bank_transfer", transferId, "{}");
+        return new TransferView(transferId, walletId, transfer.sourceAccountId(),
+                transfer.destinationAccountId(), transfer.amount(),
+                transfer.effectiveDate(), true, reversalDate);
+    }
+
     private void postLeg(UUID walletId, UUID accountId, UUID transferId,
             String type, BigDecimal delta, LocalDate date, UUID actor) {
         jdbc.update("insert into bank_entry (id, wallet_id, account_id, entry_type, delta, "
@@ -100,5 +170,8 @@ class TransferService {
                         @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
                         LocalDate effectiveDate, boolean reversed,
                         LocalDate reversalDate) {
+    }
+
+    record TransferPage(List<TransferView> items, long total, int page, int size) {
     }
 }

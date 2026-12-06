@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 04, S04-T02B: listagem e reversão de transferência (ACC-02).
-- Última verificação: `./mvnw -q verify` passou após S04-T02A, incluindo par atômico, total constante, repetição e rejeição de conta externa.
-- Próxima ação: escrever teste HTTP de listagem e reversão única com duas pernas compensatórias.
+- Spec 04, S04-T02C: concorrência/rollback de transferências (ACC-02).
+- Última verificação: `./mvnw -q verify` passou após S04-T02B, incluindo listagem, reversão única e duas pernas compensatórias.
+- Próxima ação: escrever teste de duas requisições simultâneas com mesma chave e falha injetada em segunda perna, sem efeito parcial.
 
 ## Estado das specs
 
@@ -48,7 +48,8 @@
 | S04-T01C2 | Arquivar e reativar conta | ACC-03 (arquivo) | S04-T01C1 | Concluída | HTTP com saldo zero, membro e história |
 | S04-T01D | Idempotência em abertura e importação | ARQ-03 (comandos POST) | S04-T01C2 | Concluída | HTTP com repetição e chave de carga diferente |
 | S04-T02A | Transferir entre contas da carteira | ACC-01/02 (par atômico) | S04-T01D | Concluída | HTTP com idempotência, rollback e concorrência |
-| S04-T02B | Listar e reverter transferências | ACC-02 (reversão) | S04-T02A | Em andamento | HTTP com duas pernas compensatórias |
+| S04-T02B | Listar e reverter transferências | ACC-02 (reversão) | S04-T02A | Concluída | HTTP com duas pernas compensatórias |
+| S04-T02C | Concorrência e rollback de transferência | ACC-02 (concorrência/falha) | S04-T02B | Em andamento | HTTP simultâneo e gatilho de falha no segundo lançamento |
 
 ## Entregas verificadas
 
@@ -76,6 +77,7 @@
 - S04-T01C2/ACC-03 parcial: `BankAccountsIT` falhou inicialmente no DELETE inexistente; passou após arquivo com saldo zero e reativação por dono, ambos versionados. Membro recebe 403; conta com saldo não é arquivada; histórico e extrato permanecem legíveis. `./mvnw -q verify` passou com OpenAPI e guia.
 - S04-T01D/ARQ-03: testes de abertura e importação falharam porque uma repetição retornava novo ID/estado; passaram após `Idempotency-Key` obrigatório e resposta salva transacionalmente. Abertura com mesma chave/carga retorna a conta original; carga distinta retorna 409; importação repete a lista de criados original. Autorização atual é checada antes do replay. `./mvnw -q verify` passou com OpenAPI e guia.
 - S04-T02A/ACC-01/02 parcial: `BankAccountsIT` falhou inicialmente na rota de transferência inexistente; passou após Flyway V11 e comando idempotente que grava débito/crédito na mesma transação. A=1.000, B=100 viram 800/300, total 1.100; repetição não duplica e conta de outra carteira retorna 404 sem nova perna. `./mvnw -q verify` passou com OpenAPI e guia.
+- S04-T02B/ACC-02 parcial: `BankAccountsIT` falhou inicialmente na listagem inexistente; passou após GET paginado e reversão idempotente. Reversão compensa as duas pernas, restaura saldos e mantém quatro entradas históricas; nova chave é rejeitada após reversão. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
 

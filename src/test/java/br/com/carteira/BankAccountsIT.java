@@ -212,6 +212,51 @@ class BankAccountsIT {
                 UUID.fromString(walletId))).isEqualTo(2);
     }
 
+    @Test
+    void reversalRestoresBalancesOnceAndKeepsTransferHistory() throws Exception {
+        Browser owner = login(user());
+        String walletId = owner.post("wallets", "{\"name\":\"Casa\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String accounts = "wallets/" + walletId + "/bank-accounts";
+        owner.csrf();
+        String source = owner.post(accounts,
+                "{\"name\":\"A\",\"openingBalance\":\"1000.00\","
+                        + "\"confirmOpening\":true}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        String destination = owner.post(accounts,
+                "{\"name\":\"B\",\"openingBalance\":\"100.00\","
+                        + "\"confirmOpening\":true}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String date = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String transfers = "wallets/" + walletId + "/transfers";
+        owner.csrf();
+        String transferId = owner.post(transfers, "{\"sourceAccountId\":\"" + source
+                + "\",\"destinationAccountId\":\"" + destination
+                + "\",\"amount\":\"200.00\",\"effectiveDate\":\"" + date + "\"}")
+                .body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        assertThat(owner.get(transfers).body()).contains(transferId, "200.00");
+        String reverseRoute = transfers + "/" + transferId + "/reverse";
+        String reverseBody = "{\"effectiveDate\":\"" + date + "\"}";
+        String key = UUID.randomUUID().toString();
+        owner.csrf();
+        var reversed = owner.post(reverseRoute, reverseBody, null, key);
+        assertThat(reversed.statusCode()).as(reversed.body()).isEqualTo(200);
+        assertThat(reversed.body()).contains("\"reversed\":true");
+        assertThat(owner.get(accounts + "/" + source).body()).contains("1000.00");
+        assertThat(owner.get(accounts + "/" + destination).body()).contains("100.00");
+        owner.csrf();
+        assertThat(owner.post(reverseRoute, reverseBody, null, key).body())
+                .isEqualTo(reversed.body());
+        owner.csrf();
+        assertThat(owner.post(reverseRoute, reverseBody, null, UUID.randomUUID().toString())
+                .statusCode()).isEqualTo(409);
+        assertThat(jdbc.queryForObject("select count(*) from bank_entry where wallet_id = ? "
+                + "and reference_id = ?", Integer.class,
+                UUID.fromString(walletId), UUID.fromString(transferId))).isEqualTo(4);
+        assertThat(owner.get(transfers).body()).contains("\"reversed\":true");
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
