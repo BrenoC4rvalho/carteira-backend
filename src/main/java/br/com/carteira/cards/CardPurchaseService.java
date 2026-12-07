@@ -55,18 +55,31 @@ class CardPurchaseService {
         }
         classification.validate(walletId, "EXPENSE", input.goalCode(),
                 input.categoryId(), input.subcategoryId());
+        YearMonth selectedMonth = null;
+        if (input.targetClosingMonth() != null) {
+            try {
+                selectedMonth = YearMonth.parse(input.targetClosingMonth());
+            } catch (RuntimeException exception) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CLOSING_MONTH",
+                        "Expected YYYY-MM closing month");
+            }
+        }
+        LocalDate configurationDate = selectedMonth == null ? input.purchaseDate()
+                : selectedMonth.atEndOfMonth();
         List<Days> configs = jdbc.query("select closing_day, due_day "
                         + "from card_cycle_configuration where wallet_id = ? and card_id = ? "
                         + "and effective_from <= ? order by effective_from desc, "
                         + "card_version desc limit 1",
                 (rs, row) -> new Days(rs.getInt(1), rs.getInt(2)),
-                walletId, cardId, input.purchaseDate());
+                walletId, cardId, configurationDate);
         if (configs.isEmpty()) {
             throw new IllegalStateException("Card cycle configuration missing");
         }
         Days days = configs.getFirst();
-        LocalDate firstClosing = CardCalendar.closingFor(input.purchaseDate(),
-                days.closingDay());
+        LocalDate firstClosing = selectedMonth == null
+                ? CardCalendar.closingFor(input.purchaseDate(), days.closingDay())
+                : selectedMonth.atDay(Math.min(selectedMonth.lengthOfMonth(),
+                        days.closingDay()));
         int count = input.installments() == null ? 1 : input.installments();
         List<BigDecimal> amounts = split(input.amount(), count);
         UUID group = UUID.randomUUID();
@@ -84,6 +97,10 @@ class CardPurchaseService {
             UUID invoice = jdbc.queryForObject("select id from invoice where wallet_id = ? "
                             + "and card_id = ? and closing_month = ?", UUID.class,
                     walletId, cardId, closingMonth);
+            if (selectedMonth != null) {
+                ensureUnpaid(walletId, invoice);
+            }
+            InvoiceDates dates = invoiceDates(walletId, invoice);
             UUID id = UUID.randomUUID();
             jdbc.update("insert into card_purchase (id, wallet_id, card_id, invoice_id, "
                             + "description, amount, purchase_date, goal_code, category_id, "
@@ -96,7 +113,8 @@ class CardPurchaseService {
             if (first == null) {
                 first = new Purchase(id, cardId, invoice, input.description().trim(),
                         amounts.get(index), input.purchaseDate(), closingMonth,
-                        closing, due, input.goalCode(), input.categoryId(),
+                        dates.closingDate(), dates.dueDate(), input.goalCode(),
+                        input.categoryId(),
                         input.subcategoryId(), 0, group, index + 1, count);
             }
         }
@@ -300,7 +318,7 @@ class CardPurchaseService {
 
     record Input(String description, BigDecimal amount, LocalDate purchaseDate,
                  String goalCode, UUID categoryId, UUID subcategoryId,
-                 Integer installments) {
+                 Integer installments, String targetClosingMonth) {
     }
 
     record MoveInput(String targetClosingMonth, String reason, Long version) {

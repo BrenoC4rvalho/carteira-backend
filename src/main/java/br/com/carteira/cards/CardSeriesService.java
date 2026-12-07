@@ -220,7 +220,7 @@ class CardSeriesService {
         CardPurchaseService.Purchase purchase = purchases.create(actor, walletId, cardId,
                 new CardPurchaseService.Input(row.description(), occurrence.amount(),
                         occurrence.purchaseDate(),
-                        row.goalCode(), row.categoryId(), row.subcategoryId(), 1));
+                        row.goalCode(), row.categoryId(), row.subcategoryId(), 1, null));
         jdbc.update("update card_purchase set series_id = ?, occurrence_index = ? "
                         + "where wallet_id = ? and id = ?",
                 seriesId, index, walletId, purchase.id());

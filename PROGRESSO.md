@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 07, S07-T06: aceites integrados e concorrência de cartão.
-- Última verificação: `./mvnw -q verify` passou após S07-T05C2; teste de revisão futura ficou vermelho por escopo rejeitado, depois verde com PostgreSQL real.
-- Próxima ação: executar CARD-01–04 com fronteiras de fevereiro, pagamento e realocação simultânea; corrigir lacunas.
+- Spec 07, S07-T06B: concorrência e isolamento em operações de cartão.
+- Última verificação: `./mvnw -q verify` passou após S07-T06A; teste de fatura manual ficou vermelho por ciclo calculado, depois verde com PostgreSQL real.
+- Próxima ação: testar operações simultâneas de realocação e pagamento e autorização cruzada entre carteiras.
 
 ## Estado das specs
 
@@ -96,7 +96,9 @@
 | S07-T05B | Confirmar ocorrência de compra recorrente | CARD-04 | S07-T05A | Concluída | Duas rotas, confirmação única por índice e limite; `./mvnw -q verify` passou |
 | S07-T05C1 | Editar/cancelar ocorrência individual | CARD-04 | S07-T05B | Concluída | Exceção, cancelamento, versão e proteção de confirmadas; `./mvnw -q verify` passou |
 | S07-T05C2 | Editar/cancelar esta e futuras ocorrências | CARD-04 | S07-T05C1 | Concluída | Revisão futura, exceções e proteção de confirmadas; `./mvnw -q verify` passou |
-| S07-T06 | Aceites integrados e concorrência | CARD-01–04 | S07-T05C2 | Em andamento | Fronteiras, pagamentos e realocação simultânea |
+| S07-T06A | Escolha manual da primeira fatura no cadastro | CARD-03 | S07-T05C2 | Concluída | Data preservada, fatura escolhida e conflito com pagamento ativo; `./mvnw -q verify` passou |
+| S07-T06B | Concorrência e isolamento em operações de cartão | CARD-03 | S07-T06A | Em andamento | Versão, origem/destino, autorização cruzada |
+| S07-T06C | Aceites integrados CARD-01–04 | CARD-01–04 | S07-T06B | Pendente | Fevereiro, ciclo, pagamentos e projeções |
 
 ## Entregas verificadas
 

@@ -493,6 +493,45 @@ class CardsIT {
         assertThat(cancelFuture.body()).contains("\"status\":\"CANCELLED\"");
     }
 
+    @Test
+    void manuallyChosenPurchaseInvoiceKeepsOriginalDateAndRejectsPaidDestination()
+            throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"500.00\","
+                        + "\"confirmOpening\":true}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        var purchase = owner.post(route + "/purchases",
+                "{\"description\":\"Mercado\",\"amount\":\"50.00\","
+                        + "\"purchaseDate\":\"2027-02-02\","
+                        + "\"goalCode\":\"FIXED_COSTS\","
+                        + "\"targetClosingMonth\":\"2027-03\"}");
+        assertThat(purchase.statusCode()).as(purchase.body()).isEqualTo(201);
+        assertThat(purchase.body()).contains("\"closingMonth\":\"2027-03\"",
+                "\"purchaseDate\":\"2027-02-02\"");
+        owner.csrf();
+        assertThat(owner.post(route + "/invoices/2027-03/payments",
+                "{\"accountId\":\"" + account + "\",\"amount\":\"20.00\","
+                        + "\"effectiveDate\":\""
+                        + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}")
+                .statusCode()).isEqualTo(201);
+        owner.csrf();
+        var blocked = owner.post(route + "/purchases",
+                "{\"description\":\"Novo\",\"amount\":\"10.00\","
+                        + "\"purchaseDate\":\"2027-02-02\","
+                        + "\"goalCode\":\"FIXED_COSTS\","
+                        + "\"targetClosingMonth\":\"2027-03\"}");
+        assertThat(blocked.statusCode()).as(blocked.body()).isEqualTo(409);
+        assertThat(blocked.body()).contains("INVOICE_HAS_PAYMENTS");
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
