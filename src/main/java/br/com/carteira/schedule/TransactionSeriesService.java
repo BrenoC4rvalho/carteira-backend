@@ -29,16 +29,18 @@ class TransactionSeriesService {
     private final BankAccountAccess accounts;
     private final AuditService audit;
     private final Clock clock;
+    private final SeriesAlertService alerts;
 
     TransactionSeriesService(JdbcTemplate jdbc, WalletAccess access,
             ClassificationAccess classifications, BankAccountAccess accounts,
-            AuditService audit, Clock clock) {
+            AuditService audit, Clock clock, SeriesAlertService alerts) {
         this.jdbc = jdbc;
         this.access = access;
         this.classifications = classifications;
         this.accounts = accounts;
         this.audit = audit;
         this.clock = clock;
+        this.alerts = alerts;
     }
 
     @Transactional
@@ -157,6 +159,8 @@ class TransactionSeriesService {
         View changed = editOccurrence(actor, walletId, seriesId, affectedIndex, ifMatch,
                 new OccurrenceEdit("THIS_AND_FUTURE", "EDIT", newAmount, plan.date(),
                         plan.intervalUnit(), plan.intervalCount(), null));
+        alerts.recordIncrease(walletId, seriesId, changed.version(), affectedIndex,
+                plan.date(), plan.amount(), newAmount);
         return new PriceChange(plan.amount(), newAmount,
                 newAmount.subtract(plan.amount()), affectedIndex, plan.date(),
                 changed.version());

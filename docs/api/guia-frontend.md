@@ -688,6 +688,8 @@ Se alguma parcela futura já tiver uma baixa ativa, ela não participa do novo t
 
 `scheduleTransactionSeriesPriceChange` usa `PATCH W/transaction-series/{seriesId}/price-change` com `newAmount` e `fromOccurrenceIndex` para alterar o valor de uma recorrência a partir do índice informado, sem mudar a agenda. Envie cookies, CSRF e `If-Match` da série. O `200` expõe `previousAmount`, `newAmount`, `difference`, `firstOccurrenceIndex`, `firstOccurrenceDate` e a nova versão/`ETag`. No exemplo da Spec 06, índice 12 (dezembro de 2026) mantém 20,00; índice 13 (10/01/2027) passa a 100,00, diferença de 80,00. Índice ausente/inválido ou ocorrência pivô passada retorna `422 INVALID_SERIES`; versão antiga retorna `409 VERSION_CONFLICT`.
 
+Quando `newAmount` é maior e a primeira ocorrência afetada cai entre hoje e o fim do próximo mês no fuso da carteira, o mesmo comando gera um alerta interno único por série/revisão. `listActiveAlerts` (`GET W/alerts`) permite ao dono e membro consultar esses alertas; não há corpo nem cabeçalhos especiais no GET além dos cookies de autenticação. O `200` é uma lista (possivelmente vazia) de `{id, seriesId, revisionNumber, firstOccurrenceIndex, firstOccurrenceDate, previousAmount, newAmount, difference}`. Sem sessão: `401 UNAUTHENTICATED`; sem acesso à carteira: `404 WALLET_NOT_FOUND`.
+
 Também é possível enviar `effectiveFrom` (`AAAA-MM-DD`) no lugar de `fromOccurrenceIndex`, nunca ambos. A primeira ocorrência com data prevista igual ou posterior à vigência recebe o novo valor, respeitando cancelamentos e datas de exceções individuais. Exemplo: vigência em 01/02/2027 numa série mensal com dia 10 começa no índice de 10/02/2027. Se não houver ocorrência elegível, o backend retorna `422 INVALID_SERIES`.
 
 ```ts
@@ -703,6 +705,12 @@ const priceChange = await priceResponse.json() as {
   previousAmount: string; newAmount: string; difference: string;
   firstOccurrenceIndex: number; firstOccurrenceDate: string; version: number;
 };
+const alertsResponse = await authenticatedFetch(`wallets/${walletId}/alerts`);
+if (!alertsResponse.ok) throw await alertsResponse.json();
+const activeAlerts = await alertsResponse.json() as Array<{
+  id: string; seriesId: string; firstOccurrenceDate: string;
+  previousAmount: string; newAmount: string; difference: string;
+}>;
 ```
 
 ```ts

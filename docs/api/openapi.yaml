@@ -2863,6 +2863,50 @@ paths:
         '422':
           description: Invalid amount/selector, no eligible occurrence or affected pivot not in the future
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_SERIES } } }
+  /api/v1/wallets/{walletId}/alerts:
+    get:
+      operationId: listActiveAlerts
+      summary: List active scheduled price increase alerts; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Active alerts from today onward in the wallet timezone; empty array if none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, seriesId, revisionNumber, firstOccurrenceIndex, firstOccurrenceDate, previousAmount, newAmount, difference]
+                  properties:
+                    id: { type: string, format: uuid }
+                    seriesId: { type: string, format: uuid }
+                    revisionNumber: { type: integer, format: int64 }
+                    firstOccurrenceIndex: { type: integer }
+                    firstOccurrenceDate: { type: string, format: date }
+                    previousAmount: { type: string }
+                    newAmount: { type: string }
+                    difference: { type: string }
+              example:
+                - id: b85ad18d-a65b-4ed9-a01b-332bff1d65a3
+                  seriesId: 3770081c-2740-4c90-98e2-62e8dc6fd323
+                  revisionNumber: 1
+                  firstOccurrenceIndex: 13
+                  firstOccurrenceDate: '2027-01-10'
+                  previousAmount: '20.00'
+                  newAmount: '100.00'
+                  difference: '80.00'
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '404':
+          description: Wallet inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: WALLET_NOT_FOUND } } }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets
