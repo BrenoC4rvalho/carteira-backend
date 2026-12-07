@@ -197,7 +197,50 @@ class CashTransactionService {
         audit.record(actor, walletId, "TRANSACTION_SETTLED", "cash_settlement",
                 settlementId, "{}");
         return new SettlementView(settlementId, transactionId, accountId, amount,
-                effectiveDate, false);
+                effectiveDate, false, null);
+    }
+
+    @Transactional
+    SettlementView reverse(UUID actor, UUID walletId, UUID transactionId,
+            UUID settlementId, LocalDate reversalDate) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        List<String> types = jdbc.query("select kind from cash_transaction "
+                        + "where wallet_id = ? and id = ? for update",
+                (rs, row) -> rs.getString(1), walletId, transactionId);
+        if (types.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "TRANSACTION_NOT_FOUND",
+                    "Transaction not found");
+        }
+        List<SettlementView> found = jdbc.query("select id, transaction_id, account_id, "
+                        + "amount, effective_date, reversed_at is not null, reversal_date "
+                        + "from cash_settlement where wallet_id = ? and transaction_id = ? "
+                        + "and id = ? for update",
+                (rs, row) -> new SettlementView((UUID) rs.getObject(1),
+                        (UUID) rs.getObject(2), (UUID) rs.getObject(3),
+                        rs.getBigDecimal(4), rs.getObject(5, LocalDate.class),
+                        rs.getBoolean(6), rs.getObject(7, LocalDate.class)),
+                walletId, transactionId, settlementId);
+        if (found.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "SETTLEMENT_NOT_FOUND",
+                    "Settlement not found");
+        }
+        SettlementView original = found.getFirst();
+        if (original.reversed()) {
+            throw new ApiException(HttpStatus.CONFLICT, "SETTLEMENT_ALREADY_REVERSED",
+                    "Settlement was already reversed");
+        }
+        journal.reverseSettlement(actor, walletId, original.accountId(), settlementId,
+                original.amount(), original.effectiveDate(), reversalDate,
+                types.getFirst().equals("INCOME"));
+        jdbc.update("update cash_settlement set reversed_at = now(), reversal_date = ? "
+                + "where wallet_id = ? and id = ?", reversalDate, walletId, settlementId);
+        jdbc.update("update cash_transaction set version = version + 1 "
+                + "where wallet_id = ? and id = ?", walletId, transactionId);
+        audit.record(actor, walletId, "SETTLEMENT_REVERSED", "cash_settlement",
+                settlementId, "{}");
+        return new SettlementView(settlementId, transactionId, original.accountId(),
+                original.amount(), original.effectiveDate(), true, reversalDate);
     }
 
     private View map(ResultSet rs, LocalDate today) throws SQLException {
@@ -269,6 +312,7 @@ class CashTransactionService {
 
     record SettlementView(UUID id, UUID transactionId, UUID accountId,
                           @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
-                          LocalDate effectiveDate, boolean reversed) {
+                          LocalDate effectiveDate, boolean reversed,
+                          LocalDate reversalDate) {
     }
 }

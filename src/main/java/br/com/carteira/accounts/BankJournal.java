@@ -45,4 +45,30 @@ public class BankJournal {
                 income ? "SETTLEMENT_IN" : "SETTLEMENT_OUT",
                 income ? amount : amount.negate(), date, settlementId, actor);
     }
+
+    public void reverseSettlement(UUID actor, UUID walletId, UUID accountId,
+            UUID settlementId, BigDecimal amount, LocalDate originalDate,
+            LocalDate reversalDate, boolean originalIncome) {
+        List<LocalDate> openingDates = jdbc.query("select opening_date from bank_account "
+                        + "where wallet_id = ? and id = ? and status = 'ACTIVE' for update",
+                (rs, row) -> rs.getObject(1, LocalDate.class), walletId, accountId);
+        if (openingDates.isEmpty()) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "ACCOUNT_UNAVAILABLE",
+                    "Reactivate the account before reversing this settlement");
+        }
+        String zone = jdbc.queryForObject("select zone_id from wallet where id = ?",
+                String.class, walletId);
+        LocalDate today = LocalDate.now(clock.withZone(ZoneId.of(zone)));
+        if (reversalDate == null || reversalDate.isBefore(originalDate)
+                || reversalDate.isBefore(openingDates.getFirst()) || reversalDate.isAfter(today)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "INVALID_REVERSAL_DATE", "Reversal date must follow the original effect");
+        }
+        jdbc.update("insert into bank_entry (id, wallet_id, account_id, entry_type, delta, "
+                        + "effective_date, reference_type, reference_id, actor_user_id) "
+                        + "values (?, ?, ?, ?, ?, ?, 'CASH_SETTLEMENT_REVERSAL', ?, ?)",
+                UUID.randomUUID(), walletId, accountId,
+                originalIncome ? "SETTLEMENT_REVERSAL_OUT" : "SETTLEMENT_REVERSAL_IN",
+                originalIncome ? amount.negate() : amount, reversalDate, settlementId, actor);
+    }
 }

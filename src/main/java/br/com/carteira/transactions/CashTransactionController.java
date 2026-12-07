@@ -107,6 +107,25 @@ class CashTransactionController {
                 .body(result.body());
     }
 
+    @PostMapping("/{transactionId}/settlements/{settlementId}/reverse")
+    ResponseEntity<String> reverseSettlement(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID transactionId,
+            @PathVariable UUID settlementId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody ReverseRequest request) {
+        UUID actor = (UUID) authentication.getPrincipal();
+        var result = idempotency.execute(actor, walletId,
+                "SETTLEMENT_REVERSE:" + settlementId, key,
+                transactionId + "|" + request.effectiveDate(), () -> {
+                    access.requireMember(actor, walletId);
+                    access.requireActive(walletId);
+                }, () -> new IdempotencyService.Result(200,
+                        json(transactions.reverse(actor, walletId, transactionId,
+                                settlementId, request.effectiveDate()))));
+        return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
+                .body(result.body());
+    }
+
     private static String json(Object value) {
         try {
             return JSON.writeValueAsString(value);
@@ -126,5 +145,8 @@ class CashTransactionController {
     }
 
     record SettlementRequest(UUID accountId, BigDecimal amount, LocalDate effectiveDate) {
+    }
+
+    record ReverseRequest(LocalDate effectiveDate) {
     }
 }

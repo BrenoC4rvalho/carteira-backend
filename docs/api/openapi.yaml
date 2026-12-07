@@ -2230,7 +2230,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CashSettlement' }
-              example: { id: 8ac024bd-070b-4931-9b91-59df85268891, transactionId: 688eeb4c-befe-4282-b4e9-4ce3d84a5eab, accountId: 6874eefa-de97-41fa-98b3-e06db2c87553, amount: '50.00', effectiveDate: '2026-11-15', reversed: false }
+              example: { id: 8ac024bd-070b-4931-9b91-59df85268891, transactionId: 688eeb4c-befe-4282-b4e9-4ce3d84a5eab, accountId: 6874eefa-de97-41fa-98b3-e06db2c87553, amount: '50.00', effectiveDate: '2026-11-15', reversed: false, reversalDate: null }
         '400':
           description: Malformed amount/date or Idempotency-Key
           content:
@@ -2267,6 +2267,85 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 422, code: INVALID_SETTLEMENT_AMOUNT }
+  /api/v1/wallets/{walletId}/transactions/{transactionId}/settlements/{settlementId}/reverse:
+    post:
+      operationId: reverseSettlement
+      summary: Compensate one settlement once without deleting its history
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: transactionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: settlementId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [effectiveDate]
+              properties:
+                effectiveDate: { type: string, format: date }
+            example: { effectiveDate: '2026-12-06' }
+      responses:
+        '200':
+          description: Reversal journal entry committed; original settlement marked reversed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CashSettlement' }
+              example: { id: 8ac024bd-070b-4931-9b91-59df85268891, transactionId: 688eeb4c-befe-4282-b4e9-4ce3d84a5eab, accountId: 6874eefa-de97-41fa-98b3-e06db2c87553, amount: '50.00', effectiveDate: '2026-11-15', reversed: true, reversalDate: '2026-12-06' }
+        '400':
+          description: Missing or invalid Idempotency-Key
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: IDEMPOTENCY_KEY_REQUIRED }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: CSRF_INVALID }
+        '404':
+          description: Wallet/transaction/settlement inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: SETTLEMENT_NOT_FOUND }
+        '409':
+          description: Already reversed, wallet archived, or key conflict
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: SETTLEMENT_ALREADY_REVERSED }
+        '422':
+          description: Account archived or reversal date outside allowed range
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 422, code: INVALID_REVERSAL_DATE }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets
@@ -2495,6 +2574,7 @@ components:
         amount: { type: string, example: '50.00' }
         effectiveDate: { type: string, format: date }
         reversed: { type: boolean }
+        reversalDate: { type: string, format: date, nullable: true }
     BudgetTarget:
       type: object
       required: [code, percentage]

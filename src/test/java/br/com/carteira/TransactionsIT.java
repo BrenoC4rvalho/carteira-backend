@@ -179,6 +179,45 @@ class TransactionsIT {
                 .isEqualTo(201);
     }
 
+    @Test
+    void settlementReversalCompensatesBankEffectOnlyOnce() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"500.00\","
+                        + "\"confirmOpening\":true}").body());
+        String route = "wallets/" + wallet + "/transactions";
+        owner.csrf();
+        String transaction = id(owner.post(route,
+                "{\"description\":\"Despesa\",\"type\":\"EXPENSE\","
+                        + "\"amount\":\"100.00\",\"plannedDate\":\"" + today + "\","
+                        + "\"goalCode\":\"COMFORT\"}").body());
+        owner.csrf();
+        String settlement = id(owner.post(route + "/" + transaction + "/settlements",
+                "{\"accountId\":\"" + account + "\",\"amount\":\"40.00\","
+                        + "\"effectiveDate\":\"" + today + "\"}").body());
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
+                .body()).contains("460.00");
+        String reverseRoute = route + "/" + transaction + "/settlements/" + settlement
+                + "/reverse";
+        owner.csrf();
+        var reversed = owner.post(reverseRoute, "{\"effectiveDate\":\"" + today + "\"}");
+        assertThat(reversed.statusCode()).as(reversed.body()).isEqualTo(200);
+        assertThat(reversed.body()).contains("\"reversed\":true");
+        assertThat(owner.get(route + "/" + transaction).body())
+                .contains("PENDING", "\"remainingAmount\":\"100.00\"");
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
+                .body()).contains("500.00");
+        owner.csrf();
+        assertThat(owner.post(reverseRoute, "{\"effectiveDate\":\"" + today + "\"}")
+                .statusCode()).isEqualTo(409);
+        assertThat(jdbc.queryForObject("select count(*) from bank_entry where wallet_id = ? "
+                + "and reference_id = ?", Integer.class, UUID.fromString(wallet),
+                UUID.fromString(settlement))).isEqualTo(2);
+    }
+
     private static String id(String json) {
         return json.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
     }

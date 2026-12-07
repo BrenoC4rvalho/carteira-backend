@@ -516,7 +516,7 @@ if (alreadyPaid.status !== 201) throw await alreadyPaid.json();
 
 ```ts
 type CashSettlement = { id: string; transactionId: string; accountId: string;
-  amount: string; effectiveDate: string; reversed: boolean };
+  amount: string; effectiveDate: string; reversed: boolean; reversalDate: string | null };
 const settlementKey = crypto.randomUUID();
 const firstSettlement = await authenticatedFetch(
   `wallets/${walletId}/transactions/${transaction.id}/settlements`, {
@@ -532,6 +532,20 @@ const updatedTransaction = await authenticatedFetch(
   `wallets/${walletId}/transactions/${transaction.id}`);
 if (!updatedTransaction.ok) throw await updatedTransaction.json();
 const afterPayment = await updatedTransaction.json() as CashTransaction;
+```
+
+`reverseSettlement` exige participação, CSRF, `Idempotency-Key` e `effectiveDate` igual ou posterior à data da baixa original e não futura. A conta da baixa deve estar ativa; se arquivada, peça reativação ao dono. Retorna `200` com `reversed=true` e `reversalDate`; o diário recebe uma entrada compensatória, sem apagar a original. O saldo aberto da movimentação aumenta. A mesma chave/carga repete o resultado; outra chave após o estorno retorna `409 SETTLEMENT_ALREADY_REVERSED`. Erros: `400 IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 TRANSACTION_NOT_FOUND`/`SETTLEMENT_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 SETTLEMENT_ALREADY_REVERSED`/`WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 ACCOUNT_UNAVAILABLE`/`INVALID_REVERSAL_DATE`.
+
+```ts
+const reversedSettlementResponse = await authenticatedFetch(
+  `wallets/${walletId}/transactions/${transaction.id}/settlements/${settlement.id}/reverse`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify({ effectiveDate: '2026-12-06' }),
+  });
+if (!reversedSettlementResponse.ok) throw await reversedSettlementResponse.json();
+const reversedSettlement = await reversedSettlementResponse.json() as CashSettlement;
 ```
 
 As operações de estorno/edição de movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
