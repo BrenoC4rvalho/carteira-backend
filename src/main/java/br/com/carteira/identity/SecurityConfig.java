@@ -21,7 +21,8 @@ class SecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http, CookieJwtFilter cookies)
             throws Exception {
         http.authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/v1/auth/csrf", "/api/v1/auth/register",
+                        .requestMatchers("/actuator/health", "/actuator/health/**",
+                                "/api/v1/auth/csrf", "/api/v1/auth/register",
                                 "/api/v1/auth/login", "/api/v1/auth/refresh",
                                 "/api/v1/auth/logout").permitAll()
                         .anyRequest().authenticated())

@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 09, S09-T02: Compose de desenvolvimento com healthchecks.
-- Última verificação: `docker build -t carteira-api:spec09 .` passou após S09-T01; primeiro build falhou por Dockerfile ausente, conforme TDD.
-- Próxima ação: integrar Actuator e Compose, validar `docker compose config --quiet` e readiness.
+- Spec 09, S09-T03: produção com secrets e HTTPS.
+- Última verificação: `docker compose -p carteira_spec09 -f compose.yaml up -d --force-recreate --wait`, readiness HTTP e `./mvnw -q -Dit.test=ApiContractIT verify` passaram; o primeiro `./mvnw -q verify` com Actuator falhou por dois mapeadores no teste de contrato, corrigido com `@Qualifier`.
+- Próxima ação: exigir configuração segura em produção e validar Compose de produção.
 
 ## Estado das specs
 
@@ -108,8 +108,8 @@
 | S08-T04 | Cenário integrado de duas carteiras | VIEW-01 | S08-T03 | Concluída | HTTP com duas carteiras, importação, lote, cartão, alerta e rollback; `IntegratedScenarioIT` passou |
 | S08-T05 | Aceites finais da visão mensal | VIEW-01/02 | S08-T04 | Concluída | Teste vermelho sem recorrências de caixa, verde após projeção; `./mvnw -q verify` passou |
 | S09-T01 | Imagem multi-stage sem privilégios | OPS-01 | S08-T05 | Concluída | `docker build -t carteira-api:spec09 .` passou; Java 21, usuário 10001, sinal TERM |
-| S09-T02 | Compose de desenvolvimento e healthchecks | OPS-01/02 | S09-T01 | Em andamento | Postgres 17, volume e readiness |
-| S09-T03 | Produção com secrets e HTTPS | OPS-03 | S09-T02 | Pendente | Loopback, cookies Secure e configuração obrigatória |
+| S09-T02 | Compose de desenvolvimento e healthchecks | OPS-01/02 | S09-T01 | Concluída | Compose config, stack healthy, readiness HTTP com banco; teste de contrato corrigido |
+| S09-T03 | Produção com secrets e HTTPS | OPS-03 | S09-T02 | Em andamento | Loopback, cookies Secure e configuração obrigatória |
 | S09-T04 | CI de verificação, imagem e smoke | OPS-01 | S09-T03 | Pendente | Maven verify, contrato, build e smoke |
 | S09-T05 | Guia de operação e recuperação | OPS-03 | S09-T04 | Pendente | Deploy, backup, restauração e rollback |
 | S09-T06 | Smoke Compose, persistência e backup | OPS-01–03 | S09-T05 | Pendente | API, volume, readiness e restauração isolada |
