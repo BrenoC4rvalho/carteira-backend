@@ -830,6 +830,34 @@ class TransactionsIT {
                 .contains("\"index\":2,", "\"amount\":\"30.00\"");
     }
 
+    @Test
+    void cancellingOneInstallmentRetainsOriginalSeriesAndOtherIndices() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"INSTALLMENTS\","
+                + "\"type\":\"EXPENSE\",\"description\":\"Curso\","
+                + "\"totalAmount\":\"100.00\",\"count\":3,"
+                + "\"firstDate\":\"2027-01-31\",\"goalCode\":\"KNOWLEDGE\"}");
+        String series = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(created.body())
+                .results().findFirst().orElseThrow().group(1);
+        String detail = route + "/" + series;
+        owner.csrf();
+        var cancelled = owner.patch(detail + "/occurrences/2",
+                "{\"scope\":\"THIS_ONLY\",\"action\":\"CANCEL\"}", "\"0\"");
+        assertThat(cancelled.statusCode()).as(cancelled.body()).isEqualTo(200);
+        assertThat(cancelled.body()).contains("\"totalAmount\":\"100.00\"",
+                "\"index\":1", "\"index\":2", "\"index\":3",
+                "\"cancelled\":true");
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
+                + "where series_id = ? and cancelled_at is not null", Integer.class,
+                UUID.fromString(series))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
+                + "where series_id = ? and cancelled_at is null", Integer.class,
+                UUID.fromString(series))).isEqualTo(2);
+    }
+
     private static HttpResponse<String> postUnchecked(Browser browser, String route,
             String body, String key) {
         try {

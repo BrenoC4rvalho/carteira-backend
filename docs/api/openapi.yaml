@@ -2729,7 +2729,7 @@ paths:
   /api/v1/wallets/{walletId}/transaction-series/{seriesId}/occurrences/{index}:
     patch:
       operationId: changeTransactionSeriesOccurrence
-      summary: Edit or cancel one projected recurring occurrence or revise future occurrences; owner or member
+      summary: Edit/cancel projected recurrence or cancel one unpaid installment; owner or member
       security: [{ accessCookie: [] }]
       parameters:
         - name: walletId
@@ -2769,7 +2769,7 @@ paths:
             example: { scope: THIS_ONLY, action: EDIT, amount: '25.00', plannedDate: '2027-02-15' }
       responses:
         '200':
-          description: Updated series view and new ETag; prior indices and paid occurrences are preserved; protectedOccurrenceIds identifies them
+          description: Updated series view and new ETag; cancelled installment retains its index, with cancelled true
           headers:
             ETag: { schema: { type: string, example: '"1"' } }
           content: { application/json: { schema: { $ref: '#/components/schemas/TransactionSeries' } } }
@@ -2941,13 +2941,14 @@ components:
           type: array
           items:
             type: object
-            required: [id, index, plannedDate, amount]
+            required: [id, index, plannedDate, amount, projected, cancelled]
             properties:
               id: { type: [string, 'null'], format: uuid, description: Null until a recurring occurrence is materialized }
               index: { type: integer, minimum: 1 }
               plannedDate: { type: string, format: date }
               amount: { type: string }
               projected: { type: boolean }
+              cancelled: { type: boolean, description: True for a cancelled materialized installment }
         protectedOccurrenceIds:
           type: array
           description: Populated on future revision response for past or paid materialized occurrences retained unchanged

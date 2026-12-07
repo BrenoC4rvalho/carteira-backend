@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 06, S06-T04C: correção/cancelamento de parcelas sem perder histórico.
-- Última verificação: `./mvnw -q verify` passou após S06-T04B3, incluindo identificação de ocorrência liquidada protegida.
-- Próxima ação: testar cancelamento individual de parcela não liquidada e preservação da contagem/total contratado.
+- Spec 06, S06-T04C2: repartir novo total das parcelas futuras elegíveis.
+- Última verificação: `./mvnw -q verify` passou após S06-T04C1, incluindo cancelamento lógico de parcela.
+- Próxima ação: testar redistribuição em centavos apenas nas parcelas não liquidadas, mantendo total contratado histórico.
 
 ## Estado das specs
 
@@ -73,8 +73,10 @@
 | S06-T04B1 | Editar agenda recorrente em diante | SER-02 | S06-T04A | Concluída | Âncora, intervalo e índices anteriores |
 | S06-T04B2 | Cancelar revisões e preservar exceções | SER-02 | S06-T04B1 | Concluída | Cancelamento e exceções posteriores |
 | S06-T04B3 | Proteger ocorrências passadas/liquidadas | SER-02 | S06-T04B2 | Concluída | IDs protegidos e edição futura segura |
-| S06-T04C | Corrigir/cancelar parcelas sem perder histórico | SER-02 | S06-T04B3 | Em andamento | Total elegível, preservação de baixas |
-| S06-T05 | Aumentos e alertas ativos | SER-04 | S06-T04C | Pendente | Vigência, relógio, revisão e histórico |
+| S06-T04C1 | Cancelar parcela individual | SER-02 | S06-T04B3 | Concluída | Índice preservado, previsão removida |
+| S06-T04C2 | Repartir total futuro elegível | SER-02 | S06-T04C1 | Em andamento | Centavos e total contratado histórico |
+| S06-T04C3 | Proteger parcelas liquidadas | SER-02 | S06-T04C2 | Pendente | Saldo e diário preservados |
+| S06-T05 | Aumentos e alertas ativos | SER-04 | S06-T04C3 | Pendente | Vigência, relógio, revisão e histórico |
 | S06-T06 | Processamento diário idempotente | SER-03/04 | S06-T05 | Pendente | Retomada por carteira e blocos limitados |
 
 ## Entregas verificadas
@@ -127,6 +129,7 @@
 - S06-T04B1/SER-02 parcial: `TransactionsIT` falhou com 422 ao pedir THIS_AND_FUTURE; passou após Flyway V17 e resolução de revisão por índice, preservando janeiro/fevereiro e recalculando maio/julho com nova âncora e intervalo. O materializador usa a mesma resolução. `./mvnw -q verify` passou com OpenAPI e guia.
 - S06-T04B2/SER-02 parcial: `TransactionsIT` falhou ao tentar reativar pivô cancelado; passou após admitir substituição e ordenar revisões pela versão da série, com Flyway V18. Exceção individual no índice 4 manteve valor 25,00 após cancelar e reativar a revisão a partir do índice 3. `./mvnw -q verify` passou com OpenAPI e guia.
 - S06-T04B3/SER-02 parcial: `TransactionsIT` falhou porque a revisão não informava IDs protegidos; passou após a resposta incluir `protectedOccurrenceIds` para ocorrências passadas ou liquidadas. O teste liquidou a primeira, revisou a série a partir dela e confirmou valor original 20,00, ID protegido e 30,00 na próxima. `./mvnw -q verify` passou com OpenAPI e guia.
+- S06-T04C1/SER-02 parcial: `TransactionsIT` falhou com 422 ao cancelar parcela; a primeira implementação retornou 500 por violar o par obrigatório `cancelled_at`/`cancellation_date`, corrigido no mesmo ciclo. O índice 2 fica `cancelled: true`, índices 1/3 continuam, total contratado 100,00 preservado e somente duas parcelas ativas restam. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
 

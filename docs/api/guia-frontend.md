@@ -680,6 +680,8 @@ Com `scope: "THIS_AND_FUTURE"` e `action: "CANCEL"`, as projeções a partir do 
 
 Ao revisar em diante, as ocorrências já materializadas e liquidadas (ou passadas) permanecem com seus valores originais e IDs; a resposta da revisão lista esses IDs em `protectedOccurrenceIds`. O frontend deve sinalizá-los como preservados, não recalculados. Um GET comum devolve `protectedOccurrenceIds: []`.
 
+Para parcelamento, `changeTransactionSeriesOccurrence` aceita `scope: "THIS_ONLY"` e `action: "CANCEL"` em parcela ainda não liquidada. A resposta mantém `totalAmount` histórico, todos os índices/números e marca apenas a parcela cancelada com `cancelled: true`; ela deixa de compor a previsão ativa. Use o `ETag` atualizado para a próxima edição. Parcela já liquidada retorna `409 OCCURRENCE_PROTECTED`, e repetição com nova versão de parcela já cancelada retorna `409 OCCURRENCE_UNAVAILABLE`.
+
 ```ts
 const exceptionResponse = await authenticatedFetch(
   `wallets/${walletId}/transaction-series/${recurring.id}/occurrences/2`, {
