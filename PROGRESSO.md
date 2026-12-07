@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 09, S09-T05: guia de operação e recuperação.
-- Última verificação: `bash docker/smoke.sh` passou após build da imagem; primeiro smoke encontrou ausência do módulo Jackson `LocalDate` no runtime, corrigida antes do reenvio. CI agora executa verify, build e smoke Compose.
-- Próxima ação: documentar deploy, configuração, backup/restauração e rollback.
+- Spec 09, S09-T06: smoke Compose, persistência e backup.
+- Última verificação: `./mvnw -q verify` passou após S09-T05; teste de correlação vermelho por classe ausente, verde após filtro; README cobre deploy, backup, restauração e rollback.
+- Próxima ação: ampliar o smoke para recriação da API, reinício do Postgres com volume e restauração isolada.
 
 ## Estado das specs
 
@@ -111,8 +111,8 @@
 | S09-T02 | Compose de desenvolvimento e healthchecks | OPS-01/02 | S09-T01 | Concluída | Compose config, stack healthy, readiness HTTP com banco; teste de contrato corrigido |
 | S09-T03 | Produção com secrets e HTTPS | OPS-03 | S09-T02 | Concluída | Teste vermelho de configuração, verde; Compose prod healthy, segredos em arquivos, `./mvnw -q verify` passou |
 | S09-T04 | CI de verificação, imagem e smoke | OPS-01 | S09-T03 | Concluída | Smoke vermelho por serialização `LocalDate`, verde após dependência runtime; pipeline com verify/build/smoke |
-| S09-T05 | Guia de operação e recuperação | OPS-03 | S09-T04 | Em andamento | Deploy, backup, restauração e rollback |
-| S09-T06 | Smoke Compose, persistência e backup | OPS-01–03 | S09-T05 | Pendente | API, volume, readiness e restauração isolada |
+| S09-T05 | Guia de operação e recuperação | OPS-03 | S09-T04 | Concluída | README, correlação segura, OpenAPI/guia e `./mvnw -q verify` |
+| S09-T06 | Smoke Compose, persistência e backup | OPS-01–03 | S09-T05 | Em andamento | API, volume, readiness e restauração isolada |
 
 ## Entregas verificadas
 

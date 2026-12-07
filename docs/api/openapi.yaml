@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Carteira API
   version: 0.1.0
-  description: API de gestão financeira. Rotas serão acrescentadas junto às tarefas que as implementam.
+  description: API de gestão financeira. Todas as respostas incluem X-Correlation-ID; o cliente pode enviar um UUID no mesmo cabeçalho, sem incluir credenciais nos logs.
 servers:
   - url: /
 paths:

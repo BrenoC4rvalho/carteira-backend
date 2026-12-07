@@ -1,6 +1,6 @@
 # Guia de integração do frontend
 
-Este guia acompanha a [referência OpenAPI](openapi.yaml). As operações disponíveis agora são `getCsrfToken`, `registerUser`, `loginUser`, `getCurrentUser`, `refreshSession` e `logoutSession`.
+Este guia acompanha a [referência OpenAPI](openapi.yaml) de autenticação, carteiras, metas, contas, movimentações, séries, cartões e visão mensal.
 
 ## Convenções do contrato
 
@@ -11,6 +11,7 @@ Este guia acompanha a [referência OpenAPI](openapi.yaml). As operações dispon
 - Recursos mutáveis devolvem `ETag: "0"`, `"1"` etc. Envie o valor recebido em `If-Match` ao alterar ou excluir o recurso; uma versão desatualizada gera `409 VERSION_CONFLICT`.
 - Comandos financeiros `POST` exigem `Idempotency-Key`. Reenvie a mesma chave com a mesma carga se o resultado for incerto; outra carga com a mesma chave gera `409 IDEMPOTENCY_KEY_CONFLICT`.
 - Erros usam `application/problem+json` e um campo `code` estável.
+- Toda resposta inclui `X-Correlation-ID` (UUID). O frontend pode enviar um UUID nesse cabeçalho para rastrear uma chamada; valores inválidos são substituídos. Guarde o ID ao relatar erro, mas nunca registre cookies, tokens, senhas ou links de exportação.
 
 ```ts
 const apiBase = new URL('/api/v1/', window.location.origin);
