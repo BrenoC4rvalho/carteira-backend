@@ -469,4 +469,36 @@ if (!reversedResponse.ok) throw await reversedResponse.json();
 const reversedTransfer = await reversedResponse.json() as Transfer;
 ```
 
-As operações de movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
+## Movimentações pendentes
+
+`createTransaction` exige participação, CSRF e `Idempotency-Key`. Envie `description` (1–255 caracteres), `type` (`INCOME`/`EXPENSE`), `amount` positivo como string BRL e `plannedDate`. `goalCode` é obrigatório para despesa, opcional para receita e independente de `categoryId`; `subcategoryId` só é válido com sua categoria ativa na mesma carteira. `suggestedAccountId` é opcional e deve apontar para conta ativa da carteira. A criação pendente não move saldo; resposta `201` traz `status=PENDING`, `settledAmount="0.00"`, `remainingAmount`, `overdue`, `settledLate`, datas de liquidação nulas, versão 0 e ETag `"0"`. `listTransactions` aceita `plannedFrom`, `plannedTo`, `type`, `status`, `suggestedAccountId`, `page=0` e `size=20` (1–100), ordenando por data prevista e ID. Erros: `400 INVALID_DESCRIPTION`/`INVALID_TYPE`/`INVALID_AMOUNT`/`INVALID_PLANNED_DATE`/`INVALID_GOAL_CODE`/`INVALID_FILTER`/`IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 GOAL_REQUIRED`/`INVALID_CLASSIFICATION`/`ACCOUNT_UNAVAILABLE`.
+
+```ts
+type CashTransaction = { id: string; walletId: string; description: string;
+  type: 'INCOME' | 'EXPENSE'; amount: string; plannedDate: string;
+  suggestedAccountId: string | null; goalCode: TargetCode | null;
+  categoryId: string | null; subcategoryId: string | null;
+  status: 'PENDING' | 'PARTIAL' | 'SETTLED' | 'CANCELLED';
+  settledAmount: string; remainingAmount: string; overdue: boolean;
+  settledLate: boolean; lastSettlementDate: string | null;
+  settledDate: string | null; version: number };
+const transactionKey = crypto.randomUUID();
+const transactionResponse = await authenticatedFetch(`wallets/${walletId}/transactions`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+    'Idempotency-Key': transactionKey },
+  body: JSON.stringify({ description: 'Café', type: 'EXPENSE', amount: '10.00',
+    plannedDate: '2026-12-06', goalCode: 'COMFORT', categoryId: category.id,
+    subcategoryId: subcategory.id }),
+});
+if (transactionResponse.status !== 201) throw await transactionResponse.json();
+const transaction = await transactionResponse.json() as CashTransaction;
+const plannedList = await authenticatedFetch(
+  `wallets/${walletId}/transactions?plannedFrom=2026-12-01&plannedTo=2026-12-31&type=EXPENSE&page=0&size=20`);
+if (!plannedList.ok) throw await plannedList.json();
+const plannedPage = await plannedList.json() as {
+  items: CashTransaction[]; total: number; page: number; size: number;
+};
+```
+
+As operações de baixa/edição de movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

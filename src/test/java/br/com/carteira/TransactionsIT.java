@@ -1,0 +1,141 @@
+package br.com.carteira;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.LocalDate;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+@Testcontainers
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class TransactionsIT {
+
+    @Container
+    @ServiceConnection
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17");
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    PasswordEncoder passwords;
+
+    @Test
+    void expenseRequiresGoalAndCategoryPairMustBelongToWallet() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String route = "wallets/" + wallet + "/transactions";
+        String date = LocalDate.now().toString();
+        owner.csrf();
+        var missingGoal = owner.post(route, "{\"description\":\"Café\","
+                + "\"type\":\"EXPENSE\",\"amount\":\"10.00\","
+                + "\"plannedDate\":\"" + date + "\"}");
+        assertThat(missingGoal.statusCode()).isEqualTo(422);
+        owner.csrf();
+        var income = owner.post(route, "{\"description\":\"Salário\","
+                + "\"type\":\"INCOME\",\"amount\":\"100.00\","
+                + "\"plannedDate\":\"" + date + "\"}");
+        assertThat(income.statusCode()).as(income.body()).isEqualTo(201);
+        assertThat(income.body()).contains("PENDING", "100.00", "\"goalCode\":null");
+
+        owner.csrf();
+        String category = id(owner.post("wallets/" + wallet + "/categories",
+                "{\"name\":\"Alimentação\"}").body());
+        owner.csrf();
+        String subcategory = id(owner.post("wallets/" + wallet + "/categories/"
+                + category + "/subcategories", "{\"name\":\"Café\"}").body());
+        owner.csrf();
+        var expense = owner.post(route, "{\"description\":\"Café\","
+                + "\"type\":\"EXPENSE\",\"amount\":\"10.00\","
+                + "\"plannedDate\":\"" + date + "\","
+                + "\"goalCode\":\"COMFORT\",\"categoryId\":\"" + category
+                + "\",\"subcategoryId\":\"" + subcategory + "\"}");
+        assertThat(expense.statusCode()).as(expense.body()).isEqualTo(201);
+        assertThat(owner.get(route + "?type=EXPENSE").body()).contains("Café")
+                .doesNotContain("Salário");
+
+        owner.csrf();
+        String foreignWallet = id(owner.post("wallets", "{\"name\":\"Outra\"}").body());
+        owner.csrf();
+        var invalid = owner.post("wallets/" + foreignWallet + "/transactions",
+                "{\"description\":\"Invalida\",\"type\":\"EXPENSE\","
+                        + "\"amount\":\"10.00\",\"plannedDate\":\"" + date + "\","
+                        + "\"goalCode\":\"COMFORT\",\"categoryId\":\"" + category
+                        + "\",\"subcategoryId\":\"" + subcategory + "\"}");
+        assertThat(invalid.statusCode()).isBetween(400, 422);
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
+                + "where wallet_id = ?", Integer.class, UUID.fromString(foreignWallet)))
+                .isZero();
+    }
+
+    private static String id(String json) {
+        return json.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+    }
+
+    private UUID user() {
+        UUID id = UUID.randomUUID();
+        jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
+                id, id + "@example.test", passwords.encode("very-long-password"));
+        return id;
+    }
+
+    private Browser login(UUID id) throws Exception {
+        Browser browser = new Browser(port);
+        browser.csrf();
+        assertThat(browser.post("auth/login", "{\"email\":\"" + id
+                + "@example.test\",\"password\":\"very-long-password\"}")
+                .statusCode()).isEqualTo(200);
+        browser.csrf();
+        return browser;
+    }
+
+    private static class Browser {
+        private final CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+        private final HttpClient client = HttpClient.newBuilder().cookieHandler(cookies).build();
+        private final URI base;
+        private String csrf;
+
+        Browser(int port) {
+            base = URI.create("http://localhost:" + port + "/api/v1/");
+        }
+
+        void csrf() throws Exception {
+            assertThat(get("auth/csrf").statusCode()).isEqualTo(204);
+            csrf = cookies.getCookieStore().getCookies().stream()
+                    .filter(cookie -> cookie.getName().equals("XSRF-TOKEN"))
+                    .findFirst().orElseThrow().getValue();
+        }
+
+        HttpResponse<String> get(String path) throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path)).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> post(String path, String json) throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("Content-Type", "application/json")
+                    .header("X-XSRF-TOKEN", csrf)
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .POST(HttpRequest.BodyPublishers.ofString(json)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+    }
+}

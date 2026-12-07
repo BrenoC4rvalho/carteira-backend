@@ -1,0 +1,86 @@
+package br.com.carteira.transactions;
+
+import br.com.carteira.IdempotencyService;
+import br.com.carteira.wallets.WalletAccess;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.UUID;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/wallets/{walletId}/transactions")
+class CashTransactionController {
+
+    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
+    private final CashTransactionService transactions;
+    private final IdempotencyService idempotency;
+    private final WalletAccess access;
+
+    CashTransactionController(CashTransactionService transactions,
+            IdempotencyService idempotency, WalletAccess access) {
+        this.transactions = transactions;
+        this.idempotency = idempotency;
+        this.access = access;
+    }
+
+    @PostMapping
+    ResponseEntity<String> create(Authentication authentication, @PathVariable UUID walletId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody CreateRequest request) {
+        UUID actor = (UUID) authentication.getPrincipal();
+        var input = new CashTransactionService.Input(request.description(), request.type(),
+                request.amount(), request.plannedDate(), request.suggestedAccountId(),
+                request.goalCode(), request.categoryId(), request.subcategoryId());
+        String canonical = json(new Object[]{request.description() == null ? null
+                : request.description().trim(), request.type(), request.amount() == null ? null
+                : request.amount().stripTrailingZeros().toPlainString(),
+                request.plannedDate(), request.suggestedAccountId(), request.goalCode(),
+                request.categoryId(), request.subcategoryId()});
+        var result = idempotency.execute(actor, walletId, "TRANSACTION_CREATE", key,
+                canonical, () -> {
+                    access.requireMember(actor, walletId);
+                    access.requireActive(walletId);
+                }, () -> new IdempotencyService.Result(201,
+                        json(transactions.create(actor, walletId, input))));
+        return ResponseEntity.status(result.status()).eTag("0")
+                .contentType(MediaType.APPLICATION_JSON).body(result.body());
+    }
+
+    @GetMapping
+    CashTransactionService.Page list(Authentication authentication, @PathVariable UUID walletId,
+            @RequestParam(required = false) LocalDate plannedFrom,
+            @RequestParam(required = false) LocalDate plannedTo,
+            @RequestParam(required = false) String type,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) UUID suggestedAccountId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return transactions.list((UUID) authentication.getPrincipal(), walletId,
+                plannedFrom, plannedTo, type, status, suggestedAccountId, page, size);
+    }
+
+    private static String json(Object value) {
+        try {
+            return JSON.writeValueAsString(value);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not encode transaction response", exception);
+        }
+    }
+
+    record CreateRequest(String description, String type, BigDecimal amount,
+                         LocalDate plannedDate, UUID suggestedAccountId, String goalCode,
+                         UUID categoryId, UUID subcategoryId) {
+    }
+}
