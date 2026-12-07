@@ -76,6 +76,23 @@ class AlertsIT {
         assertThat(jdbc.queryForObject("select count(*) from series_alert where wallet_id = ? "
                 + "and series_id = ?", Integer.class, UUID.fromString(wallet),
                 UUID.fromString(series))).isEqualTo(1);
+        browser.csrf();
+        var replacement = browser.patch(route + "/" + series + "/price-change",
+                "{\"newAmount\":\"110.00\",\"fromOccurrenceIndex\":13}", "\"1\"");
+        assertThat(replacement.statusCode()).as(replacement.body()).isEqualTo(200);
+        assertThat(browser.get("wallets/" + wallet + "/alerts").body())
+                .contains("\"difference\":\"10.00\"")
+                .doesNotContain("\"difference\":\"80.00\"");
+        browser.csrf();
+        var cancelled = browser.patch(route + "/" + series + "/occurrences/13",
+                "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"CANCEL\"}",
+                "\"2\"");
+        assertThat(cancelled.statusCode()).as(cancelled.body()).isEqualTo(200);
+        assertThat(browser.get("wallets/" + wallet + "/alerts").body()).isEqualTo("[]");
+        assertThat(jdbc.queryForObject("select count(*) from series_alert "
+                + "where wallet_id = ? and series_id = ? and withdrawn_at is not null",
+                Integer.class, UUID.fromString(wallet), UUID.fromString(series)))
+                .isEqualTo(2);
     }
 
     private static String id(String json) {

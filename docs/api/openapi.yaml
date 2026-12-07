@@ -2875,7 +2875,7 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         '200':
-          description: Active alerts from today onward in the wallet timezone; empty array if none
+          description: Active alerts from today onward in the wallet timezone; superseded/cancelled revision alerts are withdrawn but retained in history
           content:
             application/json:
               schema:

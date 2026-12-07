@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 06, S06-T05D: reavaliar alertas após revisão e passagem do tempo.
-- Última verificação: `./mvnw -q verify` passou após S06-T05C, incluindo alerta único de janeiro com relógio fixo em dezembro.
-- Próxima ação: testar substituição/cancelamento de revisão e retirada do alerta ativo sem apagar o histórico.
+- Spec 06, S06-T06: processamento diário idempotente por carteira e blocos.
+- Última verificação: `./mvnw -q verify` passou após S06-T05D, incluindo retirada de alertas substituídos/cancelados com histórico.
+- Próxima ação: testar geração tardia de alerta quando o relógio entra na janela e retomada do processamento diário.
 
 ## Estado das specs
 
@@ -79,8 +79,8 @@
 | S06-T05A | Aumento programado por índice | SER-04 | S06-T04C3 | Concluída | Valor anterior/novo/diferença e data |
 | S06-T05B | Aumento programado por data | SER-04 | S06-T05A | Concluída | Primeira ocorrência elegível e exceções |
 | S06-T05C | Gerar/listar alertas ativos | SER-04 | S06-T05B | Concluída | Janela de próximo mês e permissão |
-| S06-T05D | Reavaliar revisão e disponibilidade | SER-04 | S06-T05C | Em andamento | Cancelamento/substituição e histórico |
-| S06-T06 | Processamento diário idempotente | SER-03/04 | S06-T05D | Pendente | Retomada por carteira e blocos limitados |
+| S06-T05D | Reavaliar revisão e disponibilidade | SER-04 | S06-T05C | Concluída | Cancelamento/substituição e histórico |
+| S06-T06 | Processamento diário idempotente | SER-03/04 | S06-T05D | Em andamento | Retomada por carteira e blocos limitados |
 
 ## Entregas verificadas
 
@@ -138,6 +138,7 @@
 - S06-T05A/SER-04 parcial: `TransactionsIT` falhou na rota de aumento ausente; passou após `PATCH .../price-change` com versão, índice e resposta contendo valor anterior, novo, diferença, índice e data. Série de 20,00 desde 10/01/2026 mantém 20,00 no índice 12 e usa 100,00 no índice 13. `./mvnw -q verify` passou com OpenAPI e guia.
 - S06-T05B/SER-04 parcial: `TransactionsIT` falhou com 422 para `effectiveFrom`; passou após escolher a primeira ocorrência com data prevista igual/posterior à vigência, aceitando exatamente um seletor (`fromOccurrenceIndex` ou `effectiveFrom`). Vigência 01/02/2027 selecionou índice 2 em 10/02/2027; janeiro permaneceu 20,00, fevereiro virou 30,00. `./mvnw -q verify` passou com OpenAPI e guia.
 - S06-T05C/SER-04 parcial: `AlertsIT` com `Clock` fixo em 15/12/2026 falhou porque `/alerts` ainda não existia; passou após Flyway V19, geração atômica de alerta por série/revisão em aumento e GET autorizado de alertas ativos. Aumento 20,00→100,00 no índice 13 de 10/01/2027 gerou uma linha com diferença 80,00. `./mvnw -q verify` passou com OpenAPI e guia.
+- S06-T05D/SER-04 parcial: `AlertsIT` falhou porque duas revisões do mesmo índice deixavam dois alertas ativos; passou após retirada transacional dos anteriores. A revisão substituta mostra diferença 10,00 e retira a de 80,00; cancelamento futuro deixa GET vazio, mas preserva duas linhas históricas com `withdrawn_at`. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
 

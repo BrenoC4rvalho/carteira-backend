@@ -43,6 +43,13 @@ class SeriesAlertService {
                 previous, next, next.subtract(previous));
     }
 
+    void withdrawSuperseded(UUID walletId, UUID seriesId, long newRevision) {
+        jdbc.update("update series_alert set withdrawn_at = now() "
+                        + "where wallet_id = ? and series_id = ? "
+                        + "and revision_number < ? and withdrawn_at is null",
+                walletId, seriesId, newRevision);
+    }
+
     List<Alert> active(UUID actor, UUID walletId) {
         access.requireMember(actor, walletId);
         LocalDate today = today(walletId);

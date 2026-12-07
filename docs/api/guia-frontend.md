@@ -690,6 +690,8 @@ Se alguma parcela futura já tiver uma baixa ativa, ela não participa do novo t
 
 Quando `newAmount` é maior e a primeira ocorrência afetada cai entre hoje e o fim do próximo mês no fuso da carteira, o mesmo comando gera um alerta interno único por série/revisão. `listActiveAlerts` (`GET W/alerts`) permite ao dono e membro consultar esses alertas; não há corpo nem cabeçalhos especiais no GET além dos cookies de autenticação. O `200` é uma lista (possivelmente vazia) de `{id, seriesId, revisionNumber, firstOccurrenceIndex, firstOccurrenceDate, previousAmount, newAmount, difference}`. Sem sessão: `401 UNAUTHENTICATED`; sem acesso à carteira: `404 WALLET_NOT_FOUND`.
 
+Se uma revisão de preço é substituída, o alerta anterior sai da lista ativa e o novo aumento elegível produz outro alerta. Cancelar a revisão futura retira o alerta atual. As linhas antigas continuam no histórico interno, com data de retirada, para auditoria.
+
 Também é possível enviar `effectiveFrom` (`AAAA-MM-DD`) no lugar de `fromOccurrenceIndex`, nunca ambos. A primeira ocorrência com data prevista igual ou posterior à vigência recebe o novo valor, respeitando cancelamentos e datas de exceções individuais. Exemplo: vigência em 01/02/2027 numa série mensal com dia 10 começa no índice de 10/02/2027. Se não houver ocorrência elegível, o backend retorna `422 INVALID_SERIES`.
 
 ```ts

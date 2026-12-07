@@ -375,6 +375,7 @@ class TransactionSeriesService {
                 row.version() + 1);
         jdbc.update("update transaction_series set version = version + 1 "
                         + "where wallet_id = ? and id = ?", walletId, seriesId);
+        alerts.withdrawSuperseded(walletId, seriesId, row.version() + 1);
         audit.record(actor, walletId, "SERIES_REVISED", "transaction_series", seriesId, "{}");
         List<UUID> protectedIds = jdbc.query("select t.id from cash_transaction t "
                         + "where t.wallet_id = ? and t.series_id = ? "
