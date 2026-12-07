@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 08, S08-T02C: agregar caixa realizado e saldos por conta.
-- Última verificação: `./mvnw -q verify` passou após S08-T02B; teste de fatura por vencimento ficou vermelho por campos ausentes, depois verde com PostgreSQL real.
-- Próxima ação: testar efeitos bancários líquidos, estornos, transferências e asOfDate por mês.
+- Spec 08, S08-T02D: consolidar seis metas e diferenças.
+- Última verificação: `./mvnw -q verify` passou após S08-T02C; teste de conciliação ficou vermelho por campos ausentes, depois verde com PostgreSQL real.
+- Próxima ação: testar orçamento em centavos, consumo confirmado/projetado e versão atual dos percentuais.
 
 ## Estado das specs
 
@@ -102,8 +102,8 @@
 | S08-T01 | Distribuir orçamento por maior sobra em centavos | VIEW-02 | S07-T06C | Concluída | Teste puro de R$ 0,03, soma exata e desempate; `./mvnw -q verify` passou |
 | S08-T02A | Agregar receitas/despesas previstas de caixa | VIEW-01 | S08-T01 | Concluída | Totais e saldo aberto via contrato público; `./mvnw -q verify` passou |
 | S08-T02B | Agregar faturas por mês de vencimento | VIEW-01/02 | S08-T02A | Concluída | Confirmado, projetado e aberto por dueMonth; `./mvnw -q verify` passou |
-| S08-T02C | Agregar caixa realizado e saldos por conta | VIEW-01/02 | S08-T02B | Em andamento | Efeito bancário, estornos, transferências e asOfDate |
-| S08-T02D | Consolidar seis metas e diferenças | VIEW-02 | S08-T02C | Pendente | Versão atual, confirmado, projeções e excesso permitido |
+| S08-T02C | Agregar caixa realizado e saldos por conta | VIEW-01/02 | S08-T02B | Concluída | Diário, transferências, saldos e asOfDate; `./mvnw -q verify` passou |
+| S08-T02D | Consolidar seis metas e diferenças | VIEW-02 | S08-T02C | Em andamento | Versão atual, confirmado, projeções e excesso permitido |
 | S08-T03 | Listar itens mensais paginados | VIEW-01 | S08-T02D | Pendente | Data/ID, uma linha por fatura e links de detalhe |
 | S08-T04 | Cenário integrado de duas carteiras | VIEW-01 | S08-T03 | Pendente | Login/CSRF, importação, lote, cartão e alerta |
 | S08-T05 | Aceites finais da visão mensal | VIEW-01/02 | S08-T04 | Pendente | Arredondamento, isolamento e suíte completa |

@@ -9,6 +9,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -106,6 +107,72 @@ class MonthlyOverviewIT {
                 "\"openInvoices\":\"60.00\"",
                 "\"plannedExpenseConfirmed\":\"100.00\"",
                 "\"plannedExpenseWithProjections\":\"130.00\"");
+    }
+
+    @Test
+    void bankReconciliationSeparatesCashTransfersOpeningAndFutureAsOfDate()
+            throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        LocalDate today = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+        String month = YearMonth.from(today).toString();
+        owner.csrf();
+        String first = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"A\",\"openingBalance\":\"500.00\","
+                        + "\"confirmOpening\":true}").body());
+        owner.csrf();
+        String second = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"B\",\"openingBalance\":\"0.00\","
+                        + "\"confirmOpening\":true}").body());
+        owner.csrf();
+        assertThat(owner.post("wallets/" + wallet + "/transfers",
+                "{\"sourceAccountId\":\"" + first + "\","
+                        + "\"destinationAccountId\":\"" + second + "\","
+                        + "\"amount\":\"100.00\",\"effectiveDate\":\"" + today + "\"}")
+                .statusCode()).isEqualTo(201);
+        String route = "wallets/" + wallet + "/transactions";
+        owner.csrf();
+        assertThat(owner.post(route, "{\"description\":\"Salário\",\"type\":\"INCOME\","
+                + "\"amount\":\"100.00\",\"plannedDate\":\"" + today + "\","
+                + "\"initialSettlement\":{\"accountId\":\"" + first + "\","
+                + "\"amount\":\"100.00\",\"effectiveDate\":\"" + today + "\"}}")
+                .statusCode()).isEqualTo(201);
+        owner.csrf();
+        assertThat(owner.post(route, "{\"description\":\"Conta\",\"type\":\"EXPENSE\","
+                + "\"amount\":\"30.00\",\"plannedDate\":\"" + today + "\","
+                + "\"goalCode\":\"FIXED_COSTS\",\"initialSettlement\":{"
+                + "\"accountId\":\"" + first + "\",\"amount\":\"30.00\","
+                + "\"effectiveDate\":\"" + today + "\"}}")
+                .statusCode()).isEqualTo(201);
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        String cardRoute = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        var purchase = owner.post(cardRoute + "/purchases",
+                "{\"description\":\"Livro\",\"amount\":\"100.00\","
+                        + "\"purchaseDate\":\"" + today + "\","
+                        + "\"goalCode\":\"KNOWLEDGE\"}");
+        assertThat(purchase.statusCode()).as(purchase.body()).isEqualTo(201);
+        String closingMonth = Pattern.compile("\"closingMonth\":\"([^\"]+)\"")
+                .matcher(purchase.body()).results().findFirst().orElseThrow().group(1);
+        owner.csrf();
+        assertThat(owner.post(cardRoute + "/invoices/" + closingMonth + "/payments",
+                "{\"accountId\":\"" + first + "\",\"amount\":\"20.00\","
+                        + "\"effectiveDate\":\"" + today + "\"}").statusCode())
+                .isEqualTo(201);
+        var overview = owner.get("wallets/" + wallet + "/monthly-overview?month=" + month);
+        assertThat(overview.statusCode()).as(overview.body()).isEqualTo(200);
+        assertThat(overview.body()).contains("\"cashReceived\":\"100.00\"",
+                "\"cashPaid\":\"50.00\"", "\"transfersIn\":\"100.00\"",
+                "\"transfersOut\":\"100.00\"", "\"openingFlows\":\"500.00\"",
+                "\"balanceTotal\":\"550.00\"", "\"asOfDate\":\"" + today + "\"",
+                first, second);
+        var future = owner.get("wallets/" + wallet + "/monthly-overview?month="
+                + YearMonth.from(today).plusMonths(1));
+        assertThat(future.body()).contains("\"asOfDate\":\"" + today + "\"",
+                "\"balanceTotal\":\"550.00\"");
     }
 
     private UUID user() {

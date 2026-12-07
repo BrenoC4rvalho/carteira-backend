@@ -3925,7 +3925,7 @@ paths:
           schema: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$', example: '2027-11' }
       responses:
         '200':
-          description: Planned income and cash expenses plus confirmed, projected and open card invoices by due month
+          description: Planned cash and card totals, realized bank flows and account balances
           content: { application/json: { schema: { $ref: '#/components/schemas/MonthlyOverview' } } }
         '400':
           description: Invalid or missing month
@@ -3945,7 +3945,7 @@ components:
   schemas:
     MonthlyOverview:
       type: object
-      required: [month, plannedIncome, plannedCashExpense, openCashExpense, plannedInvoicesConfirmed, plannedInvoicesProjected, openInvoices, plannedExpenseConfirmed, plannedExpenseWithProjections]
+      required: [month, plannedIncome, plannedCashExpense, openCashExpense, plannedInvoicesConfirmed, plannedInvoicesProjected, openInvoices, plannedExpenseConfirmed, plannedExpenseWithProjections, asOfDate, cashReceived, cashPaid, transfersIn, transfersOut, openingFlows, balanceTotal, accounts]
       properties:
         month: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
         plannedIncome: { type: string, description: Non-cancelled income by planned date }
@@ -3956,6 +3956,23 @@ components:
         openInvoices: { type: string, description: Confirmed charges less active invoice payments }
         plannedExpenseConfirmed: { type: string, description: Full cash expenses plus confirmed card charges; excludes invoice payments }
         plannedExpenseWithProjections: { type: string, description: Confirmed planned expense plus unconfirmed card projections }
+        asOfDate: { type: string, format: date, description: Month end for past months; wallet-local today for current and future months }
+        cashReceived: { type: string, description: Income settlements net of reversals by bank effective date; may be negative }
+        cashPaid: { type: string, description: Expense settlements and invoice payments net of reversals by bank effective date; may be negative }
+        transfersIn: { type: string, description: Transfer inflows, separate from cash received }
+        transfersOut: { type: string, description: Transfer outflows, separate from cash paid }
+        openingFlows: { type: string, description: Account openings, separate from received and paid }
+        balanceTotal: { type: string, description: Sum of all account balances at asOfDate }
+        accounts:
+          type: array
+          items:
+            type: object
+            required: [id, name, status, balance]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              status: { type: string, enum: [ACTIVE, ARCHIVED] }
+              balance: { type: string }
     CardDetail:
       allOf:
         - { $ref: '#/components/schemas/Card' }
