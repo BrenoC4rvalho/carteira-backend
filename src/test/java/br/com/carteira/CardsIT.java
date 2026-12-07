@@ -10,7 +10,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -530,6 +534,54 @@ class CardsIT {
                         + "\"targetClosingMonth\":\"2027-03\"}");
         assertThat(blocked.statusCode()).as(blocked.body()).isEqualTo(409);
         assertThat(blocked.body()).contains("INVOICE_HAS_PAYMENTS");
+    }
+
+    @Test
+    void concurrentMovesSerializeAndForeignWalletCannotMovePurchase() throws Exception {
+        UUID userId = user();
+        Browser first = login(userId);
+        Browser second = login(userId);
+        Browser stranger = login(user());
+        String wallet = id(first.post("wallets", "{\"name\":\"Casa\"}").body());
+        first.csrf();
+        String card = id(first.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        first.csrf();
+        String purchase = id(first.post(route + "/purchases",
+                "{\"description\":\"Mercado\",\"amount\":\"80.00\","
+                        + "\"purchaseDate\":\"2027-02-02\","
+                        + "\"goalCode\":\"FIXED_COSTS\"}").body());
+        String moveRoute = route + "/purchases/" + purchase + "/move-invoice";
+        stranger.csrf();
+        assertThat(stranger.post(moveRoute, "{\"targetClosingMonth\":\"2027-03\","
+                + "\"reason\":\"Alheio\",\"version\":0}").statusCode()).isEqualTo(404);
+        CountDownLatch start = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var left = pool.submit(() -> {
+                start.await();
+                first.csrf();
+                return first.post(moveRoute, "{\"targetClosingMonth\":\"2027-03\","
+                        + "\"reason\":\"A\",\"version\":0}").statusCode();
+            });
+            var right = pool.submit(() -> {
+                start.await();
+                second.csrf();
+                return second.post(moveRoute, "{\"targetClosingMonth\":\"2027-04\","
+                        + "\"reason\":\"B\",\"version\":0}").statusCode();
+            });
+            start.countDown();
+            assertThat(Set.of(left.get(20, TimeUnit.SECONDS),
+                    right.get(20, TimeUnit.SECONDS))).containsExactlyInAnyOrder(200, 409);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(jdbc.queryForObject("select count(*) from card_purchase_allocation "
+                + "where wallet_id = ? and purchase_id = ?", Integer.class,
+                UUID.fromString(wallet), UUID.fromString(purchase))).isEqualTo(1);
+        assertThat(first.get(route).body()).contains("\"usedLimit\":\"80.00\"");
     }
 
     private UUID user() {
