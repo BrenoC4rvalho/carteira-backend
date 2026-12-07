@@ -926,6 +926,34 @@ class TransactionsIT {
                 .body()).contains("90.00");
     }
 
+    @Test
+    void scheduledPriceIncreaseByIndexPreservesPriorOccurrenceValues() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"RECURRING\","
+                + "\"type\":\"EXPENSE\",\"description\":\"Plano\","
+                + "\"amount\":\"20.00\",\"firstDate\":\"2026-01-10\","
+                + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1,"
+                + "\"goalCode\":\"COMFORT\"}");
+        String series = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(created.body())
+                .results().findFirst().orElseThrow().group(1);
+        owner.csrf();
+        var changed = owner.patch(route + "/" + series + "/price-change",
+                "{\"newAmount\":\"100.00\",\"fromOccurrenceIndex\":13}", "\"0\"");
+        assertThat(changed.statusCode()).as(changed.body()).isEqualTo(200);
+        assertThat(changed.body()).contains("\"previousAmount\":\"20.00\"",
+                "\"newAmount\":\"100.00\"", "\"difference\":\"80.00\"",
+                "\"firstOccurrenceIndex\":13", "\"firstOccurrenceDate\":\"2027-01-10\"");
+        var range = owner.get(route + "/" + series
+                + "?from=2026-12-01&to=2027-01-31");
+        assertThat(range.body()).contains("\"index\":12,\"plannedDate\":\"2026-12-10\","
+                + "\"amount\":\"20.00\"")
+                .contains("\"index\":13,\"plannedDate\":\"2027-01-10\","
+                        + "\"amount\":\"100.00\"");
+    }
+
     private static HttpResponse<String> postUnchecked(Browser browser, String route,
             String body, String key) {
         try {

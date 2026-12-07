@@ -119,6 +119,46 @@ class TransactionSeriesService {
     }
 
     @Transactional
+    PriceChange changePrice(UUID actor, UUID walletId, UUID seriesId, String ifMatch,
+            BigDecimal newAmount, Integer fromIndex) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        if (newAmount == null || newAmount.signum() <= 0 || newAmount.scale() > 2
+                || fromIndex == null || fromIndex < 1) {
+            throw invalid();
+        }
+        List<PriceRow> rows = jdbc.query("select mode, amount, first_date, interval_unit, "
+                        + "interval_count, occurrence_count, until_date "
+                        + "from transaction_series where wallet_id = ? and id = ?",
+                (rs, row) -> new PriceRow(rs.getString(1), rs.getBigDecimal(2),
+                        rs.getDate(3).toLocalDate(), rs.getString(4), rs.getInt(5),
+                        (Integer) rs.getObject(6), rs.getDate(7) == null ? null
+                                : rs.getDate(7).toLocalDate()), walletId, seriesId);
+        if (rows.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "SERIES_NOT_FOUND",
+                    "Series not found");
+        }
+        PriceRow row = rows.getFirst();
+        if (!"RECURRING".equals(row.mode()) || row.count() != null
+                && fromIndex > row.count()) {
+            throw invalid();
+        }
+        SeriesSchedule.Plan plan = SeriesSchedule.resolve(row.firstDate(),
+                row.intervalUnit(), row.intervalCount(), row.amount(), fromIndex,
+                revisions(walletId, seriesId));
+        if (plan.cancelled() || row.untilDate() != null
+                && plan.date().isAfter(row.untilDate())) {
+            throw invalid();
+        }
+        View changed = editOccurrence(actor, walletId, seriesId, fromIndex, ifMatch,
+                new OccurrenceEdit("THIS_AND_FUTURE", "EDIT", newAmount, plan.date(),
+                        plan.intervalUnit(), plan.intervalCount(), null));
+        return new PriceChange(plan.amount(), newAmount,
+                newAmount.subtract(plan.amount()), fromIndex, plan.date(),
+                changed.version());
+    }
+
+    @Transactional
     View editOccurrence(UUID actor, UUID walletId, UUID seriesId, int index,
             String ifMatch, OccurrenceEdit edit) {
         access.requireMember(actor, walletId);
@@ -420,6 +460,12 @@ class TransactionSeriesService {
                           Integer intervalCount, BigDecimal futureTotalAmount) {
     }
 
+    record PriceChange(@JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal previousAmount,
+                       @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal newAmount,
+                       @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal difference,
+                       int firstOccurrenceIndex, LocalDate firstOccurrenceDate, long version) {
+    }
+
     record Occurrence(UUID id, int index, LocalDate plannedDate,
                       @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
                       boolean projected, boolean cancelled) {
@@ -446,5 +492,10 @@ class TransactionSeriesService {
     }
 
     private record ExceptionRow(String action, BigDecimal amount, LocalDate plannedDate) {
+    }
+
+    private record PriceRow(String mode, BigDecimal amount, LocalDate firstDate,
+                            String intervalUnit, int intervalCount, Integer count,
+                            LocalDate untilDate) {
     }
 }

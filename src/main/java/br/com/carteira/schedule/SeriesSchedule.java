@@ -19,20 +19,22 @@ final class SeriesSchedule {
         }
         if (applicable == null) {
             return new Plan(SeriesCalendar.occurrenceDate(firstDate, unit, interval, index),
-                    amount, false);
+                    amount, false, unit, interval);
         }
         if ("CANCEL".equals(applicable.action())) {
-            return new Plan(null, null, true);
+            return new Plan(null, null, true, null, 0);
         }
         return new Plan(SeriesCalendar.occurrenceDate(applicable.anchorDate(),
                 applicable.intervalUnit(), applicable.intervalCount(),
-                index - applicable.startIndex() + 1), applicable.amount(), false);
+                index - applicable.startIndex() + 1), applicable.amount(), false,
+                applicable.intervalUnit(), applicable.intervalCount());
     }
 
     record Revision(int startIndex, String action, BigDecimal amount, LocalDate anchorDate,
                     String intervalUnit, int intervalCount) {
     }
 
-    record Plan(LocalDate date, BigDecimal amount, boolean cancelled) {
+    record Plan(LocalDate date, BigDecimal amount, boolean cancelled,
+                String intervalUnit, int intervalCount) {
     }
 }

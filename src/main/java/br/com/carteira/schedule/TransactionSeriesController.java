@@ -79,6 +79,17 @@ class TransactionSeriesController {
         return ResponseEntity.ok().eTag(VersionGuard.etag(result.version())).body(result);
     }
 
+    @PatchMapping("/{seriesId}/price-change")
+    ResponseEntity<TransactionSeriesService.PriceChange> changePrice(
+            Authentication authentication, @PathVariable UUID walletId,
+            @PathVariable UUID seriesId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
+            @RequestBody PriceRequest request) {
+        var result = series.changePrice((UUID) authentication.getPrincipal(), walletId,
+                seriesId, ifMatch, request.newAmount(), request.fromOccurrenceIndex());
+        return ResponseEntity.ok().eTag(VersionGuard.etag(result.version())).body(result);
+    }
+
     private static String json(Object value) {
         try {
             return JSON.writeValueAsString(value);
@@ -96,5 +107,8 @@ class TransactionSeriesController {
     record OccurrenceRequest(String scope, String action, BigDecimal amount,
                              LocalDate plannedDate, String intervalUnit,
                              Integer intervalCount, BigDecimal futureTotalAmount) {
+    }
+
+    record PriceRequest(BigDecimal newAmount, Integer fromOccurrenceIndex) {
     }
 }

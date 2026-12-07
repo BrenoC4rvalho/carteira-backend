@@ -686,6 +686,23 @@ Para recalcular parcelas futuras, envie `scope: "THIS_AND_FUTURE"`, `action: "ED
 
 Se alguma parcela futura já tiver uma baixa ativa, ela não participa do novo total. O `200` lista seu ID em `protectedOccurrenceIds`, preserva seu valor e não altera o diário bancário; o novo total é dividido apenas entre as demais parcelas elegíveis.
 
+`scheduleTransactionSeriesPriceChange` usa `PATCH W/transaction-series/{seriesId}/price-change` com `newAmount` e `fromOccurrenceIndex` para alterar o valor de uma recorrência a partir do índice informado, sem mudar a agenda. Envie cookies, CSRF e `If-Match` da série. O `200` expõe `previousAmount`, `newAmount`, `difference`, `firstOccurrenceIndex`, `firstOccurrenceDate` e a nova versão/`ETag`. No exemplo da Spec 06, índice 12 (dezembro de 2026) mantém 20,00; índice 13 (10/01/2027) passa a 100,00, diferença de 80,00. Índice ausente/inválido ou ocorrência pivô passada retorna `422 INVALID_SERIES`; versão antiga retorna `409 VERSION_CONFLICT`.
+
+```ts
+const priceResponse = await authenticatedFetch(
+  `wallets/${walletId}/transaction-series/${recurring.id}/price-change`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'If-Match': '"0"' },
+    body: JSON.stringify({ newAmount: '100.00', fromOccurrenceIndex: 13 }),
+  });
+if (!priceResponse.ok) throw await priceResponse.json();
+const priceChange = await priceResponse.json() as {
+  previousAmount: string; newAmount: string; difference: string;
+  firstOccurrenceIndex: number; firstOccurrenceDate: string; version: number;
+};
+```
+
 ```ts
 const exceptionResponse = await authenticatedFetch(
   `wallets/${walletId}/transaction-series/${recurring.id}/occurrences/2`, {
