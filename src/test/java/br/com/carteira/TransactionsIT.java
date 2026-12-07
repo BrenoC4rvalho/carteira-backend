@@ -629,6 +629,60 @@ class TransactionsIT {
                 .body()).contains("80.00");
     }
 
+    @Test
+    void monthlyIncomeBatchReceivesAllOpenIncomeAndConcurrentOverpayIsRejected()
+            throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"100.00\","
+                        + "\"confirmOpening\":true}").body());
+        String collection = "wallets/" + wallet + "/transactions";
+        owner.csrf();
+        String first = id(owner.post(collection,
+                "{\"description\":\"Salário\",\"type\":\"INCOME\","
+                        + "\"amount\":\"30.00\",\"plannedDate\":\"" + today + "\"}")
+                .body());
+        owner.csrf();
+        owner.post(collection, "{\"description\":\"Bônus\",\"type\":\"INCOME\","
+                + "\"amount\":\"40.00\",\"plannedDate\":\"" + today + "\"}");
+        owner.csrf();
+        var income = owner.post(collection + "/batch-settlements",
+                "{\"type\":\"INCOME\",\"month\":\"" + today.substring(0, 7)
+                        + "\",\"accountId\":\"" + account + "\",\"effectiveDate\":\""
+                        + today + "\"}");
+        assertThat(income.statusCode()).as(income.body()).isEqualTo(200);
+        assertThat(income.body()).contains("\"count\":2", "\"totalAmount\":\"70.00\"");
+        assertThat(owner.get(collection + "/" + first).body()).contains("SETTLED");
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
+                .body()).contains("170.00");
+
+        owner.csrf();
+        String expense = id(owner.post(collection,
+                "{\"description\":\"Compra\",\"type\":\"EXPENSE\","
+                        + "\"amount\":\"100.00\",\"plannedDate\":\"" + today + "\","
+                        + "\"goalCode\":\"COMFORT\"}").body());
+        String route = collection + "/" + expense + "/settlements";
+        String body = "{\"accountId\":\"" + account + "\",\"amount\":\"70.00\","
+                + "\"effectiveDate\":\"" + today + "\"}";
+        owner.csrf();
+        var a = CompletableFuture.supplyAsync(() -> postUnchecked(owner, route, body,
+                UUID.randomUUID().toString()));
+        var b = CompletableFuture.supplyAsync(() -> postUnchecked(owner, route, body,
+                UUID.randomUUID().toString()));
+        assertThat(java.util.Set.of(a.join().statusCode(), b.join().statusCode()))
+                .containsExactlyInAnyOrder(201, 422);
+        assertThat(jdbc.queryForObject("select count(*) from cash_settlement "
+                + "where transaction_id = ?", Integer.class, UUID.fromString(expense)))
+                .isEqualTo(1);
+        assertThat(owner.get(collection + "/" + expense).body())
+                .contains("\"remainingAmount\":\"30.00\"");
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
+                .body()).contains("100.00");
+    }
+
     private static HttpResponse<String> postUnchecked(Browser browser, String route,
             String body, String key) {
         try {
