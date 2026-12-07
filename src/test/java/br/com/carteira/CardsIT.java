@@ -449,6 +449,50 @@ class CardsIT {
                 .statusCode()).isEqualTo(409);
     }
 
+    @Test
+    void futureCardSeriesRevisionPreservesIndividualExceptionsAndConfirmedPast()
+            throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        String series = id(owner.post(route + "/purchase-series",
+                "{\"mode\":\"RECURRING\",\"description\":\"Streaming\","
+                        + "\"amount\":\"30.00\",\"firstDate\":\"2027-02-02\","
+                        + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1,"
+                        + "\"count\":4,\"goalCode\":\"COMFORT\"}").body());
+        String seriesRoute = route + "/purchase-series/" + series;
+        owner.csrf();
+        assertThat(owner.patch(seriesRoute + "/occurrences/3",
+                "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\","
+                        + "\"amount\":\"45.00\"}", "\"0\"").statusCode()).isEqualTo(200);
+        owner.csrf();
+        var future = owner.patch(seriesRoute + "/occurrences/2",
+                "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\","
+                        + "\"amount\":\"35.00\",\"purchaseDate\":\"2027-03-05\"}",
+                "\"1\"");
+        assertThat(future.statusCode()).as(future.body()).isEqualTo(200);
+        assertThat(future.body()).contains("\"version\":2", "2027-03-05",
+                "2027-04-05", "2027-05-05", "\"amount\":\"45.00\"");
+        owner.csrf();
+        assertThat(owner.post(seriesRoute + "/occurrences/1/confirm", "{}")
+                .statusCode()).isEqualTo(201);
+        owner.csrf();
+        assertThat(owner.patch(seriesRoute + "/occurrences/1",
+                "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"CANCEL\"}",
+                "\"3\"").statusCode()).isEqualTo(409);
+        owner.csrf();
+        var cancelFuture = owner.patch(seriesRoute + "/occurrences/4",
+                "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"CANCEL\"}",
+                "\"3\"");
+        assertThat(cancelFuture.statusCode()).as(cancelFuture.body()).isEqualTo(200);
+        assertThat(cancelFuture.body()).contains("\"status\":\"CANCELLED\"");
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",

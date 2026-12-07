@@ -3461,7 +3461,7 @@ paths:
   /api/v1/wallets/{walletId}/cards/{cardId}/purchase-series/{seriesId}/occurrences/{index}:
     patch:
       operationId: editCardPurchaseSeriesOccurrence
-      summary: Edit or cancel one predicted occurrence without affecting other indices
+      summary: Edit or cancel one predicted occurrence or this and future occurrences
       security: [{ accessCookie: [] }]
       parameters:
         - name: walletId
@@ -3496,14 +3496,16 @@ paths:
               type: object
               required: [scope, action]
               properties:
-                scope: { type: string, enum: [THIS_ONLY] }
+                scope: { type: string, enum: [THIS_ONLY, THIS_AND_FUTURE] }
                 action: { type: string, enum: [EDIT, CANCEL] }
-                amount: { type: string, description: Positive BRL amount; EDIT requires amount and/or purchaseDate }
+                amount: { type: string, description: Positive BRL amount; EDIT requires at least one editable field }
                 purchaseDate: { type: string, format: date }
+                intervalUnit: { type: string, enum: [MONTH, YEAR], description: Future scope only; recurrence interval unit }
+                intervalCount: { type: integer, minimum: 1, maximum: 120, description: Future scope only; recurrence interval count }
             example: { scope: THIS_ONLY, action: EDIT, amount: '35.00', purchaseDate: '2027-03-04' }
       responses:
         '200':
-          description: Series with updated projection and new version
+          description: Series with updated projections and new version; existing individual exceptions remain
           headers:
             ETag: { schema: { type: string, example: '"1"' } }
           content: { application/json: { schema: { $ref: '#/components/schemas/CardPurchaseSeries' } } }
@@ -3520,7 +3522,7 @@ paths:
           description: Wallet, card or series inaccessible
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_SERIES_NOT_FOUND } } }
         '409':
-          description: Confirmed occurrence, stale version or archived wallet
+          description: Confirmed occurrence in affected range, stale version or archived wallet
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: CONFIRMED_OCCURRENCE } } }
         '422':
           description: Invalid edit action or amount

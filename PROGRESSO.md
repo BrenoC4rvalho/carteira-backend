@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 07, S07-T05C2: editar/cancelar esta e futuras ocorrências de cartão.
-- Última verificação: `./mvnw -q verify` passou após S07-T05C1; teste de exceção individual ficou vermelho por rota ausente, depois verde com PostgreSQL real.
-- Próxima ação: testar revisão futura, preservação de exceções individuais e proteção de ocorrências confirmadas.
+- Spec 07, S07-T06: aceites integrados e concorrência de cartão.
+- Última verificação: `./mvnw -q verify` passou após S07-T05C2; teste de revisão futura ficou vermelho por escopo rejeitado, depois verde com PostgreSQL real.
+- Próxima ação: executar CARD-01–04 com fronteiras de fevereiro, pagamento e realocação simultânea; corrigir lacunas.
 
 ## Estado das specs
 
@@ -95,8 +95,8 @@
 | S07-T05A | Criar e consultar série recorrente de cartão | CARD-04 | S07-T04B | Concluída | Três previsões e limite/caixa intactos; `./mvnw -q verify` passou |
 | S07-T05B | Confirmar ocorrência de compra recorrente | CARD-04 | S07-T05A | Concluída | Duas rotas, confirmação única por índice e limite; `./mvnw -q verify` passou |
 | S07-T05C1 | Editar/cancelar ocorrência individual | CARD-04 | S07-T05B | Concluída | Exceção, cancelamento, versão e proteção de confirmadas; `./mvnw -q verify` passou |
-| S07-T05C2 | Editar/cancelar esta e futuras ocorrências | CARD-04 | S07-T05C1 | Em andamento | Revisão futura, intervalo e proteção de confirmadas |
-| S07-T06 | Aceites integrados e concorrência | CARD-01–04 | S07-T05C2 | Pendente | Fronteiras, pagamentos e realocação simultânea |
+| S07-T05C2 | Editar/cancelar esta e futuras ocorrências | CARD-04 | S07-T05C1 | Concluída | Revisão futura, exceções e proteção de confirmadas; `./mvnw -q verify` passou |
+| S07-T06 | Aceites integrados e concorrência | CARD-01–04 | S07-T05C2 | Em andamento | Fronteiras, pagamentos e realocação simultânea |
 
 ## Entregas verificadas
 

@@ -957,4 +957,20 @@ if (!editForecast.ok) throw await editForecast.json();
 const seriesVersion = editForecast.headers.get('ETag');
 ```
 
-Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia. Revisões futuras da série e visão mensal serão descritas quando existirem no OpenAPI.
+Na mesma rota `PATCH W/cards/{cardId}/purchase-series/{seriesId}/occurrences/{index}`, `scope: "THIS_AND_FUTURE"` cria uma revisão a partir do índice indicado. `action: "EDIT"` aceita novo `amount`, `purchaseDate` para o primeiro índice afetado, `intervalUnit` e/ou `intervalCount`; os demais seguem o novo intervalo. `action: "CANCEL"` cancela o índice e todos os futuros. Exceções `THIS_ONLY` anteriores prevalecem por índice; se qualquer ocorrência no alcance já foi confirmada, retorna `409 CONFIRMED_OCCURRENCE` e nada muda. A versão da série aumenta e o novo `ETag` deve ser usado na próxima edição. Outros erros e autenticação seguem as regras da edição individual acima.
+
+```ts
+const reviseFuture = await authenticatedFetch(
+  `wallets/${walletId}/cards/${card.id}/purchase-series/`
+    + `${purchaseSeries.id}/occurrences/2`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'If-Match': seriesVersion! },
+    body: JSON.stringify({ scope: 'THIS_AND_FUTURE', action: 'EDIT',
+      amount: '35.00', purchaseDate: '2027-03-05',
+      intervalUnit: 'MONTH', intervalCount: 1 }),
+  });
+if (!reviseFuture.ok) throw await reviseFuture.json();
+```
+
+Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia. A visão mensal será descrita quando existir no OpenAPI.
