@@ -2795,7 +2795,7 @@ paths:
   /api/v1/wallets/{walletId}/transaction-series/{seriesId}/price-change:
     patch:
       operationId: scheduleTransactionSeriesPriceChange
-      summary: Schedule a recurring amount change from an occurrence index; owner or member
+      summary: Schedule a recurring amount change from an index or effective date; owner or member
       security: [{ accessCookie: [] }]
       parameters:
         - name: walletId
@@ -2820,10 +2820,12 @@ paths:
           application/json:
             schema:
               type: object
-              required: [newAmount, fromOccurrenceIndex]
+              required: [newAmount]
+              description: Provide exactly one of fromOccurrenceIndex or effectiveFrom
               properties:
                 newAmount: { type: string, example: '100.00' }
                 fromOccurrenceIndex: { type: integer, minimum: 1, example: 13 }
+                effectiveFrom: { type: string, format: date, description: First occurrence with planned date on or after this inclusive date }
             example: { newAmount: '100.00', fromOccurrenceIndex: 13 }
       responses:
         '200':
@@ -2859,7 +2861,7 @@ paths:
           description: Version conflict or archived wallet
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: VERSION_CONFLICT } } }
         '422':
-          description: Invalid amount or index, or first affected occurrence not in the future
+          description: Invalid amount/selector, no eligible occurrence or affected pivot not in the future
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_SERIES } } }
   /api/v1/wallets/{walletId}/budget/targets:
     get:

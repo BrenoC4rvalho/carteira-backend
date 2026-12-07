@@ -954,6 +954,33 @@ class TransactionsIT {
                         + "\"amount\":\"100.00\"");
     }
 
+    @Test
+    void scheduledPriceChangeByEffectiveDateStartsAtFirstEligibleOccurrence()
+            throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"RECURRING\","
+                + "\"type\":\"INCOME\",\"description\":\"Aluguel\","
+                + "\"amount\":\"20.00\",\"firstDate\":\"2027-01-10\","
+                + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":3}");
+        String series = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(created.body())
+                .results().findFirst().orElseThrow().group(1);
+        owner.csrf();
+        var changed = owner.patch(route + "/" + series + "/price-change",
+                "{\"newAmount\":\"30.00\",\"effectiveFrom\":\"2027-02-01\"}",
+                "\"0\"");
+        assertThat(changed.statusCode()).as(changed.body()).isEqualTo(200);
+        assertThat(changed.body()).contains("\"firstOccurrenceIndex\":2", "2027-02-10",
+                "\"difference\":\"10.00\"");
+        assertThat(owner.get(route + "/" + series).body())
+                .contains("\"index\":1,\"plannedDate\":\"2027-01-10\","
+                        + "\"amount\":\"20.00\"")
+                .contains("\"index\":2,\"plannedDate\":\"2027-02-10\","
+                        + "\"amount\":\"30.00\"");
+    }
+
     private static HttpResponse<String> postUnchecked(Browser browser, String route,
             String body, String key) {
         try {

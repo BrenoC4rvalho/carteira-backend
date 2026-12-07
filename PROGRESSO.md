@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 06, S06-T05B: aumento programado por data de vigência.
-- Última verificação: `./mvnw -q verify` passou após S06-T05A, incluindo índice 13 em janeiro e diferença de 80,00.
-- Próxima ação: testar seleção da primeira ocorrência cuja data prevista alcança a vigência informada.
+- Spec 06, S06-T05C: gerar e listar alertas ativos.
+- Última verificação: `./mvnw -q verify` passou após S06-T05B, incluindo seleção por vigência inclusiva.
+- Próxima ação: testar alerta único de aumento de janeiro em relógio de dezembro e GET autorizado.
 
 ## Estado das specs
 
@@ -77,8 +77,8 @@
 | S06-T04C2 | Repartir total futuro elegível | SER-02 | S06-T04C1 | Concluída | Centavos e total contratado histórico |
 | S06-T04C3 | Proteger parcelas liquidadas | SER-02 | S06-T04C2 | Concluída | Saldo e diário preservados |
 | S06-T05A | Aumento programado por índice | SER-04 | S06-T04C3 | Concluída | Valor anterior/novo/diferença e data |
-| S06-T05B | Aumento programado por data | SER-04 | S06-T05A | Em andamento | Primeira ocorrência elegível e exceções |
-| S06-T05C | Gerar/listar alertas ativos | SER-04 | S06-T05B | Pendente | Janela de próximo mês e permissão |
+| S06-T05B | Aumento programado por data | SER-04 | S06-T05A | Concluída | Primeira ocorrência elegível e exceções |
+| S06-T05C | Gerar/listar alertas ativos | SER-04 | S06-T05B | Em andamento | Janela de próximo mês e permissão |
 | S06-T05D | Reavaliar revisão e disponibilidade | SER-04 | S06-T05C | Pendente | Cancelamento/substituição e histórico |
 | S06-T06 | Processamento diário idempotente | SER-03/04 | S06-T05D | Pendente | Retomada por carteira e blocos limitados |
 
@@ -136,6 +136,7 @@
 - S06-T04C2/SER-02 parcial: `TransactionsIT` falhou com 422 ao pedir redistribuição; passou após repartir `futureTotalAmount` somente entre parcelas futuras ativas e não pagas, sob lock. 70,01 nos índices 2/3 vira 35,01/35,00; índice 1 fica 33,34 e total contratado histórico permanece 100,00. `./mvnw -q verify` passou com OpenAPI e guia.
 - S06-T04C3/SER-02 parcial: `TransactionsIT` falhou porque o rateio não identificava parcela já parcialmente paga; passou após retornar seu ID em `protectedOccurrenceIds`, mantendo valor 33,33 e diário bancário 90,00. 60,01 foi dividido somente entre índices 1/3 como 30,01/30,00. `./mvnw -q verify` passou com OpenAPI e guia.
 - S06-T05A/SER-04 parcial: `TransactionsIT` falhou na rota de aumento ausente; passou após `PATCH .../price-change` com versão, índice e resposta contendo valor anterior, novo, diferença, índice e data. Série de 20,00 desde 10/01/2026 mantém 20,00 no índice 12 e usa 100,00 no índice 13. `./mvnw -q verify` passou com OpenAPI e guia.
+- S06-T05B/SER-04 parcial: `TransactionsIT` falhou com 422 para `effectiveFrom`; passou após escolher a primeira ocorrência com data prevista igual/posterior à vigência, aceitando exatamente um seletor (`fromOccurrenceIndex` ou `effectiveFrom`). Vigência 01/02/2027 selecionou índice 2 em 10/02/2027; janeiro permaneceu 20,00, fevereiro virou 30,00. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
 

@@ -120,11 +120,12 @@ class TransactionSeriesService {
 
     @Transactional
     PriceChange changePrice(UUID actor, UUID walletId, UUID seriesId, String ifMatch,
-            BigDecimal newAmount, Integer fromIndex) {
+            BigDecimal newAmount, Integer fromIndex, LocalDate effectiveFrom) {
         access.requireMember(actor, walletId);
         access.requireActive(walletId);
         if (newAmount == null || newAmount.signum() <= 0 || newAmount.scale() > 2
-                || fromIndex == null || fromIndex < 1) {
+                || (fromIndex == null) == (effectiveFrom == null)
+                || fromIndex != null && fromIndex < 1) {
             throw invalid();
         }
         List<PriceRow> rows = jdbc.query("select mode, amount, first_date, interval_unit, "
@@ -139,23 +140,56 @@ class TransactionSeriesService {
                     "Series not found");
         }
         PriceRow row = rows.getFirst();
+        List<SeriesSchedule.Revision> revisions = revisions(walletId, seriesId);
+        int affectedIndex = effectiveFrom == null ? fromIndex
+                : indexForDate(walletId, seriesId, row, revisions, effectiveFrom);
         if (!"RECURRING".equals(row.mode()) || row.count() != null
-                && fromIndex > row.count()) {
+                && affectedIndex > row.count()) {
             throw invalid();
         }
         SeriesSchedule.Plan plan = SeriesSchedule.resolve(row.firstDate(),
-                row.intervalUnit(), row.intervalCount(), row.amount(), fromIndex,
-                revisions(walletId, seriesId));
+                row.intervalUnit(), row.intervalCount(), row.amount(), affectedIndex,
+                revisions);
         if (plan.cancelled() || row.untilDate() != null
                 && plan.date().isAfter(row.untilDate())) {
             throw invalid();
         }
-        View changed = editOccurrence(actor, walletId, seriesId, fromIndex, ifMatch,
+        View changed = editOccurrence(actor, walletId, seriesId, affectedIndex, ifMatch,
                 new OccurrenceEdit("THIS_AND_FUTURE", "EDIT", newAmount, plan.date(),
                         plan.intervalUnit(), plan.intervalCount(), null));
         return new PriceChange(plan.amount(), newAmount,
-                newAmount.subtract(plan.amount()), fromIndex, plan.date(),
+                newAmount.subtract(plan.amount()), affectedIndex, plan.date(),
                 changed.version());
+    }
+
+    private int indexForDate(UUID walletId, UUID seriesId, PriceRow row,
+            List<SeriesSchedule.Revision> revisions, LocalDate effectiveFrom) {
+        Map<Integer, ExceptionRow> exceptions = new HashMap<>();
+        jdbc.query("select occurrence_index, action, amount, planned_date "
+                        + "from series_exception where wallet_id = ? and series_id = ?",
+                (rs, number) -> Map.entry(rs.getInt(1), new ExceptionRow(rs.getString(2),
+                        rs.getBigDecimal(3), rs.getDate(4) == null ? null
+                                : rs.getDate(4).toLocalDate())), walletId, seriesId)
+                .forEach(entry -> exceptions.put(entry.getKey(), entry.getValue()));
+        int limit = row.count() == null ? 10000 : row.count();
+        for (int index = 1; index <= limit; index++) {
+            SeriesSchedule.Plan plan = SeriesSchedule.resolve(row.firstDate(),
+                    row.intervalUnit(), row.intervalCount(), row.amount(), index, revisions);
+            if (plan.cancelled()) {
+                continue;
+            }
+            LocalDate date = exceptions.containsKey(index)
+                    && exceptions.get(index).plannedDate() != null
+                    ? exceptions.get(index).plannedDate() : plan.date();
+            if (row.untilDate() != null && date.isAfter(row.untilDate())) {
+                break;
+            }
+            if (!date.isBefore(effectiveFrom) && (!exceptions.containsKey(index)
+                    || !"CANCEL".equals(exceptions.get(index).action()))) {
+                return index;
+            }
+        }
+        throw invalid();
     }
 
     @Transactional

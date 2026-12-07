@@ -86,7 +86,8 @@ class TransactionSeriesController {
             @RequestHeader(value = "If-Match", required = false) String ifMatch,
             @RequestBody PriceRequest request) {
         var result = series.changePrice((UUID) authentication.getPrincipal(), walletId,
-                seriesId, ifMatch, request.newAmount(), request.fromOccurrenceIndex());
+                seriesId, ifMatch, request.newAmount(), request.fromOccurrenceIndex(),
+                request.effectiveFrom());
         return ResponseEntity.ok().eTag(VersionGuard.etag(result.version())).body(result);
     }
 
@@ -109,6 +110,7 @@ class TransactionSeriesController {
                              Integer intervalCount, BigDecimal futureTotalAmount) {
     }
 
-    record PriceRequest(BigDecimal newAmount, Integer fromOccurrenceIndex) {
+    record PriceRequest(BigDecimal newAmount, Integer fromOccurrenceIndex,
+                        LocalDate effectiveFrom) {
     }
 }
