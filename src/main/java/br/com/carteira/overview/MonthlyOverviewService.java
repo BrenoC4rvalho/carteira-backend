@@ -4,10 +4,12 @@ import br.com.carteira.ApiException;
 import br.com.carteira.accounts.MonthlyBankReconciliation;
 import br.com.carteira.budget.BudgetTargetReader;
 import br.com.carteira.cards.MonthlyCardProjection;
+import br.com.carteira.schedule.MonthlySeriesProjection;
 import br.com.carteira.transactions.MonthlyCashProjection;
 import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
@@ -24,15 +26,18 @@ class MonthlyOverviewService {
     private final WalletAccess access;
     private final MonthlyCashProjection cash;
     private final MonthlyCardProjection cards;
+    private final MonthlySeriesProjection series;
     private final MonthlyBankReconciliation bank;
     private final BudgetTargetReader targets;
 
     MonthlyOverviewService(WalletAccess access, MonthlyCashProjection cash,
-            MonthlyCardProjection cards, MonthlyBankReconciliation bank,
+            MonthlyCardProjection cards, MonthlySeriesProjection series,
+            MonthlyBankReconciliation bank,
             BudgetTargetReader targets) {
         this.access = access;
         this.cash = cash;
         this.cards = cards;
+        this.series = series;
         this.bank = bank;
         this.targets = targets;
     }
@@ -41,12 +46,30 @@ class MonthlyOverviewService {
         access.requireMember(actor, walletId);
         YearMonth month = parseMonth(monthText);
         MonthlyCashProjection.Totals totals = cash.totals(walletId, month);
+        List<MonthlySeriesProjection.Forecast> forecasts = series.forecasts(actor,
+                walletId, month);
+        BigDecimal projectedIncome = BigDecimal.ZERO;
+        BigDecimal projectedExpense = BigDecimal.ZERO;
+        for (var forecast : forecasts) {
+            if ("INCOME".equals(forecast.type())) {
+                projectedIncome = projectedIncome.add(forecast.amount());
+            } else {
+                projectedExpense = projectedExpense.add(forecast.amount());
+            }
+        }
+        BigDecimal plannedIncome = totals.plannedIncome().add(projectedIncome);
+        BigDecimal plannedCashExpense = totals.plannedCashExpense().add(projectedExpense);
         MonthlyCardProjection.Totals invoices = cards.totals(actor, walletId, month);
         MonthlyBankReconciliation.Totals reconciliation = bank.totals(walletId, month);
         BudgetTargetReader.Targets target = targets.current(walletId);
-        Map<String, BigDecimal> budgeted = GoalAllocator.allocate(totals.plannedIncome(),
+        Map<String, BigDecimal> budgeted = GoalAllocator.allocate(plannedIncome,
                 target.percentages());
         Map<String, BigDecimal> cashByGoal = cash.expenseByGoal(walletId, month);
+        for (var forecast : forecasts) {
+            if ("EXPENSE".equals(forecast.type())) {
+                cashByGoal.merge(forecast.goalCode(), forecast.amount(), BigDecimal::add);
+            }
+        }
         MonthlyCardProjection.GoalTotals cardByGoal = cards.byGoal(actor, walletId, month);
         List<GoalView> goals = new ArrayList<>();
         for (String code : GoalAllocator.ORDER) {
@@ -60,11 +83,11 @@ class MonthlyOverviewService {
                     confirmed, projected, allocation.subtract(confirmed)
                             .subtract(projected)));
         }
-        return new View(month.toString(), totals.plannedIncome(),
-                totals.plannedCashExpense(), totals.openCashExpense(),
+        return new View(month.toString(), plannedIncome,
+                plannedCashExpense, totals.openCashExpense().add(projectedExpense),
                 invoices.confirmed(), invoices.projected(), invoices.open(),
-                totals.plannedCashExpense().add(invoices.confirmed()),
-                totals.plannedCashExpense().add(invoices.confirmed())
+                plannedCashExpense.add(invoices.confirmed()),
+                plannedCashExpense.add(invoices.confirmed())
                         .add(invoices.projected()), reconciliation.asOfDate(),
                 reconciliation.cashReceived(), reconciliation.cashPaid(),
                 reconciliation.transfersIn(), reconciliation.transfersOut(),
@@ -86,6 +109,15 @@ class MonthlyOverviewService {
                     cashItem.amount(), BigDecimal.ZERO.setScale(2),
                     cashItem.openAmount(), "/api/v1/wallets/" + walletId
                             + "/transactions/" + cashItem.id()));
+        }
+        for (var forecast : series.forecasts(actor, walletId, month)) {
+            String key = forecast.seriesId() + ":" + forecast.occurrenceIndex();
+            UUID itemId = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
+            combined.add(new Item(itemId, "CASH_SERIES_FORECAST",
+                    forecast.plannedDate(), forecast.description(), forecast.type(),
+                    BigDecimal.ZERO.setScale(2), forecast.amount().setScale(2),
+                    forecast.amount().setScale(2), "/api/v1/wallets/" + walletId
+                            + "/transaction-series/" + forecast.seriesId()));
         }
         for (MonthlyCardProjection.InvoiceItem invoice : cards.items(actor, walletId, month)) {
             combined.add(new Item(invoice.id(), "CARD_INVOICE", invoice.dueDate(),

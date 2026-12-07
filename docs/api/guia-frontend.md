@@ -995,6 +995,9 @@ if (!reviseFuture.ok) throw await reviseFuture.json();
 `getMonthlyOverview` (`GET W/monthly-overview?month=YYYY-MM`) exige cookie de acesso e permissão de dono ou membro, sem CSRF. Retorna `plannedIncome` (receitas não canceladas pela data prevista), `plannedCashExpense` (valor total das despesas não canceladas pela data prevista) e `openCashExpense` (parte dessas despesas ainda não liquidada). Uma despesa de R$ 120,00 parcialmente paga em R$ 50,00 continua prevista em R$ 120,00 e tem R$ 70,00 em aberto. As faturas são agrupadas por `dueMonth`: `plannedInvoicesConfirmed` soma compras confirmadas, `plannedInvoicesProjected` soma previsões recorrentes não confirmadas e `openInvoices` desconta pagamentos ativos. `plannedExpenseConfirmed` é despesa de caixa mais compras confirmadas; `plannedExpenseWithProjections` acrescenta apenas as previsões. Pagar uma fatura não acrescenta outra despesa prevista. `cashReceived` e `cashPaid` usam a data efetiva do diário, líquidos de estornos (podem ser negativos); abertura e transferências ficam em `openingFlows`, `transfersIn` e `transfersOut`, sem inflar recebido/pago. `accounts` traz saldo por conta e `balanceTotal` a soma. `asOfDate` é o fim do mês passado ou hoje na carteira para mês atual/futuro. `targetVersion` informa a distribuição atual mesmo para mês passado. `goals` contém os seis códigos na ordem da Spec 03 com `percentage`, `budgeted` (renda prevista distribuída em centavos por maior sobra fracionária), `confirmedSpending`, `projectedAdditional` e `difference = budgeted - confirmedSpending - projectedAdditional`; diferenças negativas são permitidas. Mês inválido ou ausente retorna `400 INVALID_MONTH`, sem sessão `401 UNAUTHENTICATED`, carteira alheia `404 WALLET_NOT_FOUND`.
 
 ```ts
+// Recorrências de caixa ainda não materializadas entram em plannedIncome,
+// plannedCashExpense/openCashExpense e no consumo da meta; após materialização,
+// a movimentação persistida substitui a projeção, sem duplicar o valor.
 const overviewResponse = await authenticatedFetch(
   `wallets/${walletId}/monthly-overview?month=2027-11`);
 if (!overviewResponse.ok) throw await overviewResponse.json();
@@ -1012,6 +1015,8 @@ const overview = await overviewResponse.json() as {
     projectedAdditional: string; difference: string }> };
 ```
 
+Recorrências de caixa ainda não materializadas entram nos totais previstos pela data de ocorrência, inclusive em `plannedIncome`, `plannedCashExpense`, `openCashExpense` e consumo da meta. Depois da materialização, a movimentação persistida substitui a projeção, sem duplicidade. Projeções de cartão permanecem separadas em `plannedInvoicesProjected`.
+
 Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia.
 
 `listMonthlyOverviewItems` (`GET W/monthly-overview/items?month=YYYY-MM&page=0&size=20`) exige cookie de acesso e permissão de dono ou membro, sem CSRF. Retorna `items`, `total`, `page` e `size` (1–100). A ordenação é por `date` e depois `id`. Cada movimentação de caixa não cancelada aparece uma vez com `kind: "CASH_TRANSACTION"`; compras de crédito aparecem em uma única linha `CARD_INVOICE` por cartão/fatura no mês do vencimento, com `confirmedAmount`, `projectedAdditional` e `openAmount` separados. `detailPath` aponta ao detalhe da movimentação ou fatura. Uma fatura só prevista recebe ID estável calculado para a listagem; use `detailPath` para abrir o ciclo, não trate esse ID como o ID de uma fatura persistida. Mês inválido retorna `400 INVALID_MONTH`, paginação inválida `400 INVALID_PAGE`, sem sessão `401 UNAUTHENTICATED` e carteira alheia `404 WALLET_NOT_FOUND`.
@@ -1021,13 +1026,22 @@ const itemsResponse = await authenticatedFetch(
   `wallets/${walletId}/monthly-overview/items?month=2027-02&page=0&size=20`);
 if (!itemsResponse.ok) throw await itemsResponse.json();
 const monthlyPage = await itemsResponse.json() as {
-  items: Array<{ id: string; kind: 'CASH_TRANSACTION' | 'CARD_INVOICE';
+  items: Array<{ id: string; kind: 'CASH_TRANSACTION' | 'CASH_SERIES_FORECAST' | 'CARD_INVOICE';
     date: string; type: 'INCOME' | 'EXPENSE'; confirmedAmount: string;
     projectedAdditional: string; openAmount: string; detailPath: string }>;
   total: number; page: number; size: number };
 const invoiceLine = monthlyPage.items.find(item => item.kind === 'CARD_INVOICE');
+// CASH_SERIES_FORECAST tem confirmedAmount 0.00, valor em projectedAdditional
+// e detailPath para a série; o ID da linha é estável, mas não é persistido.
 if (invoiceLine) {
   const invoiceDetail = await fetch(invoiceLine.detailPath, { credentials: 'include' });
   if (!invoiceDetail.ok) throw await invoiceDetail.json();
+}
+
+// Para abrir uma previsão recorrente de caixa:
+const forecastLine = monthlyPage.items.find(item => item.kind === 'CASH_SERIES_FORECAST');
+if (forecastLine) {
+  const seriesDetail = await fetch(forecastLine.detailPath, { credentials: 'include' });
+  if (!seriesDetail.ok) throw await seriesDetail.json();
 }
 ```

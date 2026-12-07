@@ -276,6 +276,36 @@ class MonthlyOverviewIT {
                 .matcher(second.body()).results().count()).isEqualTo(1);
     }
 
+    @Test
+    void recurringCashForecastsAppearOnceInMonthlyPlanAndItems() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        owner.csrf();
+        assertThat(owner.post(route, "{\"mode\":\"RECURRING\","
+                + "\"type\":\"INCOME\",\"description\":\"Mensal\","
+                + "\"amount\":\"300.00\",\"firstDate\":\"2027-04-10\","
+                + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1}"
+                ).statusCode()).isEqualTo(201);
+        owner.csrf();
+        assertThat(owner.post(route, "{\"mode\":\"RECURRING\","
+                + "\"type\":\"EXPENSE\",\"description\":\"Assinatura\","
+                + "\"amount\":\"30.00\",\"firstDate\":\"2027-04-15\","
+                + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1,"
+                + "\"goalCode\":\"COMFORT\"}"
+                ).statusCode()).isEqualTo(201);
+        String overview = owner.get("wallets/" + wallet
+                + "/monthly-overview?month=2027-05").body();
+        assertThat(overview).contains("\"plannedIncome\":\"300.00\"",
+                "\"plannedCashExpense\":\"30.00\"",
+                "\"openCashExpense\":\"30.00\"",
+                "\"code\":\"COMFORT\",\"percentage\":\"0\","
+                        + "\"budgeted\":\"0.00\",\"confirmedSpending\":\"30.00\"");
+        String items = owner.get("wallets/" + wallet
+                + "/monthly-overview/items?month=2027-05").body();
+        assertThat(items).contains("\"total\":2", "Mensal", "Assinatura");
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",

@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 08, S08-T05: aceites finais da visão mensal.
-- Última verificação: `./mvnw -q -Dit.test=IntegratedScenarioIT verify` passou com PostgreSQL real; a primeira execução falhou por falta de renovação do CSRF no próprio teste, corrigida antes da validação.
-- Próxima ação: testar projeções recorrentes de caixa, arredondamento e isolamento; depois rodar `./mvnw verify` e criar `spec-08`.
+- Spec 09, S09-T01: imagem Docker multi-stage sem privilégios.
+- Última verificação: `./mvnw -q verify` passou após S08-T05, incluindo `IntegratedScenarioIT`, contrato OpenAPI, Checkstyle e PostgreSQL real.
+- Próxima ação: implementar a imagem e validar build/runtime antes de seguir para Compose.
 
 ## Estado das specs
 
@@ -17,8 +17,8 @@
 | 05 | Concluída | TX-01/02/03/04; `./mvnw -q verify` passou; tag `spec-05` após commit de fechamento |
 | 06 | Concluída | SER-01/02/03/04; `./mvnw -q verify` passou; tag `spec-06` após commit de fechamento |
 | 07 | Concluída | CARD-01–04; `./mvnw -q verify` passou; tag `spec-07` após commit de fechamento |
-| 08 | Em andamento | Visão mensal e cenário integrado planejados abaixo |
-| 09 | Pendente | Docker, CI e deploy planejados abaixo |
+| 08 | Concluída | VIEW-01/02, cenário integrado e recorrências de caixa; `./mvnw -q verify` passou; tag `spec-08` após o commit de fechamento |
+| 09 | Em andamento | Docker, CI e deploy planejados abaixo |
 
 ## Tarefas por spec
 
@@ -106,8 +106,8 @@
 | S08-T02D | Consolidar seis metas e diferenças | VIEW-02 | S08-T02C | Concluída | Seis códigos, centavos, gasto/projeção e diferença negativa; `./mvnw -q verify` passou |
 | S08-T03 | Listar itens mensais paginados | VIEW-01 | S08-T02D | Concluída | Paginação, ordenação e fatura única com link; `./mvnw -q verify` passou |
 | S08-T04 | Cenário integrado de duas carteiras | VIEW-01 | S08-T03 | Concluída | HTTP com duas carteiras, importação, lote, cartão, alerta e rollback; `IntegratedScenarioIT` passou |
-| S08-T05 | Aceites finais da visão mensal | VIEW-01/02 | S08-T04 | Em andamento | Arredondamento, projeção recorrente, isolamento e suíte completa |
-| S09-T01 | Imagem multi-stage sem privilégios | OPS-01 | S08-T05 | Pendente | Java 21, wrapper, sinais e .dockerignore |
+| S08-T05 | Aceites finais da visão mensal | VIEW-01/02 | S08-T04 | Concluída | Teste vermelho sem recorrências de caixa, verde após projeção; `./mvnw -q verify` passou |
+| S09-T01 | Imagem multi-stage sem privilégios | OPS-01 | S08-T05 | Em andamento | Java 21, wrapper, sinais e .dockerignore |
 | S09-T02 | Compose de desenvolvimento e healthchecks | OPS-01/02 | S09-T01 | Pendente | Postgres 17, volume e readiness |
 | S09-T03 | Produção com secrets e HTTPS | OPS-03 | S09-T02 | Pendente | Loopback, cookies Secure e configuração obrigatória |
 | S09-T04 | CI de verificação, imagem e smoke | OPS-01 | S09-T03 | Pendente | Maven verify, contrato, build e smoke |
