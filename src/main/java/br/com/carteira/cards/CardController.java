@@ -1,0 +1,72 @@
+package br.com.carteira.cards;
+
+import br.com.carteira.IdempotencyService;
+import br.com.carteira.wallets.WalletAccess;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/wallets/{walletId}/cards")
+class CardController {
+
+    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules()
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    private final CardService cards;
+    private final IdempotencyService idempotency;
+    private final WalletAccess access;
+
+    CardController(CardService cards, IdempotencyService idempotency,
+            WalletAccess access) {
+        this.cards = cards;
+        this.idempotency = idempotency;
+        this.access = access;
+    }
+
+    @PostMapping
+    ResponseEntity<String> create(Authentication authentication, @PathVariable UUID walletId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody CardService.Input input) {
+        UUID actor = (UUID) authentication.getPrincipal();
+        var result = idempotency.execute(actor, walletId, "CREATE_CARD", key, json(input),
+                () -> {
+                    access.requireMember(actor, walletId);
+                    access.requireActive(walletId);
+                }, () -> new IdempotencyService.Result(201,
+                        json(cards.create(actor, walletId, input))));
+        return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
+                .body(result.body());
+    }
+
+    @GetMapping
+    List<CardService.CardView> list(Authentication authentication,
+            @PathVariable UUID walletId) {
+        return cards.list((UUID) authentication.getPrincipal(), walletId);
+    }
+
+    @GetMapping("/{cardId}")
+    CardService.CardView get(Authentication authentication, @PathVariable UUID walletId,
+            @PathVariable UUID cardId) {
+        return cards.get((UUID) authentication.getPrincipal(), walletId, cardId);
+    }
+
+    private static String json(Object value) {
+        try {
+            return JSON.writeValueAsString(value);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not encode card", exception);
+        }
+    }
+}

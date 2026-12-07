@@ -741,4 +741,24 @@ const futureEdit = await authenticatedFetch(
 if (!futureEdit.ok) throw await futureEdit.json();
 ```
 
-Recorrências abertas, edição de séries, alertas, cartões e visão mensal serão descritos quando existirem no OpenAPI.
+`createCard` permite a dono ou membro cadastrar um cartão financeiro na carteira ativa com `name`, `creditLimit` positivo em BRL, `closingDay` e `dueDay` de 1 a 31. Exige CSRF e `Idempotency-Key`; mesma chave/carga retorna o mesmo cartão. `listCards` e `getCard` exigem apenas cookies de acesso e retornam `creditLimit`, `usedLimit`, `availableLimit`, `overLimit` e `currentCycle` calculado na data local da carteira. O ciclo fica `OPEN` até o fim do fechamento inclusivo; `dueDate` é o primeiro dia configurado estritamente posterior ao fechamento, ajustado para meses curtos. Antes de compras, `paymentStatus` é `EMPTY` e `openBalance` é `"0.00"`. Erros de criação: `400 IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 INVALID_CARD`; leitura de cartão alheio retorna `404 CARD_NOT_FOUND` ou `WALLET_NOT_FOUND`.
+
+```ts
+const cardResponse = await authenticatedFetch(`wallets/${walletId}/cards`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+    'Idempotency-Key': crypto.randomUUID() },
+  body: JSON.stringify({ name: 'Visa', creditLimit: '1000.00',
+    closingDay: 3, dueDay: 10 }),
+});
+if (!cardResponse.ok) throw await cardResponse.json();
+const card = await cardResponse.json() as { id: string; availableLimit: string;
+  currentCycle: { closingMonth: string; closingDate: string; dueDate: string } };
+const cardsResponse = await authenticatedFetch(`wallets/${walletId}/cards`);
+if (!cardsResponse.ok) throw await cardsResponse.json();
+const cards = await cardsResponse.json() as typeof card[];
+const cardDetail = await authenticatedFetch(`wallets/${walletId}/cards/${card.id}`);
+if (!cardDetail.ok) throw await cardDetail.json();
+```
+
+Compras, faturas, pagamentos, realocação e visão mensal serão descritos quando existirem no OpenAPI.

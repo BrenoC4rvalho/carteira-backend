@@ -2907,6 +2907,102 @@ paths:
         '404':
           description: Wallet inaccessible
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: WALLET_NOT_FOUND } } }
+  /api/v1/wallets/{walletId}/cards:
+    get:
+      operationId: listCards
+      summary: List wallet cards with current cycle and limit; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Cards in this wallet, or empty array
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Card' } } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '404':
+          description: Wallet inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: WALLET_NOT_FOUND } } }
+    post:
+      operationId: createCard
+      summary: Create a wallet card with configured limit and cycle days; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, creditLimit, closingDay, dueDay]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                creditLimit: { type: string, description: Positive BRL decimal }
+                closingDay: { type: integer, minimum: 1, maximum: 31 }
+                dueDay: { type: integer, minimum: 1, maximum: 31 }
+            example: { name: Visa, creditLimit: '1000.00', closingDay: 3, dueDay: 10 }
+      responses:
+        '201':
+          description: Card created; replay returns same body without another card
+          content: { application/json: { schema: { $ref: '#/components/schemas/Card' } } }
+        '400':
+          description: Missing or invalid Idempotency-Key
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: IDEMPOTENCY_KEY_REQUIRED } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '403':
+          description: Invalid CSRF token
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 403, code: CSRF_INVALID } } }
+        '404':
+          description: Wallet inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: WALLET_NOT_FOUND } } }
+        '409':
+          description: Archived wallet or key reused with another payload
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: IDEMPOTENCY_KEY_CONFLICT } } }
+        '422':
+          description: Invalid name, limit or cycle day
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_CARD } } }
+  /api/v1/wallets/{walletId}/cards/{cardId}:
+    get:
+      operationId: getCard
+      summary: Read a card, its current cycle and limit; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: cardId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Card detail
+          content: { application/json: { schema: { $ref: '#/components/schemas/Card' } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '404':
+          description: Wallet or card inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_NOT_FOUND } } }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets
@@ -3040,6 +3136,42 @@ components:
       in: cookie
       name: ACCESS_TOKEN
   schemas:
+    Card:
+      type: object
+      required: [id, walletId, name, creditLimit, closingDay, dueDay, version, usedLimit, availableLimit, overLimit, currentCycle]
+      properties:
+        id: { type: string, format: uuid }
+        walletId: { type: string, format: uuid }
+        name: { type: string }
+        creditLimit: { type: string }
+        closingDay: { type: integer }
+        dueDay: { type: integer }
+        version: { type: integer, format: int64 }
+        usedLimit: { type: string }
+        availableLimit: { type: string }
+        overLimit: { type: boolean }
+        currentCycle:
+          type: object
+          required: [closingMonth, closingDate, dueDate, cycleStatus, paymentStatus, openBalance]
+          properties:
+            closingMonth: { type: string, example: '2027-01' }
+            closingDate: { type: string, format: date }
+            dueDate: { type: string, format: date }
+            cycleStatus: { type: string, enum: [OPEN, CLOSED] }
+            paymentStatus: { type: string, enum: [EMPTY, UNPAID, PARTIAL, PAID] }
+            openBalance: { type: string }
+      example:
+        id: 2542fb3e-a1bb-4453-91e0-1f50aa421304
+        walletId: 6874eefa-de97-41fa-98b3-e06db2c87553
+        name: Visa
+        creditLimit: '1000.00'
+        closingDay: 3
+        dueDay: 10
+        version: 0
+        usedLimit: '0.00'
+        availableLimit: '1000.00'
+        overLimit: false
+        currentCycle: { closingMonth: '2027-01', closingDate: '2027-01-03', dueDate: '2027-01-10', cycleStatus: OPEN, paymentStatus: EMPTY, openBalance: '0.00' }
     TransactionSeries:
       type: object
       required: [id, walletId, description, type, mode, totalAmount, firstDate, count, version, occurrences, protectedOccurrenceIds]
