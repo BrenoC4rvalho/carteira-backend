@@ -2769,7 +2769,7 @@ paths:
             example: { scope: THIS_ONLY, action: EDIT, amount: '25.00', plannedDate: '2027-02-15' }
       responses:
         '200':
-          description: Updated series view and new ETag; prior indices are preserved
+          description: Updated series view and new ETag; prior indices and paid occurrences are preserved; protectedOccurrenceIds identifies them
           headers:
             ETag: { schema: { type: string, example: '"1"' } }
           content: { application/json: { schema: { $ref: '#/components/schemas/TransactionSeries' } } }
@@ -2926,7 +2926,7 @@ components:
   schemas:
     TransactionSeries:
       type: object
-      required: [id, walletId, description, type, mode, totalAmount, firstDate, count, version, occurrences]
+      required: [id, walletId, description, type, mode, totalAmount, firstDate, count, version, occurrences, protectedOccurrenceIds]
       properties:
         id: { type: string, format: uuid }
         walletId: { type: string, format: uuid }
@@ -2948,6 +2948,10 @@ components:
               plannedDate: { type: string, format: date }
               amount: { type: string }
               projected: { type: boolean }
+        protectedOccurrenceIds:
+          type: array
+          description: Populated on future revision response for past or paid materialized occurrences retained unchanged
+          items: { type: string, format: uuid }
     Category:
       type: object
       required: [id, walletId, name, archived, version]

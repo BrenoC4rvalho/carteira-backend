@@ -788,6 +788,48 @@ class TransactionsIT {
                         + "\"amount\":\"25.00\"");
     }
 
+    @Test
+    void futureRevisionReportsPaidOccurrenceAsProtectedAndPreservesItsValue()
+            throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        LocalDate firstDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"))
+                .plusMonths(2).withDayOfMonth(10);
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"100.00\","
+                        + "\"confirmOpening\":true}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"RECURRING\","
+                + "\"type\":\"EXPENSE\",\"description\":\"Curso\","
+                + "\"amount\":\"20.00\",\"firstDate\":\"" + firstDate + "\","
+                + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":3,"
+                + "\"goalCode\":\"KNOWLEDGE\"}");
+        String series = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(created.body())
+                .results().findFirst().orElseThrow().group(1);
+        owner.csrf();
+        var batch = owner.post("wallets/" + wallet + "/transactions/batch-settlements",
+                "{\"type\":\"EXPENSE\",\"month\":\""
+                        + firstDate.toString().substring(0, 7) + "\",\"accountId\":\""
+                        + account + "\",\"effectiveDate\":\"" + today + "\"}");
+        assertThat(batch.statusCode()).as(batch.body()).isEqualTo(200);
+        String paid = jdbc.queryForObject("select id from cash_transaction where series_id = ? "
+                + "and occurrence_index = 1", String.class, UUID.fromString(series));
+        owner.csrf();
+        var revised = owner.patch(route + "/" + series + "/occurrences/1",
+                "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\","
+                        + "\"amount\":\"30.00\",\"plannedDate\":\"" + firstDate + "\","
+                        + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1}", "\"0\"");
+        assertThat(revised.statusCode()).as(revised.body()).isEqualTo(200);
+        assertThat(revised.body()).contains("\"protectedOccurrenceIds\":[\"" + paid
+                + "\"]", "\"index\":1,\"plannedDate\":\"" + firstDate
+                + "\",\"amount\":\"20.00\"");
+        assertThat(owner.get(route + "/" + series).body())
+                .contains("\"index\":2,", "\"amount\":\"30.00\"");
+    }
+
     private static HttpResponse<String> postUnchecked(Browser browser, String route,
             String body, String key) {
         try {

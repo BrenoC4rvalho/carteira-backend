@@ -678,6 +678,8 @@ Para alterar a agenda a partir de um índice, use a mesma operação com `scope:
 
 Com `scope: "THIS_AND_FUTURE"` e `action: "CANCEL"`, as projeções a partir do índice pivô deixam a lista ativa. Uma revisão `EDIT` posterior no mesmo pivô pode reativar a agenda; exceções `THIS_ONLY` posteriores permanecem salvas e voltam a ser aplicadas. A ordenação das revisões é pela versão da série, evitando depender do relógio para resolver duas alterações do mesmo índice.
 
+Ao revisar em diante, as ocorrências já materializadas e liquidadas (ou passadas) permanecem com seus valores originais e IDs; a resposta da revisão lista esses IDs em `protectedOccurrenceIds`. O frontend deve sinalizá-los como preservados, não recalculados. Um GET comum devolve `protectedOccurrenceIds: []`.
+
 ```ts
 const exceptionResponse = await authenticatedFetch(
   `wallets/${walletId}/transaction-series/${recurring.id}/occurrences/2`, {
