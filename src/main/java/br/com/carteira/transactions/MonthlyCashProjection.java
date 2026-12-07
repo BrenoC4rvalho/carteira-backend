@@ -2,6 +2,8 @@ package br.com.carteira.transactions;
 
 import java.math.BigDecimal;
 import java.time.YearMonth;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -35,6 +37,17 @@ public class MonthlyCashProjection {
                         + "and t.planned_date >= ? and t.planned_date < ?",
                 BigDecimal.class, walletId, month.atDay(1), month.plusMonths(1).atDay(1));
         return new Totals(income.setScale(2), expense.setScale(2), open.setScale(2));
+    }
+
+    public Map<String, BigDecimal> expenseByGoal(UUID walletId, YearMonth month) {
+        Map<String, BigDecimal> values = new HashMap<>();
+        jdbc.query("select goal_code, sum(amount) from cash_transaction "
+                        + "where wallet_id = ? and kind = 'EXPENSE' "
+                        + "and cancelled_at is null and planned_date >= ? "
+                        + "and planned_date < ? group by goal_code",
+                (rs, row) -> values.put(rs.getString(1), rs.getBigDecimal(2)),
+                walletId, month.atDay(1), month.plusMonths(1).atDay(1));
+        return values;
     }
 
     public record Totals(BigDecimal plannedIncome, BigDecimal plannedCashExpense,

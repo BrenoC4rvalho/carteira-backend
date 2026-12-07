@@ -175,6 +175,60 @@ class MonthlyOverviewIT {
                 "\"balanceTotal\":\"550.00\"");
     }
 
+    @Test
+    void monthlyGoalsAllocateCentsAndAllowOverspendingWithForecastSeparate()
+            throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        var targets = owner.put("wallets/" + wallet + "/budget/targets",
+                "{\"targets\":[{\"code\":\"FIXED_COSTS\",\"percentage\":\"16.67\"},"
+                        + "{\"code\":\"COMFORT\",\"percentage\":\"16.67\"},"
+                        + "{\"code\":\"GOALS\",\"percentage\":\"16.67\"},"
+                        + "{\"code\":\"PLEASURES\",\"percentage\":\"16.67\"},"
+                        + "{\"code\":\"KNOWLEDGE\",\"percentage\":\"16.67\"},"
+                        + "{\"code\":\"FINANCIAL_FREEDOM\","
+                        + "\"percentage\":\"16.65\"}]}", "\"0\"");
+        assertThat(targets.statusCode()).as(targets.body()).isEqualTo(200);
+        String transactions = "wallets/" + wallet + "/transactions";
+        owner.csrf();
+        assertThat(owner.post(transactions, "{\"description\":\"Centavos\","
+                + "\"type\":\"INCOME\",\"amount\":\"0.03\","
+                + "\"plannedDate\":\"2027-02-01\"}").statusCode()).isEqualTo(201);
+        owner.csrf();
+        assertThat(owner.post(transactions, "{\"description\":\"Fixo\","
+                + "\"type\":\"EXPENSE\",\"amount\":\"0.02\","
+                + "\"plannedDate\":\"2027-02-01\","
+                + "\"goalCode\":\"FIXED_COSTS\"}").statusCode()).isEqualTo(201);
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        assertThat(owner.post(route + "/purchases", "{\"description\":\"Café\","
+                + "\"amount\":\"0.02\",\"purchaseDate\":\"2027-02-02\","
+                + "\"goalCode\":\"COMFORT\"}").statusCode()).isEqualTo(201);
+        owner.csrf();
+        assertThat(owner.post(route + "/purchase-series",
+                "{\"mode\":\"RECURRING\",\"description\":\"Meta\","
+                        + "\"amount\":\"0.01\",\"firstDate\":\"2027-02-02\","
+                        + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1,"
+                        + "\"count\":1,\"goalCode\":\"GOALS\"}").statusCode())
+                .isEqualTo(201);
+        var overview = owner.get("wallets/" + wallet + "/monthly-overview?month=2027-02");
+        assertThat(overview.statusCode()).as(overview.body()).isEqualTo(200);
+        assertThat(overview.body()).contains("\"targetVersion\":1",
+                "\"code\":\"FIXED_COSTS\",\"percentage\":\"16.67\","
+                        + "\"budgeted\":\"0.01\",\"confirmedSpending\":\"0.02\","
+                        + "\"projectedAdditional\":\"0.00\",\"difference\":\"-0.01\"",
+                "\"code\":\"COMFORT\",\"percentage\":\"16.67\","
+                        + "\"budgeted\":\"0.01\",\"confirmedSpending\":\"0.02\"",
+                "\"code\":\"GOALS\",\"percentage\":\"16.67\","
+                        + "\"budgeted\":\"0.01\",\"confirmedSpending\":\"0.00\","
+                        + "\"projectedAdditional\":\"0.01\",\"difference\":\"0.00\"");
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
@@ -226,6 +280,15 @@ class MonthlyOverviewIT {
                     .header("X-XSRF-TOKEN", csrf)
                     .header("Idempotency-Key", UUID.randomUUID().toString())
                     .POST(HttpRequest.BodyPublishers.ofString(json)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> put(String path, String json, String version) throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("Content-Type", "application/json")
+                    .header("X-XSRF-TOKEN", csrf)
+                    .header("If-Match", version)
+                    .PUT(HttpRequest.BodyPublishers.ofString(json)).build(),
                     HttpResponse.BodyHandlers.ofString());
         }
     }

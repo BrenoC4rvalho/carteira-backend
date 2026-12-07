@@ -3945,7 +3945,7 @@ components:
   schemas:
     MonthlyOverview:
       type: object
-      required: [month, plannedIncome, plannedCashExpense, openCashExpense, plannedInvoicesConfirmed, plannedInvoicesProjected, openInvoices, plannedExpenseConfirmed, plannedExpenseWithProjections, asOfDate, cashReceived, cashPaid, transfersIn, transfersOut, openingFlows, balanceTotal, accounts]
+      required: [month, plannedIncome, plannedCashExpense, openCashExpense, plannedInvoicesConfirmed, plannedInvoicesProjected, openInvoices, plannedExpenseConfirmed, plannedExpenseWithProjections, asOfDate, cashReceived, cashPaid, transfersIn, transfersOut, openingFlows, balanceTotal, accounts, targetVersion, goals]
       properties:
         month: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
         plannedIncome: { type: string, description: Non-cancelled income by planned date }
@@ -3973,6 +3973,22 @@ components:
               name: { type: string }
               status: { type: string, enum: [ACTIVE, ARCHIVED] }
               balance: { type: string }
+        targetVersion: { type: integer, format: int64, description: Current distribution version even when month is historical }
+        goals:
+          type: array
+          minItems: 6
+          maxItems: 6
+          description: Fixed Spec 03 order; budget uses largest fractional remainder in cents
+          items:
+            type: object
+            required: [code, percentage, budgeted, confirmedSpending, projectedAdditional, difference]
+            properties:
+              code: { type: string, enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM] }
+              percentage: { type: string }
+              budgeted: { type: string }
+              confirmedSpending: { type: string, description: Planned cash expenses and confirmed card charges by invoice due month }
+              projectedAdditional: { type: string, description: Unconfirmed recurring card forecasts }
+              difference: { type: string, description: Budgeted minus confirmed spending minus projected additional; can be negative }
     CardDetail:
       allOf:
         - { $ref: '#/components/schemas/Card' }
@@ -3994,7 +4010,7 @@ components:
               description: Predicted recurring purchases, separate from confirmed charges and excluded from limit
               items:
                 type: object
-                required: [forecastId, seriesId, index, purchaseDate, amount, closingMonth, dueMonth, status]
+                required: [forecastId, seriesId, index, purchaseDate, amount, closingMonth, dueMonth, goalCode, status]
                 properties:
                   forecastId: { type: string }
                   seriesId: { type: string, format: uuid }
@@ -4003,6 +4019,7 @@ components:
                   amount: { type: string }
                   closingMonth: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
                   dueMonth: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+                  goalCode: { type: string }
                   status: { type: string, enum: [PREDICTED] }
     CardPurchaseSeries:
       type: object
