@@ -9,7 +9,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,13 +25,16 @@ class CardSeriesService {
     private final WalletAccess access;
     private final ClassificationAccess classification;
     private final AuditService audit;
+    private final CardPurchaseService purchases;
 
     CardSeriesService(JdbcTemplate jdbc, WalletAccess access,
-            ClassificationAccess classification, AuditService audit) {
+            ClassificationAccess classification, AuditService audit,
+            CardPurchaseService purchases) {
         this.jdbc = jdbc;
         this.access = access;
         this.classification = classification;
         this.audit = audit;
+        this.purchases = purchases;
     }
 
     @Transactional
@@ -87,6 +92,13 @@ class CardSeriesService {
                     "Card purchase series not found");
         }
         Row row = rows.getFirst();
+        Map<Integer, UUID> confirmed = new HashMap<>();
+        List<Confirmed> charges = jdbc.query("select occurrence_index, id "
+                        + "from card_purchase where wallet_id = ? and series_id = ? "
+                        + "and cancelled_at is null",
+                (rs, number) -> new Confirmed(rs.getInt(1), (UUID) rs.getObject(2)),
+                walletId, seriesId);
+        charges.forEach(charge -> confirmed.put(charge.index(), charge.purchaseId()));
         if (from != null && to != null && from.isAfter(to)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_SERIES_RANGE",
                     "From must not follow to");
@@ -108,13 +120,89 @@ class CardSeriesService {
             if (to != null && date.isAfter(to)) {
                 break;
             }
+            UUID purchaseId = confirmed.get(index);
             occurrences.add(new Occurrence(index, date, row.amount().setScale(2),
-                    "PREDICTED", null));
+                    purchaseId == null ? "PREDICTED" : "CONFIRMED", purchaseId,
+                    seriesId + ":" + index));
         }
         return new View(seriesId, cardId, row.description(), row.mode(),
                 row.amount().setScale(2), row.firstDate(), row.intervalUnit(),
                 row.intervalCount(), row.count(), row.untilDate(), row.goalCode(),
                 row.categoryId(), row.subcategoryId(), row.version(), occurrences);
+    }
+
+    @Transactional
+    CardPurchaseService.Purchase confirm(UUID actor, UUID walletId, UUID cardId,
+            UUID seriesId, int index) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        List<UUID> cards = jdbc.query("select id from payment_card where wallet_id = ? "
+                        + "and id = ? for update", (rs, row) -> (UUID) rs.getObject(1),
+                walletId, cardId);
+        if (cards.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "CARD_NOT_FOUND", "Card not found");
+        }
+        List<Row> rows = jdbc.query("select description, mode, amount, first_date, "
+                        + "interval_unit, interval_count, occurrence_count, until_date, "
+                        + "goal_code, category_id, subcategory_id, version "
+                        + "from card_purchase_series where wallet_id = ? and card_id = ? "
+                        + "and id = ? for update",
+                (rs, number) -> new Row(rs.getString(1), rs.getString(2),
+                        rs.getBigDecimal(3), rs.getDate(4).toLocalDate(), rs.getString(5),
+                        rs.getInt(6), rs.getObject(7, Integer.class),
+                        rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate(),
+                        rs.getString(9), (UUID) rs.getObject(10),
+                        (UUID) rs.getObject(11), rs.getLong(12)),
+                walletId, cardId, seriesId);
+        if (rows.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "CARD_SERIES_NOT_FOUND",
+                    "Card purchase series not found");
+        }
+        Row row = rows.getFirst();
+        if (index < 1 || index > 360 || row.count() != null && index > row.count()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_OCCURRENCE_INDEX",
+                    "Occurrence index is outside the series");
+        }
+        LocalDate date = date(row.firstDate(), row.intervalUnit(),
+                row.intervalCount(), index);
+        if (row.untilDate() != null && date.isAfter(row.untilDate())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_OCCURRENCE_INDEX",
+                    "Occurrence index is outside the series");
+        }
+        Integer existing = jdbc.queryForObject("select count(*) from card_purchase "
+                        + "where wallet_id = ? and series_id = ? and occurrence_index = ?",
+                Integer.class, walletId, seriesId, index);
+        if (existing != null && existing > 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "OCCURRENCE_ALREADY_CONFIRMED",
+                    "Occurrence already has a confirmed purchase");
+        }
+        CardPurchaseService.Purchase purchase = purchases.create(actor, walletId, cardId,
+                new CardPurchaseService.Input(row.description(), row.amount(), date,
+                        row.goalCode(), row.categoryId(), row.subcategoryId(), 1));
+        jdbc.update("update card_purchase set series_id = ?, occurrence_index = ? "
+                        + "where wallet_id = ? and id = ?",
+                seriesId, index, walletId, purchase.id());
+        jdbc.update("update card_purchase_series set version = version + 1 "
+                        + "where wallet_id = ? and id = ?", walletId, seriesId);
+        audit.record(actor, walletId, "CARD_OCCURRENCE_CONFIRMED",
+                "card_purchase_series", seriesId, "{}");
+        return purchase;
+    }
+
+    CardPurchaseService.Purchase confirmForecast(UUID actor, UUID walletId,
+            UUID cardId, String forecastId) {
+        String[] parts = forecastId.split(":", -1);
+        if (parts.length != 2) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_FORECAST_ID",
+                    "Expected series UUID and occurrence index");
+        }
+        try {
+            return confirm(actor, walletId, cardId, UUID.fromString(parts[0]),
+                    Integer.parseInt(parts[1]));
+        } catch (IllegalArgumentException exception) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_FORECAST_ID",
+                    "Expected series UUID and occurrence index");
+        }
     }
 
     private void requireCard(UUID walletId, UUID cardId) {
@@ -144,7 +232,7 @@ class CardSeriesService {
 
     record Occurrence(int index, LocalDate purchaseDate,
                       @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
-                      String status, UUID purchaseId) {
+                      String status, UUID purchaseId, String forecastId) {
     }
 
     record View(UUID id, UUID cardId, String description, String mode,
@@ -158,5 +246,8 @@ class CardSeriesService {
                        LocalDate firstDate, String intervalUnit, int intervalCount,
                        Integer count, LocalDate untilDate, String goalCode,
                        UUID categoryId, UUID subcategoryId, long version) {
+    }
+
+    private record Confirmed(int index, UUID purchaseId) {
     }
 }

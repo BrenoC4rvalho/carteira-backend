@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 07, S07-T05B: confirmar ocorrência de compra recorrente.
-- Última verificação: `./mvnw -q verify` passou após S07-T05A; teste de projeção ficou vermelho por rota ausente, depois verde com PostgreSQL real.
-- Próxima ação: testar confirmação única por índice, fatura correta e limite comprometido somente após confirmação.
+- Spec 07, S07-T05C: editar/cancelar ocorrência e futuro da série de cartão.
+- Última verificação: `./mvnw -q verify` passou após S07-T05B; teste de confirmação ficou vermelho por rota ausente, depois verde com PostgreSQL real.
+- Próxima ação: testar exceção individual, revisão futura e proteção de ocorrência confirmada.
 
 ## Estado das specs
 
@@ -93,8 +93,8 @@
 | S07-T04A | Mover compra entre faturas | CARD-03 | S07-T03B | Concluída | Ida e volta, história, datas e limite; `./mvnw -q verify` passou |
 | S07-T04B | Editar/cancelar compra confirmada | CARD-03 | S07-T04A | Concluída | Versão, conflito com pagamento ativo, liberação após estorno; `./mvnw -q verify` passou |
 | S07-T05A | Criar e consultar série recorrente de cartão | CARD-04 | S07-T04B | Concluída | Três previsões e limite/caixa intactos; `./mvnw -q verify` passou |
-| S07-T05B | Confirmar ocorrência de compra recorrente | CARD-04 | S07-T05A | Em andamento | Uma cobrança por índice, fatura e limite |
-| S07-T05C | Editar/cancelar ocorrência e futuro da série | CARD-04 | S07-T05B | Pendente | Escopo, revisão e proteção de confirmadas |
+| S07-T05B | Confirmar ocorrência de compra recorrente | CARD-04 | S07-T05A | Concluída | Duas rotas, confirmação única por índice e limite; `./mvnw -q verify` passou |
+| S07-T05C | Editar/cancelar ocorrência e futuro da série | CARD-04 | S07-T05B | Em andamento | Escopo, revisão e proteção de confirmadas |
 | S07-T06 | Aceites integrados e concorrência | CARD-01–04 | S07-T05C | Pendente | Fronteiras, pagamentos e realocação simultânea |
 
 ## Entregas verificadas

@@ -3458,6 +3458,100 @@ paths:
         '404':
           description: Wallet, card or series inaccessible
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_SERIES_NOT_FOUND } } }
+  /api/v1/wallets/{walletId}/cards/{cardId}/purchase-series/{seriesId}/occurrences/{index}/confirm:
+    post:
+      operationId: confirmCardSeriesOccurrence
+      summary: Confirm one predicted recurring purchase by series and index
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: cardId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: seriesId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: index
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 360 }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '201':
+          description: Confirmed purchase created in computed invoice; limit is now committed
+          content: { application/json: { schema: { $ref: '#/components/schemas/CardPurchase' } } }
+        '400':
+          description: Missing key or index outside series
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: INVALID_OCCURRENCE_INDEX } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '403':
+          description: Invalid CSRF token
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 403, code: CSRF_INVALID } } }
+        '404':
+          description: Wallet, card or series inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_SERIES_NOT_FOUND } } }
+        '409':
+          description: Already confirmed, archived wallet or idempotency-key conflict
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: OCCURRENCE_ALREADY_CONFIRMED } } }
+  /api/v1/wallets/{walletId}/cards/{cardId}/purchases/{forecastId}/confirm:
+    post:
+      operationId: confirmCardPurchaseForecast
+      summary: Confirm a predicted purchase using its stable forecastId
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: cardId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: forecastId
+          in: path
+          required: true
+          schema: { type: string, description: 'Series UUID and occurrence index separated by a colon, e.g. uuid:2' }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '201':
+          description: Confirmed purchase created in computed invoice
+          content: { application/json: { schema: { $ref: '#/components/schemas/CardPurchase' } } }
+        '400':
+          description: Invalid forecast ID or missing idempotency key
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: INVALID_FORECAST_ID } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '403':
+          description: Invalid CSRF token
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 403, code: CSRF_INVALID } } }
+        '404':
+          description: Wallet, card or series inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_SERIES_NOT_FOUND } } }
+        '409':
+          description: Already confirmed, archived wallet or idempotency-key conflict
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: OCCURRENCE_ALREADY_CONFIRMED } } }
   /api/v1/wallets/{walletId}/cards/{cardId}/invoices/{closingMonth}:
     get:
       operationId: getCardInvoice
@@ -3774,13 +3868,14 @@ components:
           type: array
           items:
             type: object
-            required: [index, purchaseDate, amount, status, purchaseId]
+            required: [index, purchaseDate, amount, status, purchaseId, forecastId]
             properties:
               index: { type: integer, minimum: 1 }
               purchaseDate: { type: string, format: date }
               amount: { type: string }
               status: { type: string, enum: [PREDICTED, CONFIRMED, CANCELLED] }
               purchaseId: { type: [string, 'null'], format: uuid }
+              forecastId: { type: string, description: Stable seriesId:index token for the purchase confirmation route }
     CardInvoicePayment:
       type: object
       required: [id, invoiceId, accountId, amount, effectiveDate, reversed, reversedEffectiveDate]

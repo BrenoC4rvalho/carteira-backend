@@ -61,6 +61,22 @@ class CardSeriesController {
                 seriesId, from, to);
     }
 
+    @PostMapping("/{seriesId}/occurrences/{index}/confirm")
+    ResponseEntity<String> confirm(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID cardId,
+            @PathVariable UUID seriesId, @PathVariable int index,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key) {
+        UUID actor = (UUID) authentication.getPrincipal();
+        var result = idempotency.execute(actor, walletId, "CONFIRM_CARD_OCCURRENCE", key,
+                cardId + ":" + seriesId + ":" + index, () -> {
+                    access.requireMember(actor, walletId);
+                    access.requireActive(walletId);
+                }, () -> new IdempotencyService.Result(201,
+                        json(series.confirm(actor, walletId, cardId, seriesId, index))));
+        return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
+                .body(result.body());
+    }
+
     private static String json(Object value) {
         try {
             return JSON.writeValueAsString(value);

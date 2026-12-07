@@ -31,15 +31,18 @@ class CardController {
     private final CardService cards;
     private final CardPurchaseService purchases;
     private final InvoiceService invoices;
+    private final CardSeriesService series;
     private final IdempotencyService idempotency;
     private final WalletAccess access;
 
     CardController(CardService cards, CardPurchaseService purchases, InvoiceService invoices,
+            CardSeriesService series,
             IdempotencyService idempotency,
             WalletAccess access) {
         this.cards = cards;
         this.purchases = purchases;
         this.invoices = invoices;
+        this.series = series;
         this.idempotency = idempotency;
         this.access = access;
     }
@@ -118,6 +121,22 @@ class CardController {
                     access.requireActive(walletId);
                 }, () -> new IdempotencyService.Result(200,
                         json(purchases.move(actor, walletId, cardId, purchaseId, input))));
+        return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
+                .body(result.body());
+    }
+
+    @PostMapping("/{cardId}/purchases/{forecastId}/confirm")
+    ResponseEntity<String> confirmForecast(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID cardId,
+            @PathVariable String forecastId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key) {
+        UUID actor = (UUID) authentication.getPrincipal();
+        var result = idempotency.execute(actor, walletId, "CONFIRM_CARD_FORECAST", key,
+                cardId + ":" + forecastId, () -> {
+                    access.requireMember(actor, walletId);
+                    access.requireActive(walletId);
+                }, () -> new IdempotencyService.Result(201,
+                        json(series.confirmForecast(actor, walletId, cardId, forecastId))));
         return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
                 .body(result.body());
     }

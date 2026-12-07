@@ -373,6 +373,41 @@ class CardsIT {
                 Integer.class, UUID.fromString(card))).isZero();
     }
 
+    @Test
+    void confirmingRecurringOccurrenceCreatesOneChargeAndCommitsLimit() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        String series = id(owner.post(route + "/purchase-series",
+                "{\"mode\":\"RECURRING\",\"description\":\"Streaming\","
+                        + "\"amount\":\"30.00\",\"firstDate\":\"2027-02-02\","
+                        + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1,"
+                        + "\"count\":3,\"goalCode\":\"COMFORT\"}").body());
+        String confirmRoute = route + "/purchase-series/" + series
+                + "/occurrences/1/confirm";
+        owner.csrf();
+        var confirmed = owner.post(confirmRoute, "{}");
+        assertThat(confirmed.statusCode()).as(confirmed.body()).isEqualTo(201);
+        assertThat(confirmed.body()).contains("\"amount\":\"30.00\"",
+                "\"closingMonth\":\"2027-02\"");
+        assertThat(owner.get(route + "/purchase-series/" + series).body())
+                .contains("\"status\":\"CONFIRMED\"", "\"status\":\"PREDICTED\"");
+        assertThat(owner.get(route).body()).contains("\"usedLimit\":\"30.00\"");
+        owner.csrf();
+        assertThat(owner.post(confirmRoute, "{}").statusCode()).isEqualTo(409);
+        owner.csrf();
+        var alias = owner.post(route + "/purchases/" + series + ":2/confirm", "{}");
+        assertThat(alias.statusCode()).as(alias.body()).isEqualTo(201);
+        assertThat(owner.get(route).body()).contains("\"usedLimit\":\"60.00\"");
+        assertThat(jdbc.queryForObject("select count(*) from card_purchase where series_id = ?",
+                Integer.class, UUID.fromString(series))).isEqualTo(2);
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",

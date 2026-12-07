@@ -918,11 +918,27 @@ if (!seriesResponse.ok) throw await seriesResponse.json();
 const purchaseSeries = await seriesResponse.json() as {
   id: string; version: number; occurrences: Array<{ index: number;
     purchaseDate: string; amount: string; status: 'PREDICTED' | 'CONFIRMED' | 'CANCELLED';
-    purchaseId: string | null }> };
+    purchaseId: string | null; forecastId: string }> };
 const projectedResponse = await authenticatedFetch(
   `wallets/${walletId}/cards/${card.id}/purchase-series/${purchaseSeries.id}`
     + '?from=2027-02-01&to=2027-04-30');
 if (!projectedResponse.ok) throw await projectedResponse.json();
 ```
 
-Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia. Confirmação de recorrência e visão mensal serão descritas quando existirem no OpenAPI.
+`confirmCardSeriesOccurrence` (`POST W/cards/{cardId}/purchase-series/{seriesId}/occurrences/{index}/confirm`) e `confirmCardPurchaseForecast` (`POST W/cards/{cardId}/purchases/{forecastId}/confirm`) são formas equivalentes de confirmar uma previsão. O `forecastId` está em cada ocorrência, no formato `seriesId:índice`; ele é estável e não exige gravar a previsão. Ambas exigem membro ou dono, cookie de acesso, CSRF e `Idempotency-Key`; retornam `201` com a compra confirmada na fatura calculada. Só então o limite é comprometido. Confirmação repetida com nova chave retorna `409 OCCURRENCE_ALREADY_CONFIRMED`; a mesma chave/carga devolve a resposta inicial. Índice fora da série retorna `400 INVALID_OCCURRENCE_INDEX`, token malformado `400 INVALID_FORECAST_ID`, IDs alheios `404 CARD_SERIES_NOT_FOUND`/`CARD_NOT_FOUND`; sem sessão `401`, sem CSRF `403`, carteira arquivada `409`.
+
+```ts
+const forecast = purchaseSeries.occurrences[0];
+const confirmResponse = await authenticatedFetch(
+  `wallets/${walletId}/cards/${card.id}/purchases/`
+    + `${encodeURIComponent(forecast.forecastId)}/confirm`, {
+    method: 'POST',
+    headers: { 'X-XSRF-TOKEN': await getCsrf(),
+      'Idempotency-Key': crypto.randomUUID() },
+  });
+if (!confirmResponse.ok) throw await confirmResponse.json();
+const confirmedPurchase = await confirmResponse.json() as {
+  id: string; invoiceId: string; closingMonth: string; amount: string };
+```
+
+Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia. Edição da série e visão mensal serão descritas quando existirem no OpenAPI.
