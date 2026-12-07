@@ -346,6 +346,33 @@ class CardsIT {
         assertThat(owner.get(route).body()).contains("\"usedLimit\":\"0.00\"");
     }
 
+    @Test
+    void recurringCardSeriesProjectsWithoutCommittingLimitOrCash() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        var created = owner.post(route + "/purchase-series",
+                "{\"mode\":\"RECURRING\",\"description\":\"Streaming\","
+                        + "\"amount\":\"30.00\",\"firstDate\":\"2027-02-02\","
+                        + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1,"
+                        + "\"count\":3,\"goalCode\":\"COMFORT\"}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = id(created.body());
+        assertThat(created.body()).contains("\"status\":\"PREDICTED\"",
+                "\"index\":1", "\"index\":2", "\"index\":3");
+        var detail = owner.get(route + "/purchase-series/" + series);
+        assertThat(detail.statusCode()).as(detail.body()).isEqualTo(200);
+        assertThat(detail.body()).contains("2027-02-02", "2027-03-02", "2027-04-02");
+        assertThat(owner.get(route).body()).contains("\"usedLimit\":\"0.00\"");
+        assertThat(jdbc.queryForObject("select count(*) from card_purchase where card_id = ?",
+                Integer.class, UUID.fromString(card))).isZero();
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",

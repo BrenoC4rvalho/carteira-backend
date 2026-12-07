@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 07, S07-T05: série de compra recorrente e confirmação.
-- Última verificação: `./mvnw -q verify` passou após S07-T04B; teste de edição/cancelamento ficou vermelho por rotas ausentes, depois verde com PostgreSQL real.
-- Próxima ação: testar previsões recorrentes sem limite comprometido e confirmação de ocorrência.
+- Spec 07, S07-T05B: confirmar ocorrência de compra recorrente.
+- Última verificação: `./mvnw -q verify` passou após S07-T05A; teste de projeção ficou vermelho por rota ausente, depois verde com PostgreSQL real.
+- Próxima ação: testar confirmação única por índice, fatura correta e limite comprometido somente após confirmação.
 
 ## Estado das specs
 
@@ -92,8 +92,10 @@
 | S07-T03B | Estornar pagamento de fatura | CARD-02 | S07-T03A | Concluída | Caixa, fatura e limite repostos com histórico; `./mvnw -q verify` passou |
 | S07-T04A | Mover compra entre faturas | CARD-03 | S07-T03B | Concluída | Ida e volta, história, datas e limite; `./mvnw -q verify` passou |
 | S07-T04B | Editar/cancelar compra confirmada | CARD-03 | S07-T04A | Concluída | Versão, conflito com pagamento ativo, liberação após estorno; `./mvnw -q verify` passou |
-| S07-T05 | Série de compra recorrente e confirmação | CARD-04 | S07-T04B | Em andamento | Previsão sem limite, confirmação e parcelas |
-| S07-T06 | Aceites integrados e concorrência | CARD-01–04 | S07-T05 | Pendente | Fronteiras, pagamentos e realocação simultânea |
+| S07-T05A | Criar e consultar série recorrente de cartão | CARD-04 | S07-T04B | Concluída | Três previsões e limite/caixa intactos; `./mvnw -q verify` passou |
+| S07-T05B | Confirmar ocorrência de compra recorrente | CARD-04 | S07-T05A | Em andamento | Uma cobrança por índice, fatura e limite |
+| S07-T05C | Editar/cancelar ocorrência e futuro da série | CARD-04 | S07-T05B | Pendente | Escopo, revisão e proteção de confirmadas |
+| S07-T06 | Aceites integrados e concorrência | CARD-01–04 | S07-T05C | Pendente | Fronteiras, pagamentos e realocação simultânea |
 
 ## Entregas verificadas
 

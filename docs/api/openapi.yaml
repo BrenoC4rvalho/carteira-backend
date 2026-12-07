@@ -3357,6 +3357,107 @@ paths:
         '404':
           description: Wallet or card inaccessible
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_NOT_FOUND } } }
+  /api/v1/wallets/{walletId}/cards/{cardId}/purchase-series:
+    post:
+      operationId: createCardPurchaseSeries
+      summary: Create a recurring card purchase series whose occurrences are predictions
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: cardId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode, description, amount, firstDate, intervalUnit, intervalCount, goalCode]
+              properties:
+                mode: { type: string, enum: [RECURRING] }
+                description: { type: string, minLength: 1, maxLength: 255 }
+                amount: { type: string, description: Positive BRL amount per occurrence }
+                firstDate: { type: string, format: date }
+                intervalUnit: { type: string, enum: [MONTH, YEAR] }
+                intervalCount: { type: integer, minimum: 1, maximum: 120 }
+                count: { type: integer, minimum: 1, maximum: 360 }
+                untilDate: { type: string, format: date }
+                goalCode: { type: string, enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM] }
+                categoryId: { type: string, format: uuid }
+                subcategoryId: { type: string, format: uuid }
+            example: { mode: RECURRING, description: Streaming, amount: '30.00', firstDate: '2027-02-02', intervalUnit: MONTH, intervalCount: 1, count: 3, goalCode: COMFORT }
+      responses:
+        '201':
+          description: Series with predicted occurrences; no limit or cash effect
+          content: { application/json: { schema: { $ref: '#/components/schemas/CardPurchaseSeries' } } }
+        '400':
+          description: Missing idempotency key or invalid goal code
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: IDEMPOTENCY_KEY_REQUIRED } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '403':
+          description: Invalid CSRF token
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 403, code: CSRF_INVALID } } }
+        '404':
+          description: Wallet or card inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_NOT_FOUND } } }
+        '409':
+          description: Archived wallet or idempotency-key conflict
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: WALLET_ARCHIVED } } }
+        '422':
+          description: Invalid series or classification
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_CARD_SERIES } } }
+  /api/v1/wallets/{walletId}/cards/{cardId}/purchase-series/{seriesId}:
+    get:
+      operationId: getCardPurchaseSeries
+      summary: Read recurring card series and projections without materializing charges
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: cardId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: seriesId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Series and projected occurrences; unbounded series defaults to first 12 occurrences
+          content: { application/json: { schema: { $ref: '#/components/schemas/CardPurchaseSeries' } } }
+        '400':
+          description: Invalid date range
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: INVALID_SERIES_RANGE } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '404':
+          description: Wallet, card or series inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_SERIES_NOT_FOUND } } }
   /api/v1/wallets/{walletId}/cards/{cardId}/invoices/{closingMonth}:
     get:
       operationId: getCardInvoice
@@ -3651,6 +3752,35 @@ components:
       in: cookie
       name: ACCESS_TOKEN
   schemas:
+    CardPurchaseSeries:
+      type: object
+      required: [id, cardId, description, mode, amount, firstDate, intervalUnit, intervalCount, count, untilDate, goalCode, categoryId, subcategoryId, version, occurrences]
+      properties:
+        id: { type: string, format: uuid }
+        cardId: { type: string, format: uuid }
+        description: { type: string }
+        mode: { type: string, enum: [RECURRING] }
+        amount: { type: string }
+        firstDate: { type: string, format: date }
+        intervalUnit: { type: string, enum: [MONTH, YEAR] }
+        intervalCount: { type: integer }
+        count: { type: [integer, 'null'] }
+        untilDate: { type: [string, 'null'], format: date }
+        goalCode: { type: string }
+        categoryId: { type: [string, 'null'], format: uuid }
+        subcategoryId: { type: [string, 'null'], format: uuid }
+        version: { type: integer, format: int64 }
+        occurrences:
+          type: array
+          items:
+            type: object
+            required: [index, purchaseDate, amount, status, purchaseId]
+            properties:
+              index: { type: integer, minimum: 1 }
+              purchaseDate: { type: string, format: date }
+              amount: { type: string }
+              status: { type: string, enum: [PREDICTED, CONFIRMED, CANCELLED] }
+              purchaseId: { type: [string, 'null'], format: uuid }
     CardInvoicePayment:
       type: object
       required: [id, invoiceId, accountId, amount, effectiveDate, reversed, reversedEffectiveDate]

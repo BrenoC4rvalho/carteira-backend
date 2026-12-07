@@ -902,4 +902,27 @@ const cancelPurchase = await authenticatedFetch(
 if (!cancelPurchase.ok) throw await cancelPurchase.json();
 ```
 
-Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia. A visão mensal será descrita quando existir no OpenAPI.
+`createCardPurchaseSeries` (`POST W/cards/{cardId}/purchase-series`) cadastra recorrência de cartão com `mode: "RECURRING"`, descrição, valor BRL por ocorrência, `firstDate`, `intervalUnit` (`MONTH`/`YEAR`), `intervalCount`, `count` opcional (1–360), `untilDate` opcional e classificação de despesa. Requer membro ou dono, cookie de acesso, CSRF e `Idempotency-Key`. A resposta `201` contém a série e ocorrências `PREDICTED`; elas ainda não criam compra, não afetam limite e não mexem no caixa. `getCardPurchaseSeries` (`GET W/cards/{cardId}/purchase-series/{seriesId}`) recebe `from`/`to` opcionais em `YYYY-MM-DD`, exige apenas cookie e permissão, e calcula projeções sem gravar. Sem `count`/`to`, retorna as primeiras 12 ocorrências. Erros: `400 INVALID_SERIES_RANGE`/`IDEMPOTENCY_KEY_REQUIRED`/`INVALID_GOAL_CODE`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID` na criação, `404 CARD_SERIES_NOT_FOUND`/`CARD_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT` na criação, `422 INVALID_CARD_SERIES`/`GOAL_REQUIRED`/`INVALID_CLASSIFICATION`.
+
+```ts
+const seriesResponse = await authenticatedFetch(
+  `wallets/${walletId}/cards/${card.id}/purchase-series`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify({ mode: 'RECURRING', description: 'Streaming',
+      amount: '30.00', firstDate: '2027-02-02', intervalUnit: 'MONTH',
+      intervalCount: 1, count: 3, goalCode: 'COMFORT' }),
+  });
+if (!seriesResponse.ok) throw await seriesResponse.json();
+const purchaseSeries = await seriesResponse.json() as {
+  id: string; version: number; occurrences: Array<{ index: number;
+    purchaseDate: string; amount: string; status: 'PREDICTED' | 'CONFIRMED' | 'CANCELLED';
+    purchaseId: string | null }> };
+const projectedResponse = await authenticatedFetch(
+  `wallets/${walletId}/cards/${card.id}/purchase-series/${purchaseSeries.id}`
+    + '?from=2027-02-01&to=2027-04-30');
+if (!projectedResponse.ok) throw await projectedResponse.json();
+```
+
+Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia. Confirmação de recorrência e visão mensal serão descritas quando existirem no OpenAPI.
