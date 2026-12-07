@@ -2705,10 +2705,21 @@ paths:
           in: path
           required: true
           schema: { type: string, format: uuid }
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+          description: Optional range start; requires to
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+          description: Optional inclusive range end; requires from; maximum two years
       responses:
         '200':
           description: Series with occurrence IDs, dates and exact decimal amounts; unbounded recurrence shows first 12 projections
           content: { application/json: { schema: { $ref: '#/components/schemas/TransactionSeries' } } }
+        '400':
+          description: Missing or invalid date range
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: INVALID_FILTER } } }
         '401':
           description: Unauthenticated
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }

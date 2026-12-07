@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -58,8 +59,9 @@ class TransactionSeriesController {
 
     @GetMapping("/{seriesId}")
     TransactionSeriesService.View get(Authentication authentication, @PathVariable UUID walletId,
-            @PathVariable UUID seriesId) {
-        return series.get((UUID) authentication.getPrincipal(), walletId, seriesId);
+            @PathVariable UUID seriesId, @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to) {
+        return series.get((UUID) authentication.getPrincipal(), walletId, seriesId, from, to);
     }
 
     private static String json(Object value) {

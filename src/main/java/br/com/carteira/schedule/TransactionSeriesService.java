@@ -112,7 +112,16 @@ class TransactionSeriesService {
     }
 
     View get(UUID actor, UUID walletId, UUID id) {
+        return get(actor, walletId, id, null, null);
+    }
+
+    View get(UUID actor, UUID walletId, UUID id, LocalDate from, LocalDate to) {
         access.requireMember(actor, walletId);
+        if ((from == null) != (to == null) || from != null
+                && (from.isAfter(to) || from.plusYears(2).isBefore(to))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_FILTER",
+                    "Provide a date range of at most two years");
+        }
         List<SeriesRow> rows = jdbc.query("select description, kind, mode, amount, first_date, "
                         + "occurrence_count, version, interval_unit, interval_count, until_date "
                         + "from transaction_series "
@@ -131,13 +140,21 @@ class TransactionSeriesService {
                         + "planned_date, amount from cash_transaction "
                         + "where wallet_id = ? and series_id = ? order by occurrence_index",
                 (rs, number) -> new Occurrence((UUID) rs.getObject(1), rs.getInt(2),
-                        rs.getDate(3).toLocalDate(), rs.getBigDecimal(4), false), walletId, id);
+                        rs.getDate(3).toLocalDate(), rs.getBigDecimal(4), false), walletId, id)
+                .stream().filter(item -> from == null || !item.plannedDate().isBefore(from)
+                        && !item.plannedDate().isAfter(to)).toList();
         if ("RECURRING".equals(row.mode())) {
             var projections = new java.util.ArrayList<Occurrence>();
-            int limit = row.count() == null ? 12 : row.count();
+            int limit = row.count() == null ? (from == null ? 12 : 10000) : row.count();
             for (int index = 1; index <= limit; index++) {
                 LocalDate date = SeriesCalendar.occurrenceDate(row.firstDate(),
                         row.intervalUnit(), row.intervalCount(), index);
+                if (to != null && date.isAfter(to)) {
+                    break;
+                }
+                if (from != null && date.isBefore(from)) {
+                    continue;
+                }
                 if (row.untilDate() != null && date.isAfter(row.untilDate())) {
                     break;
                 }

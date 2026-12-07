@@ -567,6 +567,68 @@ class TransactionsIT {
                 .body()).contains("80.00");
     }
 
+    @Test
+    void recurringSeriesProjectsArbitraryFutureRangeWithoutPersistingIt() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"RECURRING\","
+                + "\"type\":\"INCOME\",\"description\":\"Aluguel\","
+                + "\"amount\":\"20.00\",\"firstDate\":\"2027-01-31\","
+                + "\"intervalUnit\":\"MONTH\",\"intervalCount\":2}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(created.body())
+                .results().findFirst().orElseThrow().group(1);
+        var range = owner.get(route + "/" + series
+                + "?from=2029-01-01&to=2029-03-31");
+        assertThat(range.statusCode()).as(range.body()).isEqualTo(200);
+        assertThat(range.body()).contains("2029-01-31", "2029-03-31",
+                "\"index\":13", "\"index\":14")
+                .doesNotContain("\"index\":1,");
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
+                + "where series_id = ?", Integer.class, UUID.fromString(series))).isZero();
+    }
+
+    @Test
+    void concurrentMonthlyBatchesMaterializeAndSettleOneOccurrence() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        LocalDate firstDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"))
+                .plusMonths(2).withDayOfMonth(10);
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"100.00\","
+                        + "\"confirmOpening\":true}").body());
+        owner.csrf();
+        var created = owner.post("wallets/" + wallet + "/transaction-series",
+                "{\"mode\":\"RECURRING\",\"type\":\"EXPENSE\","
+                        + "\"description\":\"Mensalidade\",\"amount\":\"20.00\","
+                        + "\"firstDate\":\"" + firstDate + "\",\"intervalUnit\":\"MONTH\","
+                        + "\"intervalCount\":1,\"goalCode\":\"COMFORT\"}");
+        String series = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(created.body())
+                .results().findFirst().orElseThrow().group(1);
+        String route = "wallets/" + wallet + "/transactions/batch-settlements";
+        String body = "{\"type\":\"EXPENSE\",\"month\":\""
+                + firstDate.toString().substring(0, 7) + "\",\"accountId\":\""
+                + account + "\",\"effectiveDate\":\"" + today + "\"}";
+        owner.csrf();
+        var first = CompletableFuture.supplyAsync(() -> postUnchecked(owner, route, body,
+                UUID.randomUUID().toString()));
+        var second = CompletableFuture.supplyAsync(() -> postUnchecked(owner, route, body,
+                UUID.randomUUID().toString()));
+        assertThat(first.join().statusCode()).as(first.join().body()).isEqualTo(200);
+        assertThat(second.join().statusCode()).as(second.join().body()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
+                + "where series_id = ?", Integer.class, UUID.fromString(series))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from cash_settlement s "
+                + "join cash_transaction t on t.id = s.transaction_id "
+                + "where t.series_id = ?", Integer.class, UUID.fromString(series))).isEqualTo(1);
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
+                .body()).contains("80.00");
+    }
+
     private static HttpResponse<String> postUnchecked(Browser browser, String route,
             String body, String key) {
         try {

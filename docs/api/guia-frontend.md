@@ -663,6 +663,13 @@ const recurring = await recurringResponse.json() as {
   id: string; occurrences: Array<{ id: string | null; index: number;
     plannedDate: string; amount: string; projected: boolean }>;
 };
+const futureResponse = await authenticatedFetch(
+  `wallets/${walletId}/transaction-series/${recurring.id}`
+  + '?from=2029-01-01&to=2029-03-31');
+if (!futureResponse.ok) throw await futureResponse.json();
+const futureOccurrences = (await futureResponse.json()).occurrences;
 ```
+
+`getTransactionSeries` aceita `from` e `to` juntos, inclusivos e com intervalo máximo de dois anos. Para recorrência sem limite, use esses parâmetros para buscar janelas futuras além das primeiras doze projeções; a consulta não cria efeitos financeiros. Intervalo ausente ou inválido retorna `400 INVALID_FILTER`. Dois lotes mensais simultâneos com chaves distintas materializam uma única ocorrência e uma única baixa.
 
 Recorrências abertas, edição de séries, alertas, cartões e visão mensal serão descritos quando existirem no OpenAPI.

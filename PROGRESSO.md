@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 06, S06-T03B: concorrência de materialização e leitura por intervalo.
-- Última verificação: `./mvnw -q verify` passou após S06-T03A, incluindo lote mensal sobre projeção.
-- Próxima ação: testar materializações simultâneas e consulta de mês futuro arbitrário; fechar TX-03 após os aceites.
+- Spec 05, S05-T04F: fechar aceites TX-03/TX-04 pendentes; depois retomar S06-T04.
+- Última verificação: `./mvnw -q verify` passou após S06-T03B, incluindo projeção por intervalo e lotes concorrentes.
+- Próxima ação: testar recebimento mensal de receitas e dois pagamentos concorrentes acima do saldo aberto; depois tag `spec-05`.
 
 ## Estado das specs
 
@@ -14,8 +14,8 @@
 | 02 | Concluída | AUTH-01/02/03, incluindo matriz de quatro restrições em B; tag `spec-02` após checkpoint |
 | 03 | Concluída | BUD-01/02/03, incluindo vínculo de subcategoria com categoria; tag `spec-03` após checkpoint |
 | 04 | Concluída | ACC-01/02/03; `./mvnw -q verify` após baixa com conta sugerida arquivada; tag `spec-04` após commit S05-T02A |
-| 05 | Em andamento | TX-01/02/03/04 parciais; materialização de séries para lote mensal depende da Spec 06 |
-| 06 | Em andamento | S06-T01: calendário e séries; tarefas abaixo serão decompostas antes da implementação |
+| 05 | Em andamento | Materialização mensal integrada; faltam aceites finais TX-03/TX-04 |
+| 06 | Em andamento | Calendário, séries e materialização sob demanda; edição, alertas e processamento pendentes |
 | 07 | Pendente | Cartões e faturas |
 | 08 | Pendente | Visão mensal e cenário integrado |
 | 09 | Pendente | Docker, CI e deploy |
@@ -62,12 +62,13 @@
 | S05-T04C | Concorrência e reenvio de lotes | TX-03/04 | S05-T04B | Concluída | HTTP paralelo, uma baixa e sem estouro de saldo |
 | S05-T04D | Aceites cruzados AUTH-02/BUD-03 | AUTH-02/BUD-03 | S05-T04C | Concluída | HTTP multiusuário, FK lógica de subcategoria |
 | S05-T04E | Integrar lote mensal à materialização de séries | TX-03/SER-03 | S06-T03A | Concluída | Lote encontra projeção e evita efeito antecipado |
+| S05-T04F | Fechar aceites de lotes e overpayment | TX-03/04 | S06-T03B | Em andamento | Receita mensal e concorrência de pagamento |
 | S06-T01A | Calendário ancorado e centavos | SER-01 | S05-T04D | Concluída | Teste unitário de parcelas e datas |
 | S06-T01B | Esquema e unicidade de ocorrência | SER-03 | S06-T01A | Concluída | Flyway, FK e índice por série/índice |
 | S06-T02A | Criar e ler parcelamento finito | SER-01 | S06-T01B | Concluída | API, parcelas materializadas e idempotência |
 | S06-T02B | Criar e ler recorrência projetada | SER-01 | S06-T02A | Concluída | API, vigência e sem efeito bancário |
 | S06-T03A | Materialização ao liquidar mês | SER-03/TX-03 | S06-T02B | Concluída | Projeção encontrada sem caixa antecipado |
-| S06-T03B | Concorrência e leitura por intervalo | SER-03 | S06-T03A | Em andamento | Uma linha por índice, projeção arbitrária |
+| S06-T03B | Concorrência e leitura por intervalo | SER-03 | S06-T03A | Concluída | Uma linha por índice, projeção arbitrária |
 | S06-T04 | Exceções e revisões por escopo | SER-02 | S06-T03B | Pendente | Versão, passadas e protegidas |
 | S06-T05 | Aumentos e alertas ativos | SER-04 | S06-T04 | Pendente | Vigência, relógio, revisão e histórico |
 | S06-T06 | Processamento diário idempotente | SER-03/04 | S06-T05 | Pendente | Retomada por carteira e blocos limitados |
@@ -116,6 +117,7 @@
 - S06-T02A/SER-01 parcial: `TransactionsIT` falhou inicialmente porque a rota de série não existia; após API de criação/leitura, 100,00/3 gera 33,34/33,33/33,33 nas datas 31/01, 28/02, 31/03, sem efeito bancário. Replay da chave não duplica as três linhas. Um ajuste do teste trocou extração gulosa de ID por primeiro campo `id` da resposta. `./mvnw -q verify` passou com OpenAPI e guia.
 - S06-T02B/SER-01 parcial: `TransactionsIT` falhou com `422 INVALID_SERIES` para recorrência; passou após projeções bimestrais sem gravar `cash_transaction`. O teste seguinte mostrou datas como arrays no POST; o controlador passou a serializar ISO. `./mvnw -q verify` passou com OpenAPI e guia. Projeção sem limite mostra apenas 12 itens iniciais até que S06-T03 acrescente consulta por intervalo.
 - S06-T03A/SER-03/TX-03: `TransactionsIT` falhou porque lote de janeiro devolvia zero para série recorrente não materializada; passou após materializar a ocorrência do mês em transação, com série bloqueada e `ON CONFLICT` por índice. Nenhuma movimentação era persistida antes do lote, apenas uma após, e o diário só recebeu o débito da liquidação. `./mvnw -q verify` passou com OpenAPI e guia do lote atualizados.
+- S06-T03B/SER-03: `TransactionsIT` falhou porque GET ignorava `from`/`to` e mostrava só as primeiras doze projeções; passou após consulta por janela de até dois anos, sem escrita. Duas liquidações mensais concorrentes com chaves distintas produziram uma ocorrência e uma baixa. `./mvnw -q verify` passou com OpenAPI e guia atualizados.
 
 ## Decisões e bloqueios
 
