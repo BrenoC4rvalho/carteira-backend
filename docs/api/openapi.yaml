@@ -2151,6 +2151,122 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 422, code: GOAL_REQUIRED }
+  /api/v1/wallets/{walletId}/transactions/{transactionId}:
+    get:
+      operationId: getTransaction
+      summary: Read transaction status and settlement totals; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: transactionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Transaction with current active-settlement totals
+          headers:
+            ETag:
+              schema: { type: string, example: '"2"' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CashTransaction' }
+              example: { id: 688eeb4c-befe-4282-b4e9-4ce3d84a5eab, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, description: Despesa, type: EXPENSE, amount: '120.00', plannedDate: '2026-11-01', suggestedAccountId: null, goalCode: FIXED_COSTS, categoryId: null, subcategoryId: null, status: SETTLED, settledAmount: '120.00', remainingAmount: '0.00', overdue: false, settledLate: true, lastSettlementDate: '2026-12-06', settledDate: '2026-12-06', version: 2 }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '404':
+          description: Wallet or transaction inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: TRANSACTION_NOT_FOUND }
+  /api/v1/wallets/{walletId}/transactions/{transactionId}/settlements:
+    post:
+      operationId: createSettlement
+      summary: Pay or receive a partial or final amount in one active account
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: transactionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accountId, amount, effectiveDate]
+              properties:
+                accountId: { type: string, format: uuid }
+                amount: { type: string, example: '50.00' }
+                effectiveDate: { type: string, format: date }
+            example:
+              accountId: 6874eefa-de97-41fa-98b3-e06db2c87553
+              amount: '50.00'
+              effectiveDate: '2026-11-15'
+      responses:
+        '201':
+          description: Settlement and bank effect committed together
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CashSettlement' }
+              example: { id: 8ac024bd-070b-4931-9b91-59df85268891, transactionId: 688eeb4c-befe-4282-b4e9-4ce3d84a5eab, accountId: 6874eefa-de97-41fa-98b3-e06db2c87553, amount: '50.00', effectiveDate: '2026-11-15', reversed: false }
+        '400':
+          description: Malformed amount/date or Idempotency-Key
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: IDEMPOTENCY_KEY_REQUIRED }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: CSRF_INVALID }
+        '404':
+          description: Wallet or active transaction inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: TRANSACTION_NOT_FOUND }
+        '409':
+          description: Wallet archived or key reused with different payload
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: IDEMPOTENCY_KEY_CONFLICT }
+        '422':
+          description: Amount exceeds remaining, account inactive or date outside account range
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 422, code: INVALID_SETTLEMENT_AMOUNT }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets
@@ -2369,6 +2485,16 @@ components:
         lastSettlementDate: { type: string, format: date, nullable: true }
         settledDate: { type: string, format: date, nullable: true }
         version: { type: integer, format: int64 }
+    CashSettlement:
+      type: object
+      required: [id, transactionId, accountId, amount, effectiveDate, reversed]
+      properties:
+        id: { type: string, format: uuid }
+        transactionId: { type: string, format: uuid }
+        accountId: { type: string, format: uuid }
+        amount: { type: string, example: '50.00' }
+        effectiveDate: { type: string, format: date }
+        reversed: { type: boolean }
     BudgetTarget:
       type: object
       required: [code, percentage]

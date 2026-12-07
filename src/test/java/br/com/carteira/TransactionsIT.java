@@ -120,6 +120,65 @@ class TransactionsIT {
                 .isEqualTo(before);
     }
 
+    @Test
+    void partialAndFinalSettlementUseEffectiveDatesAndArchivedSuggestionIsRejected()
+            throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        LocalDate today = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+        LocalDate previous = today.minusMonths(1).withDayOfMonth(1);
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Principal\",\"openingBalance\":\"1000.00\","
+                        + "\"openingDate\":\"" + previous + "\","
+                        + "\"confirmOpening\":true}").body());
+        String route = "wallets/" + wallet + "/transactions";
+        owner.csrf();
+        String transaction = id(owner.post(route,
+                "{\"description\":\"Despesa\",\"type\":\"EXPENSE\","
+                        + "\"amount\":\"120.00\",\"plannedDate\":\"" + previous
+                        + "\",\"goalCode\":\"FIXED_COSTS\"}").body());
+        String settlementRoute = route + "/" + transaction + "/settlements";
+        owner.csrf();
+        var partial = owner.post(settlementRoute, "{\"accountId\":\"" + account
+                + "\",\"amount\":\"50.00\",\"effectiveDate\":\"" + previous + "\"}");
+        assertThat(partial.statusCode()).as(partial.body()).isEqualTo(201);
+        assertThat(owner.get(route + "/" + transaction).body())
+                .contains("PARTIAL", "\"remainingAmount\":\"70.00\"");
+        owner.csrf();
+        var finalPart = owner.post(settlementRoute, "{\"accountId\":\"" + account
+                + "\",\"amount\":\"70.00\",\"effectiveDate\":\"" + today + "\"}");
+        assertThat(finalPart.statusCode()).as(finalPart.body()).isEqualTo(201);
+        assertThat(owner.get(route + "/" + transaction).body())
+                .contains("SETTLED", "\"remainingAmount\":\"0.00\"",
+                        "\"settledLate\":true", "\"settledDate\":\"" + today + "\"");
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
+                .body()).contains("880.00");
+
+        owner.csrf();
+        String suggested = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Sugerida\",\"confirmOpening\":true}").body());
+        owner.csrf();
+        String pending = id(owner.post(route,
+                "{\"description\":\"Pendente\",\"type\":\"EXPENSE\","
+                        + "\"amount\":\"10.00\",\"plannedDate\":\"" + today + "\","
+                        + "\"goalCode\":\"COMFORT\",\"suggestedAccountId\":\""
+                        + suggested + "\"}").body());
+        owner.csrf();
+        assertThat(owner.delete("wallets/" + wallet + "/bank-accounts/" + suggested,
+                "\"0\"").statusCode()).isEqualTo(204);
+        owner.csrf();
+        assertThat(owner.post(route + "/" + pending + "/settlements",
+                "{\"accountId\":\"" + suggested + "\",\"amount\":\"10.00\","
+                        + "\"effectiveDate\":\"" + today + "\"}").statusCode())
+                .isEqualTo(422);
+        owner.csrf();
+        assertThat(owner.post(route + "/" + pending + "/settlements",
+                "{\"accountId\":\"" + account + "\",\"amount\":\"10.00\","
+                        + "\"effectiveDate\":\"" + today + "\"}").statusCode())
+                .isEqualTo(201);
+    }
+
     private static String id(String json) {
         return json.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
     }
@@ -170,6 +229,12 @@ class TransactionsIT {
                     .header("Idempotency-Key", UUID.randomUUID().toString())
                     .POST(HttpRequest.BodyPublishers.ofString(json)).build(),
                     HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> delete(String path, String version) throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("X-XSRF-TOKEN", csrf).header("If-Match", version)
+                    .DELETE().build(), HttpResponse.BodyHandlers.ofString());
         }
     }
 }

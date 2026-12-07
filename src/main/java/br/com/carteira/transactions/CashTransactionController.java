@@ -77,6 +77,36 @@ class CashTransactionController {
                 plannedFrom, plannedTo, type, status, suggestedAccountId, page, size);
     }
 
+    @GetMapping("/{transactionId}")
+    ResponseEntity<CashTransactionService.View> get(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID transactionId) {
+        var view = transactions.get((UUID) authentication.getPrincipal(), walletId,
+                transactionId);
+        return ResponseEntity.ok().eTag(Long.toString(view.version())).body(view);
+    }
+
+    @PostMapping("/{transactionId}/settlements")
+    ResponseEntity<String> settle(Authentication authentication, @PathVariable UUID walletId,
+            @PathVariable UUID transactionId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody SettlementRequest request) {
+        UUID actor = (UUID) authentication.getPrincipal();
+        String canonical = json(new Object[]{transactionId, request.accountId(),
+                request.amount() == null ? null
+                        : request.amount().stripTrailingZeros().toPlainString(),
+                request.effectiveDate()});
+        var result = idempotency.execute(actor, walletId,
+                "TRANSACTION_SETTLE:" + transactionId, key, canonical, () -> {
+                    access.requireMember(actor, walletId);
+                    access.requireActive(walletId);
+                }, () -> new IdempotencyService.Result(201,
+                        json(transactions.settle(actor, walletId, transactionId,
+                                request.accountId(), request.amount(),
+                                request.effectiveDate()))));
+        return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
+                .body(result.body());
+    }
+
     private static String json(Object value) {
         try {
             return JSON.writeValueAsString(value);
@@ -93,5 +123,8 @@ class CashTransactionController {
 
     record InitialSettlementRequest(UUID accountId, BigDecimal amount,
                                     LocalDate effectiveDate) {
+    }
+
+    record SettlementRequest(UUID accountId, BigDecimal amount, LocalDate effectiveDate) {
     }
 }

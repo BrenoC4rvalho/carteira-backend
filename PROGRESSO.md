@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 05, S05-T02A: liquidação parcial/total posterior e leitura individual (TX-02).
-- Última verificação: `./mvnw -q verify` passou após S05-T01B, incluindo baixa inicial parcial, filtro por estado e rollback com conta inválida.
-- Próxima ação: escrever teste HTTP de baixas em datas distintas e conta sugerida arquivada, com estado/atraso corretos.
+- Spec 05, S05-T02B: estorno de baixa (TX-04 parcial).
+- Última verificação: `./mvnw -q verify` passou após S05-T02A, incluindo baixas em meses diferentes, quitação tardia e conta sugerida arquivada.
+- Próxima ação: escrever teste HTTP de estorno único com efeito compensatório e saldo aberto restaurado.
 
 ## Estado das specs
 
@@ -13,7 +13,7 @@
 | 01 | Concluída | ARQ-01–03; `./mvnw -q verify` passou; tag `spec-01` após o commit de fechamento |
 | 02 | Em andamento | Fluxos de autenticação e carteira implementados; aceites cruzados dependem das próximas specs |
 | 03 | Em andamento | Metas/categorias/importação implementadas; BUD-03 exige teste de despesa com subcategoria na Spec 05 antes da tag |
-| 04 | Em andamento | Contas e transferências implementadas; ACC-03 exige liquidação de pendência com conta arquivada na Spec 05 antes da tag |
+| 04 | Concluída | ACC-01/02/03; `./mvnw -q verify` após baixa com conta sugerida arquivada; tag `spec-04` após commit S05-T02A |
 | 05 | Em andamento | S05-T01A — movimentações pendentes |
 | 06 | Pendente | Recorrências, parcelas e alertas |
 | 07 | Pendente | Cartões e faturas |
@@ -52,8 +52,8 @@
 | S04-T02C | Concorrência e rollback de transferência | ACC-02 (concorrência/falha) | S04-T02B | Concluída | HTTP simultâneo e gatilho de falha no segundo lançamento |
 | S05-T01A | Criar e listar movimentações pendentes | TX-01 (modelo/validação) | S04-T02C | Concluída | HTTP: meta, categoria, subcategoria, carteira e filtros |
 | S05-T01B | Liquidação inicial no cadastro | TX-01 (atomicidade) | S05-T01A | Concluída | HTTP com rollback de conta/data inválida |
-| S05-T02A | Baixa parcial/total e leitura individual | TX-02 (estados/atraso) | S05-T01B | Em andamento | HTTP, diário e Clock |
-| S05-T02B | Estorno de baixa | TX-04 (estorno) | S05-T02A | Pendente | HTTP, compensação única e histórico |
+| S05-T02A | Baixa parcial/total e leitura individual | TX-02 (estados/atraso) | S05-T01B | Concluída | HTTP, diário e Clock |
+| S05-T02B | Estorno de baixa | TX-04 (estorno) | S05-T02A | Em andamento | HTTP, compensação única e histórico |
 | S05-T03A | Editar ocorrência e classificação | TX-04 (edição) | S05-T02B | Pendente | HTTP versionado em pendente/quitado |
 | S05-T03B | Corrigir valor/baixa e cancelar | TX-04 (correção/cancelamento) | S05-T03A | Pendente | HTTP, compensação e rollback |
 | S05-T04A | Lote explícito por IDs | TX-03 (lote) | S05-T03B | Pendente | HTTP, locks ordenados e idempotência |
@@ -89,6 +89,7 @@
 - S04-T02C/ACC-02: novo teste de robustez encontrou 401 inesperado em falha injetada no banco, causado pelo encaminhamento de erro sem handler; corrigido para `500 INTERNAL_ERROR` sem detalhe sensível. Duas requisições simultâneas da mesma chave produzem um par, e falha forçada na segunda perna faz rollback integral e libera a chave para repetição. `./mvnw -q verify` passou com OpenAPI e guia atualizados.
 - S05-T01A/TX-01 parcial: `TransactionsIT` falhou inicialmente sem rota; passou após Flyway V12, validação de classificação por carteira/categoria e criação/listagem idempotentes de pendências. Despesa sem meta recebe 422, receita sem meta é válida, subcategoria de outra carteira falha sem criar item. `./mvnw -q verify` passou com OpenAPI e guia.
 - S05-T01B/TX-01: `TransactionsIT` falhou inicialmente porque `initialSettlement` era ignorado; passou após Flyway V13 e diário bancário transacional. Um item de 120 com baixa inicial de 50 fica `PARTIAL` e débito de 50; conta inválida desfaz a criação. O teste adicional de filtro parcial falhou antes da correção da consulta agregada e passou depois. `./mvnw -q verify` passou com OpenAPI e guia.
+- S05-T02A/TX-02 e ACC-03: `TransactionsIT` falhou inicialmente na rota de baixa inexistente; passou após POST idempotente, lock da movimentação e diário bancário. Uma despesa de 120 recebe 50 no mês anterior e 70 no atual, passa por `PARTIAL` e `SETTLED` com `settledLate=true`; conta sugerida arquivada recebe 422 e outra ativa liquida. `./mvnw -q verify` passou com OpenAPI e guia, fechando ACC-03 da Spec 04.
 
 ## Decisões e bloqueios
 
@@ -101,5 +102,5 @@
 - S02-T03 foi reduzida a criar/listar/ler carteiras; inclusão de membros está em S02-T03M e remoção/arquivamento em S02-T04.
 - A chave RSA é gerada na inicialização no perfil atual; a leitura obrigatória de segredo persistente no perfil de produção será implementada na Spec 09. Reiniciar a aplicação invalida access tokens atuais nesta fase.
 - A tag `spec-03` fica pendente até a Spec 05 testar vínculo de despesa com subcategoria de outra carteira/categoria, critério BUD-03 cruzado. A mesma regra vale para aceites cruzados da Spec 02.
-- A tag `spec-04` fica pendente até a Spec 05 comprovar que pendência com conta sugerida arquivada exige conta ativa na liquidação (ACC-03).
+- ACC-03 da Spec 04 foi comprovado na S05-T02A; a tag local `spec-04` deve ser criada após o commit dessa tarefa.
 - Auditoria de contrato detectou que os POSTs de abertura de conta e importação de categorias ainda não aplicavam `Idempotency-Key` de ARQ-03; S04-T01D corrigiu ambos antes de transferências.

@@ -512,4 +512,26 @@ const alreadyPaid = await authenticatedFetch(`wallets/${walletId}/transactions`,
 if (alreadyPaid.status !== 201) throw await alreadyPaid.json();
 ```
 
-As operações de baixa/edição de movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
+`getTransaction` exige participação e retorna `200` com estado, totais e ETag atual; `404 TRANSACTION_NOT_FOUND` cobre ID inexistente ou de outra carteira. `createSettlement` exige participação, CSRF e `Idempotency-Key`. Envie `accountId` ativo da mesma carteira, `amount` positivo até o saldo aberto e `effectiveDate` entre abertura da conta e hoje local. Retorna `201` com ID da baixa; o lançamento bancário é da mesma transação. Uma baixa parcial muda para `PARTIAL`; a última muda para `SETTLED` e preenche `settledDate`. A previsão continua no mês original; cada efeito bancário entra no mês de sua própria data. Se a conta sugerida foi arquivada, escolha outra ativa. Erros: `400 IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 TRANSACTION_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 INVALID_SETTLEMENT_AMOUNT`/`INVALID_SETTLEMENT_DATE`/`ACCOUNT_UNAVAILABLE`.
+
+```ts
+type CashSettlement = { id: string; transactionId: string; accountId: string;
+  amount: string; effectiveDate: string; reversed: boolean };
+const settlementKey = crypto.randomUUID();
+const firstSettlement = await authenticatedFetch(
+  `wallets/${walletId}/transactions/${transaction.id}/settlements`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'Idempotency-Key': settlementKey },
+    body: JSON.stringify({ accountId: account.id, amount: '5.00',
+      effectiveDate: '2026-12-06' }),
+  });
+if (firstSettlement.status !== 201) throw await firstSettlement.json();
+const settlement = await firstSettlement.json() as CashSettlement;
+const updatedTransaction = await authenticatedFetch(
+  `wallets/${walletId}/transactions/${transaction.id}`);
+if (!updatedTransaction.ok) throw await updatedTransaction.json();
+const afterPayment = await updatedTransaction.json() as CashTransaction;
+```
+
+As operações de estorno/edição de movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
