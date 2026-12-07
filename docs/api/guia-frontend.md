@@ -990,4 +990,15 @@ const reviseFuture = await authenticatedFetch(
 if (!reviseFuture.ok) throw await reviseFuture.json();
 ```
 
-Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia. A visão mensal será descrita quando existir no OpenAPI.
+`getMonthlyOverview` (`GET W/monthly-overview?month=YYYY-MM`) exige cookie de acesso e permissão de dono ou membro, sem CSRF. O contrato inicial retorna `plannedIncome` (receitas não canceladas pela data prevista), `plannedCashExpense` (valor total das despesas não canceladas pela data prevista) e `openCashExpense` (parte dessas despesas ainda não liquidada). Uma despesa de R$ 120,00 parcialmente paga em R$ 50,00 continua prevista em R$ 120,00 e tem R$ 70,00 em aberto. Mês inválido ou ausente retorna `400 INVALID_MONTH`, sem sessão `401 UNAUTHENTICATED`, carteira alheia `404 WALLET_NOT_FOUND`. A rota ganhará faturas, realizado, saldos e metas nas próximas tarefas.
+
+```ts
+const overviewResponse = await authenticatedFetch(
+  `wallets/${walletId}/monthly-overview?month=2027-11`);
+if (!overviewResponse.ok) throw await overviewResponse.json();
+const overview = await overviewResponse.json() as {
+  month: string; plannedIncome: string; plannedCashExpense: string;
+  openCashExpense: string };
+```
+
+Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia.

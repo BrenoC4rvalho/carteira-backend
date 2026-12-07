@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 08, S08-T02A: agregar receitas e despesas previstas de caixa.
-- Última verificação: `./mvnw -q verify` passou após S08-T01; teste de maior sobra ficou vermelho por componente ausente, depois verde com soma exata e desempate.
-- Próxima ação: escrever teste HTTP da visão mensal para previstas, saldos abertos e cancelamentos.
+- Spec 08, S08-T02B: agregar faturas pelo mês de vencimento.
+- Última verificação: `./mvnw -q verify` passou após S08-T02A; teste HTTP de previstas ficou vermelho por rota ausente, depois verde com PostgreSQL real.
+- Próxima ação: testar confirmado, aberto e projeções de fatura em mês de vencimento, sem duplicar pagamento no previsto.
 
 ## Estado das specs
 
@@ -100,8 +100,8 @@
 | S07-T06B | Concorrência e isolamento em operações de cartão | CARD-03 | S07-T06A | Concluída | Duas realocações: 200/409, histórico único e 404 cruzado; `./mvnw -q verify` passou |
 | S07-T06C | Aceites integrados CARD-01–04 | CARD-01–04 | S07-T06B | Concluída | Fevereiro, dueMonth, pagamento, reabertura e previsões; `./mvnw -q verify` passou |
 | S08-T01 | Distribuir orçamento por maior sobra em centavos | VIEW-02 | S07-T06C | Concluída | Teste puro de R$ 0,03, soma exata e desempate; `./mvnw -q verify` passou |
-| S08-T02A | Agregar receitas/despesas previstas de caixa | VIEW-01 | S08-T01 | Em andamento | Valores totais, abertos e cancelamentos |
-| S08-T02B | Agregar faturas por mês de vencimento | VIEW-01/02 | S08-T02A | Pendente | Confirmado, projeções e sem duplicar pagamentos |
+| S08-T02A | Agregar receitas/despesas previstas de caixa | VIEW-01 | S08-T01 | Concluída | Totais e saldo aberto via contrato público; `./mvnw -q verify` passou |
+| S08-T02B | Agregar faturas por mês de vencimento | VIEW-01/02 | S08-T02A | Em andamento | Confirmado, projeções e sem duplicar pagamentos |
 | S08-T02C | Agregar caixa realizado e saldos por conta | VIEW-01/02 | S08-T02B | Pendente | Efeito bancário, estornos, transferências e asOfDate |
 | S08-T02D | Consolidar seis metas e diferenças | VIEW-02 | S08-T02C | Pendente | Versão atual, confirmado, projeções e excesso permitido |
 | S08-T03 | Listar itens mensais paginados | VIEW-01 | S08-T02D | Pendente | Data/ID, uma linha por fatura e links de detalhe |

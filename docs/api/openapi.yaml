@@ -3909,6 +3909,33 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 409, code: VERSION_CONFLICT }
+  /api/v1/wallets/{walletId}/monthly-overview:
+    get:
+      operationId: getMonthlyOverview
+      summary: Read monthly planned cash totals for one wallet; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: month
+          in: query
+          required: true
+          schema: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$', example: '2027-11' }
+      responses:
+        '200':
+          description: Planned income, full cash expenses and still-open cash expense balance
+          content: { application/json: { schema: { $ref: '#/components/schemas/MonthlyOverview' } } }
+        '400':
+          description: Invalid or missing month
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: INVALID_MONTH } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '404':
+          description: Wallet inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: WALLET_NOT_FOUND } } }
 components:
   securitySchemes:
     accessCookie:
@@ -3916,6 +3943,14 @@ components:
       in: cookie
       name: ACCESS_TOKEN
   schemas:
+    MonthlyOverview:
+      type: object
+      required: [month, plannedIncome, plannedCashExpense, openCashExpense]
+      properties:
+        month: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+        plannedIncome: { type: string, description: Non-cancelled income by planned date }
+        plannedCashExpense: { type: string, description: Full non-cancelled expense by planned date }
+        openCashExpense: { type: string, description: Planned cash expense less active settlements, regardless of settlement month }
     CardDetail:
       allOf:
         - { $ref: '#/components/schemas/Card' }
