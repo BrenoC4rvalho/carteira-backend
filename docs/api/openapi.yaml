@@ -2614,7 +2614,7 @@ paths:
   /api/v1/wallets/{walletId}/transaction-series:
     post:
       operationId: createTransactionSeries
-      summary: Create a finite installment series and its pending occurrences; owner or member
+      summary: Create a finite installment or projected recurring series; owner or member
       security: [{ accessCookie: [] }]
       parameters:
         - name: walletId
@@ -2635,14 +2635,19 @@ paths:
           application/json:
             schema:
               type: object
-              required: [mode, type, description, totalAmount, count, firstDate]
+              required: [mode, type, description, firstDate]
+              description: INSTALLMENTS requires totalAmount and count; RECURRING requires amount, intervalUnit and intervalCount, with count or inclusive untilDate optional.
               properties:
-                mode: { type: string, enum: [INSTALLMENTS] }
+                mode: { type: string, enum: [INSTALLMENTS, RECURRING] }
                 type: { type: string, enum: [INCOME, EXPENSE] }
                 description: { type: string, minLength: 1, maxLength: 255 }
                 totalAmount: { type: string, example: '100.00' }
-                count: { type: integer, minimum: 1, maximum: 360 }
+                amount: { type: string, description: Amount of each recurring occurrence, example: '20.00' }
+                count: { type: integer, minimum: 1, maximum: 360, description: Required for installments; optional for recurrence }
                 firstDate: { type: string, format: date }
+                intervalUnit: { type: string, enum: [MONTH, YEAR], description: Required for recurrence }
+                intervalCount: { type: integer, minimum: 1, description: Required for recurrence }
+                untilDate: { type: string, format: date, description: Optional inclusive recurrence end }
                 goalCode: { type: string, description: Required for expenses }
                 categoryId: { type: string, format: uuid }
                 subcategoryId: { type: string, format: uuid }
@@ -2650,7 +2655,7 @@ paths:
             example: { mode: INSTALLMENTS, type: EXPENSE, description: Curso, totalAmount: '100.00', count: 3, firstDate: '2027-01-31', goalCode: KNOWLEDGE }
       responses:
         '201':
-          description: Series and all pending installments created transactionally; replay returns same body
+          description: Series with pending installments or projected recurrence; replay returns same body
           content:
             application/json:
               schema: { $ref: '#/components/schemas/TransactionSeries' }
@@ -2689,7 +2694,7 @@ paths:
   /api/v1/wallets/{walletId}/transaction-series/{seriesId}:
     get:
       operationId: getTransactionSeries
-      summary: Read a series and its installment occurrences; owner or member
+      summary: Read a series and its occurrences/projections; owner or member
       security: [{ accessCookie: [] }]
       parameters:
         - name: walletId
@@ -2702,7 +2707,7 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         '200':
-          description: Series with occurrence IDs, dates and exact decimal amounts
+          description: Series with occurrence IDs, dates and exact decimal amounts; unbounded recurrence shows first 12 projections
           content: { application/json: { schema: { $ref: '#/components/schemas/TransactionSeries' } } }
         '401':
           description: Unauthenticated
@@ -2851,10 +2856,10 @@ components:
         walletId: { type: string, format: uuid }
         description: { type: string }
         type: { type: string, enum: [INCOME, EXPENSE] }
-        mode: { type: string, enum: [INSTALLMENTS] }
-        totalAmount: { type: string }
+        mode: { type: string, enum: [INSTALLMENTS, RECURRING] }
+        totalAmount: { type: string, description: Series total for installments; amount per occurrence for recurrence }
         firstDate: { type: string, format: date }
-        count: { type: integer }
+        count: { type: [integer, 'null'] }
         version: { type: integer, format: int64 }
         occurrences:
           type: array
@@ -2862,10 +2867,11 @@ components:
             type: object
             required: [id, index, plannedDate, amount]
             properties:
-              id: { type: string, format: uuid }
+              id: { type: [string, 'null'], format: uuid, description: Null until a recurring occurrence is materialized }
               index: { type: integer, minimum: 1 }
               plannedDate: { type: string, format: date }
               amount: { type: string }
+              projected: { type: boolean }
     Category:
       type: object
       required: [id, walletId, name, archived, version]

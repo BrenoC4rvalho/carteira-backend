@@ -4,6 +4,7 @@ import br.com.carteira.IdempotencyService;
 import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -22,7 +23,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/wallets/{walletId}/transaction-series")
 class TransactionSeriesController {
 
-    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
+    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules()
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     private final TransactionSeriesService series;
     private final IdempotencyService idempotency;
     private final WalletAccess access;
@@ -40,15 +42,16 @@ class TransactionSeriesController {
             @RequestBody Request request) {
         UUID actor = (UUID) authentication.getPrincipal();
         var input = new TransactionSeriesService.Input(request.mode(), request.type(),
-                request.description(), request.totalAmount(), request.count(),
-                request.firstDate(), request.goalCode(), request.categoryId(),
+                request.description(), request.totalAmount(), request.amount(), request.count(),
+                request.firstDate(), request.intervalUnit(), request.intervalCount(),
+                request.untilDate(), request.goalCode(), request.categoryId(),
                 request.subcategoryId(), request.suggestedAccountId());
         var result = idempotency.execute(actor, walletId, "CREATE_TRANSACTION_SERIES", key,
                 json(input), () -> {
                     access.requireMember(actor, walletId);
                     access.requireActive(walletId);
                 }, () -> new IdempotencyService.Result(201,
-                        json(series.createInstallments(actor, walletId, input))));
+                        json(series.create(actor, walletId, input))));
         return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
                 .body(result.body());
     }
@@ -68,7 +71,8 @@ class TransactionSeriesController {
     }
 
     record Request(String mode, String type, String description, BigDecimal totalAmount,
-                   Integer count, LocalDate firstDate, String goalCode, UUID categoryId,
+                   BigDecimal amount, Integer count, LocalDate firstDate, String intervalUnit,
+                   Integer intervalCount, LocalDate untilDate, String goalCode, UUID categoryId,
                    UUID subcategoryId, UUID suggestedAccountId) {
     }
 }

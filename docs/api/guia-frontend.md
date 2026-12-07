@@ -625,7 +625,7 @@ const monthlyResult = await monthlyBatch.json() as typeof batch;
 
 Em `overrides`, cada elemento deve ser um objeto com `id`; `null` ou ID fora do lote retorna `422 INVALID_BATCH` sem baixa parcial. Reenvios simultâneos com a mesma chave produzem uma única baixa e a mesma resposta.
 
-`createTransactionSeries` cria parcelamento finito para dono ou membro em carteira ativa. Envie `mode: "INSTALLMENTS"`, `type`, `description`, `totalAmount` decimal, `count` (1–360), `firstDate` e `goalCode` em despesa; categoria, subcategoria e conta sugerida são opcionais, mas devem estar ativas e pertencer à carteira. O total precisa ter centavos suficientes para todas as parcelas. A primeira parcela recebe a sobra de centavos; o dia original volta após meses curtos. Todas as ocorrências são criadas como pendentes na mesma transação, sem alterar o banco. A resposta `201` contém IDs, índices, datas e valores. `getTransactionSeries` lê a mesma estrutura por `seriesId`. Erros: `400 IDEMPOTENCY_KEY_REQUIRED`/`INVALID_GOAL_CODE`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`/`SERIES_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 INVALID_SERIES`/`GOAL_REQUIRED`/`INVALID_CLASSIFICATION`/`ACCOUNT_UNAVAILABLE`.
+`createTransactionSeries` cria parcelamento finito ou recorrência para dono ou membro em carteira ativa. No modo `INSTALLMENTS`, envie `type`, `description`, `totalAmount` decimal, `count` (1–360), `firstDate` e `goalCode` em despesa. O total precisa ter centavos suficientes para todas as parcelas. A primeira parcela recebe a sobra de centavos; o dia original volta após meses curtos. Todas as parcelas são criadas como pendentes na mesma transação, sem alterar o banco. No modo `RECURRING`, envie `amount` por ocorrência, `intervalUnit` (`MONTH`/`YEAR`) e `intervalCount` positivo; `count` ou `untilDate` inclusiva limitam a série. Frequência bimestral é `MONTH/2`. A leitura projeta datas/valores sem gravar novas movimentações (`id: null`, `projected: true`); para série sem limite, a leitura inicial mostra doze projeções. Categoria, subcategoria e conta sugerida são opcionais, mas devem estar ativas e pertencer à carteira. A resposta `201` e `getTransactionSeries` contêm índices, datas e valores. Em `totalAmount`, a recorrência retorna o valor unitário, enquanto o parcelamento retorna o total contratado. Erros: `400 IDEMPOTENCY_KEY_REQUIRED`/`INVALID_GOAL_CODE`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`/`SERIES_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 INVALID_SERIES`/`GOAL_REQUIRED`/`INVALID_CLASSIFICATION`/`ACCOUNT_UNAVAILABLE`.
 
 ```ts
 const installmentBody = JSON.stringify({ mode: 'INSTALLMENTS', type: 'EXPENSE',
@@ -646,6 +646,21 @@ const installment = await installmentResponse.json() as {
 const seriesResponse = await authenticatedFetch(
   `wallets/${walletId}/transaction-series/${installment.id}`);
 if (!seriesResponse.ok) throw await seriesResponse.json();
+
+const recurringResponse = await authenticatedFetch(
+  `wallets/${walletId}/transaction-series`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify({ mode: 'RECURRING', type: 'INCOME',
+      description: 'Aluguel', amount: '20.00', firstDate: '2027-01-31',
+      intervalUnit: 'MONTH', intervalCount: 2, count: 3 }),
+  });
+if (!recurringResponse.ok) throw await recurringResponse.json();
+const recurring = await recurringResponse.json() as {
+  id: string; occurrences: Array<{ id: string | null; index: number;
+    plannedDate: string; amount: string; projected: boolean }>;
+};
 ```
 
 Recorrências abertas, edição de séries, alertas, cartões e visão mensal serão descritos quando existirem no OpenAPI.

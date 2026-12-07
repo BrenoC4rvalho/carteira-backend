@@ -511,6 +511,27 @@ class TransactionsIT {
                 UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(3);
     }
 
+    @Test
+    void recurringSeriesProjectsBimonthlyDatesWithoutWritingTransactions() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"RECURRING\","
+                + "\"type\":\"INCOME\",\"description\":\"Aluguel\","
+                + "\"amount\":\"20.00\",\"firstDate\":\"2027-01-31\","
+                + "\"intervalUnit\":\"MONTH\",\"intervalCount\":2,\"count\":3}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(created.body())
+                .results().findFirst().orElseThrow().group(1);
+        assertThat(created.body()).contains("2027-01-31", "2027-03-31", "2027-05-31",
+                "\"projected\":true");
+        assertThat(owner.get(route + "/" + series).body()).contains("2027-03-31");
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
+                + "where wallet_id = ? and series_id = ?", Integer.class,
+                UUID.fromString(wallet), UUID.fromString(series))).isZero();
+    }
+
     private static HttpResponse<String> postUnchecked(Browser browser, String route,
             String body, String key) {
         try {

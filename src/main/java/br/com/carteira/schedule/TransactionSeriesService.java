@@ -35,13 +35,12 @@ class TransactionSeriesService {
     }
 
     @Transactional
-    View createInstallments(UUID actor, UUID walletId, Input input) {
+    View create(UUID actor, UUID walletId, Input input) {
         access.requireMember(actor, walletId);
         access.requireActive(walletId);
-        if (!"INSTALLMENTS".equals(input.mode()) || input.description() == null
+        if (input.description() == null
                 || input.description().isBlank() || input.description().length() > 255
-                || input.firstDate() == null || input.totalAmount() == null
-                || input.count() == null || input.count() < 1 || input.count() > 360
+                || input.firstDate() == null
                 || (!"INCOME".equals(input.type()) && !"EXPENSE".equals(input.type()))) {
             throw invalid();
         }
@@ -49,6 +48,13 @@ class TransactionSeriesService {
                 input.categoryId(), input.subcategoryId());
         if (input.suggestedAccountId() != null) {
             accounts.requireActive(walletId, input.suggestedAccountId());
+        }
+        if ("RECURRING".equals(input.mode())) {
+            return createRecurring(actor, walletId, input);
+        }
+        if (!"INSTALLMENTS".equals(input.mode()) || input.totalAmount() == null
+                || input.count() == null || input.count() < 1 || input.count() > 360) {
+            throw invalid();
         }
         List<BigDecimal> amounts;
         try {
@@ -80,14 +86,42 @@ class TransactionSeriesService {
         return get(actor, walletId, id);
     }
 
+    private View createRecurring(UUID actor, UUID walletId, Input input) {
+        if (input.amount() == null || input.amount().signum() <= 0
+                || input.amount().scale() > 2 || input.intervalCount() == null
+                || input.intervalCount() < 1 || input.count() != null
+                && (input.count() < 1 || input.count() > 360)
+                || (!"MONTH".equals(input.intervalUnit())
+                    && !"YEAR".equals(input.intervalUnit()))
+                || input.untilDate() != null && input.untilDate().isBefore(input.firstDate())) {
+            throw invalid();
+        }
+        UUID id = UUID.randomUUID();
+        jdbc.update("insert into transaction_series (id, wallet_id, description, kind, "
+                        + "mode, amount, first_date, interval_unit, interval_count, "
+                        + "occurrence_count, until_date, goal_code, category_id, subcategory_id, "
+                        + "suggested_account_id) values (?, ?, ?, ?, 'RECURRING', ?, ?, ?, "
+                        + "?, ?, ?, ?, ?, ?, ?)",
+                id, walletId, input.description().trim(), input.type(), input.amount(),
+                input.firstDate(), input.intervalUnit(), input.intervalCount(), input.count(),
+                input.untilDate(), input.goalCode(), input.categoryId(),
+                input.subcategoryId(), input.suggestedAccountId());
+        audit.record(actor, walletId, "TRANSACTION_SERIES_CREATED", "transaction_series",
+                id, "{}");
+        return get(actor, walletId, id);
+    }
+
     View get(UUID actor, UUID walletId, UUID id) {
         access.requireMember(actor, walletId);
         List<SeriesRow> rows = jdbc.query("select description, kind, mode, amount, first_date, "
-                        + "occurrence_count, version from transaction_series "
+                        + "occurrence_count, version, interval_unit, interval_count, until_date "
+                        + "from transaction_series "
                         + "where wallet_id = ? and id = ?",
                 (rs, row) -> new SeriesRow(rs.getString(1), rs.getString(2),
                         rs.getString(3), rs.getBigDecimal(4), rs.getDate(5).toLocalDate(),
-                        rs.getInt(6), rs.getLong(7)), walletId, id);
+                        (Integer) rs.getObject(6), rs.getLong(7), rs.getString(8),
+                        rs.getInt(9), rs.getDate(10) == null ? null
+                                : rs.getDate(10).toLocalDate()), walletId, id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "SERIES_NOT_FOUND",
                     "Series not found");
@@ -97,7 +131,25 @@ class TransactionSeriesService {
                         + "planned_date, amount from cash_transaction "
                         + "where wallet_id = ? and series_id = ? order by occurrence_index",
                 (rs, number) -> new Occurrence((UUID) rs.getObject(1), rs.getInt(2),
-                        rs.getDate(3).toLocalDate(), rs.getBigDecimal(4)), walletId, id);
+                        rs.getDate(3).toLocalDate(), rs.getBigDecimal(4), false), walletId, id);
+        if ("RECURRING".equals(row.mode())) {
+            var projections = new java.util.ArrayList<Occurrence>();
+            int limit = row.count() == null ? 12 : row.count();
+            for (int index = 1; index <= limit; index++) {
+                LocalDate date = SeriesCalendar.occurrenceDate(row.firstDate(),
+                        row.intervalUnit(), row.intervalCount(), index);
+                if (row.untilDate() != null && date.isAfter(row.untilDate())) {
+                    break;
+                }
+                final int occurrenceIndex = index;
+                if (occurrences.stream().noneMatch(item -> item.index() == occurrenceIndex)) {
+                    projections.add(new Occurrence(null, index, date, row.amount(), true));
+                }
+            }
+            projections.addAll(occurrences);
+            projections.sort(java.util.Comparator.comparingInt(Occurrence::index));
+            occurrences = List.copyOf(projections);
+        }
         return new View(id, walletId, row.description(), row.type(), row.mode(),
                 row.amount(), row.firstDate(), row.count(), row.version(), occurrences);
     }
@@ -108,20 +160,23 @@ class TransactionSeriesService {
     }
 
     record Input(String mode, String type, String description, BigDecimal totalAmount,
-                 Integer count, LocalDate firstDate, String goalCode, UUID categoryId,
+                 BigDecimal amount, Integer count, LocalDate firstDate, String intervalUnit,
+                 Integer intervalCount, LocalDate untilDate, String goalCode, UUID categoryId,
                  UUID subcategoryId, UUID suggestedAccountId) {
     }
 
     record Occurrence(UUID id, int index, LocalDate plannedDate,
-                      @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount) {
+                      @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
+                      boolean projected) {
     }
 
     record View(UUID id, UUID walletId, String description, String type, String mode,
                 @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal totalAmount,
-                LocalDate firstDate, int count, long version, List<Occurrence> occurrences) {
+                LocalDate firstDate, Integer count, long version, List<Occurrence> occurrences) {
     }
 
     private record SeriesRow(String description, String type, String mode, BigDecimal amount,
-                             LocalDate firstDate, int count, long version) {
+                             LocalDate firstDate, Integer count, long version,
+                             String intervalUnit, int intervalCount, LocalDate untilDate) {
     }
 }
