@@ -3458,6 +3458,73 @@ paths:
         '404':
           description: Wallet, card or series inaccessible
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_SERIES_NOT_FOUND } } }
+  /api/v1/wallets/{walletId}/cards/{cardId}/purchase-series/{seriesId}/occurrences/{index}:
+    patch:
+      operationId: editCardPurchaseSeriesOccurrence
+      summary: Edit or cancel one predicted occurrence without affecting other indices
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: cardId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: seriesId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: index
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 360 }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"0"' }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scope, action]
+              properties:
+                scope: { type: string, enum: [THIS_ONLY] }
+                action: { type: string, enum: [EDIT, CANCEL] }
+                amount: { type: string, description: Positive BRL amount; EDIT requires amount and/or purchaseDate }
+                purchaseDate: { type: string, format: date }
+            example: { scope: THIS_ONLY, action: EDIT, amount: '35.00', purchaseDate: '2027-03-04' }
+      responses:
+        '200':
+          description: Series with updated projection and new version
+          headers:
+            ETag: { schema: { type: string, example: '"1"' } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/CardPurchaseSeries' } } }
+        '400':
+          description: Invalid index or If-Match
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: INVALID_OCCURRENCE_INDEX } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '403':
+          description: Invalid CSRF token
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 403, code: CSRF_INVALID } } }
+        '404':
+          description: Wallet, card or series inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_SERIES_NOT_FOUND } } }
+        '409':
+          description: Confirmed occurrence, stale version or archived wallet
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: CONFIRMED_OCCURRENCE } } }
+        '422':
+          description: Invalid edit action or amount
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_OCCURRENCE_EDIT } } }
   /api/v1/wallets/{walletId}/cards/{cardId}/purchase-series/{seriesId}/occurrences/{index}/confirm:
     post:
       operationId: confirmCardSeriesOccurrence

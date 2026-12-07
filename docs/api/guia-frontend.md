@@ -941,4 +941,20 @@ const confirmedPurchase = await confirmResponse.json() as {
   id: string; invoiceId: string; closingMonth: string; amount: string };
 ```
 
-Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia. Edição da série e visão mensal serão descritas quando existirem no OpenAPI.
+`editCardPurchaseSeriesOccurrence` (`PATCH W/cards/{cardId}/purchase-series/{seriesId}/occurrences/{index}`) aplica exceção `scope: "THIS_ONLY"` a uma previsão. `action: "EDIT"` exige `amount` positivo e/ou `purchaseDate`; `action: "CANCEL"` marca apenas o índice como `CANCELLED`, sem criar cobrança nem afetar limite. O corpo não altera outros índices. Requer membro ou dono, cookie de acesso, CSRF e `If-Match` forte da versão da série; retorna a série atualizada e novo `ETag`. Ocorrência já confirmada retorna `409 CONFIRMED_OCCURRENCE`; versão antiga `409 VERSION_CONFLICT`; índice inválido `400 INVALID_OCCURRENCE_INDEX`; corpo inválido `422 INVALID_OCCURRENCE_EDIT`; sem sessão `401`, sem CSRF `403`, ID alheio `404 CARD_SERIES_NOT_FOUND`, carteira arquivada `409 WALLET_ARCHIVED`.
+
+```ts
+const editForecast = await authenticatedFetch(
+  `wallets/${walletId}/cards/${card.id}/purchase-series/`
+    + `${purchaseSeries.id}/occurrences/2`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'If-Match': '"0"' },
+    body: JSON.stringify({ scope: 'THIS_ONLY', action: 'EDIT',
+      amount: '35.00', purchaseDate: '2027-03-04' }),
+  });
+if (!editForecast.ok) throw await editForecast.json();
+const seriesVersion = editForecast.headers.get('ETag');
+```
+
+Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia. Revisões futuras da série e visão mensal serão descritas quando existirem no OpenAPI.

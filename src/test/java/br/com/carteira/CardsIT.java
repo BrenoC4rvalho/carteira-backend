@@ -408,6 +408,47 @@ class CardsIT {
                 Integer.class, UUID.fromString(series))).isEqualTo(2);
     }
 
+    @Test
+    void individualCardSeriesExceptionsDoNotChangeConfirmedOccurrences() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        String series = id(owner.post(route + "/purchase-series",
+                "{\"mode\":\"RECURRING\",\"description\":\"Streaming\","
+                        + "\"amount\":\"30.00\",\"firstDate\":\"2027-02-02\","
+                        + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1,"
+                        + "\"count\":3,\"goalCode\":\"COMFORT\"}").body());
+        String seriesRoute = route + "/purchase-series/" + series;
+        owner.csrf();
+        var changed = owner.patch(seriesRoute + "/occurrences/2",
+                "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\","
+                        + "\"amount\":\"35.00\",\"purchaseDate\":\"2027-03-04\"}",
+                "\"0\"");
+        assertThat(changed.statusCode()).as(changed.body()).isEqualTo(200);
+        assertThat(changed.body()).contains("\"version\":1", "2027-03-04",
+                "\"amount\":\"35.00\"");
+        owner.csrf();
+        var cancelled = owner.patch(seriesRoute + "/occurrences/3",
+                "{\"scope\":\"THIS_ONLY\",\"action\":\"CANCEL\"}", "\"1\"");
+        assertThat(cancelled.statusCode()).as(cancelled.body()).isEqualTo(200);
+        assertThat(cancelled.body()).contains("\"status\":\"CANCELLED\"");
+        owner.csrf();
+        assertThat(owner.post(seriesRoute + "/occurrences/3/confirm", "{}")
+                .statusCode()).isEqualTo(409);
+        owner.csrf();
+        assertThat(owner.post(seriesRoute + "/occurrences/1/confirm", "{}")
+                .statusCode()).isEqualTo(201);
+        owner.csrf();
+        assertThat(owner.patch(seriesRoute + "/occurrences/1",
+                "{\"scope\":\"THIS_ONLY\",\"action\":\"CANCEL\"}", "\"3\"")
+                .statusCode()).isEqualTo(409);
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",

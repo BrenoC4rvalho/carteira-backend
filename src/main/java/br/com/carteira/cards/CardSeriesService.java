@@ -2,6 +2,7 @@ package br.com.carteira.cards;
 
 import br.com.carteira.ApiException;
 import br.com.carteira.AuditService;
+import br.com.carteira.VersionGuard;
 import br.com.carteira.budget.ClassificationAccess;
 import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.annotation.JsonFormat;
@@ -99,6 +100,14 @@ class CardSeriesService {
                 (rs, number) -> new Confirmed(rs.getInt(1), (UUID) rs.getObject(2)),
                 walletId, seriesId);
         charges.forEach(charge -> confirmed.put(charge.index(), charge.purchaseId()));
+        Map<Integer, ExceptionRow> exceptions = new HashMap<>();
+        List<ExceptionRow> edits = jdbc.query("select occurrence_index, amount, "
+                        + "purchase_date, cancelled from card_series_exception "
+                        + "where wallet_id = ? and series_id = ?",
+                (rs, number) -> new ExceptionRow(rs.getInt(1), rs.getBigDecimal(2),
+                        rs.getDate(3) == null ? null : rs.getDate(3).toLocalDate(),
+                        rs.getBoolean(4)), walletId, seriesId);
+        edits.forEach(edit -> exceptions.put(edit.index(), edit));
         if (from != null && to != null && from.isAfter(to)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_SERIES_RANGE",
                     "From must not follow to");
@@ -106,23 +115,30 @@ class CardSeriesService {
         int max = row.count() == null ? 360 : row.count();
         List<Occurrence> occurrences = new ArrayList<>();
         for (int index = 1; index <= max; index++) {
-            LocalDate date = date(row.firstDate(), row.intervalUnit(),
+            LocalDate baseDate = date(row.firstDate(), row.intervalUnit(),
                     row.intervalCount(), index);
-            if (row.untilDate() != null && date.isAfter(row.untilDate())) {
+            if (row.untilDate() != null && baseDate.isAfter(row.untilDate())) {
                 break;
             }
             if (to == null && row.count() == null && index > 12) {
                 break;
             }
+            ExceptionRow edit = exceptions.get(index);
+            LocalDate date = edit == null || edit.purchaseDate() == null
+                    ? baseDate : edit.purchaseDate();
             if (from != null && date.isBefore(from)) {
                 continue;
             }
             if (to != null && date.isAfter(to)) {
-                break;
+                continue;
             }
             UUID purchaseId = confirmed.get(index);
-            occurrences.add(new Occurrence(index, date, row.amount().setScale(2),
-                    purchaseId == null ? "PREDICTED" : "CONFIRMED", purchaseId,
+            BigDecimal amount = edit == null || edit.amount() == null
+                    ? row.amount() : edit.amount();
+            String status = purchaseId != null ? "CONFIRMED"
+                    : edit != null && edit.cancelled() ? "CANCELLED" : "PREDICTED";
+            occurrences.add(new Occurrence(index, date, amount.setScale(2),
+                    status, purchaseId,
                     seriesId + ":" + index));
         }
         return new View(seriesId, cardId, row.description(), row.mode(),
@@ -176,8 +192,16 @@ class CardSeriesService {
             throw new ApiException(HttpStatus.CONFLICT, "OCCURRENCE_ALREADY_CONFIRMED",
                     "Occurrence already has a confirmed purchase");
         }
+        Occurrence occurrence = get(actor, walletId, cardId, seriesId,
+                null, LocalDate.MAX).occurrences().stream()
+                .filter(item -> item.index() == index).findFirst().orElseThrow();
+        if ("CANCELLED".equals(occurrence.status())) {
+            throw new ApiException(HttpStatus.CONFLICT, "OCCURRENCE_CANCELLED",
+                    "Cancelled occurrence cannot be confirmed");
+        }
         CardPurchaseService.Purchase purchase = purchases.create(actor, walletId, cardId,
-                new CardPurchaseService.Input(row.description(), row.amount(), date,
+                new CardPurchaseService.Input(row.description(), occurrence.amount(),
+                        occurrence.purchaseDate(),
                         row.goalCode(), row.categoryId(), row.subcategoryId(), 1));
         jdbc.update("update card_purchase set series_id = ?, occurrence_index = ? "
                         + "where wallet_id = ? and id = ?",
@@ -187,6 +211,74 @@ class CardSeriesService {
         audit.record(actor, walletId, "CARD_OCCURRENCE_CONFIRMED",
                 "card_purchase_series", seriesId, "{}");
         return purchase;
+    }
+
+    @Transactional
+    View editOccurrence(UUID actor, UUID walletId, UUID cardId, UUID seriesId,
+            int index, String ifMatch, OccurrenceEdit edit) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        List<UUID> cards = jdbc.query("select id from payment_card where wallet_id = ? "
+                        + "and id = ? for update", (rs, number) -> (UUID) rs.getObject(1),
+                walletId, cardId);
+        if (cards.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "CARD_NOT_FOUND", "Card not found");
+        }
+        List<Row> rows = jdbc.query("select description, mode, amount, first_date, "
+                        + "interval_unit, interval_count, occurrence_count, until_date, "
+                        + "goal_code, category_id, subcategory_id, version "
+                        + "from card_purchase_series where wallet_id = ? and card_id = ? "
+                        + "and id = ? for update",
+                (rs, number) -> new Row(rs.getString(1), rs.getString(2),
+                        rs.getBigDecimal(3), rs.getDate(4).toLocalDate(), rs.getString(5),
+                        rs.getInt(6), rs.getObject(7, Integer.class),
+                        rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate(),
+                        rs.getString(9), (UUID) rs.getObject(10),
+                        (UUID) rs.getObject(11), rs.getLong(12)),
+                walletId, cardId, seriesId);
+        if (rows.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "CARD_SERIES_NOT_FOUND",
+                    "Card purchase series not found");
+        }
+        Row row = rows.getFirst();
+        VersionGuard.check(ifMatch, row.version());
+        if (index < 1 || index > 360 || row.count() != null && index > row.count()
+                || row.untilDate() != null && date(row.firstDate(), row.intervalUnit(),
+                    row.intervalCount(), index).isAfter(row.untilDate())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_OCCURRENCE_INDEX",
+                    "Occurrence index is outside the series");
+        }
+        if (edit == null || !"THIS_ONLY".equals(edit.scope())
+                || !("EDIT".equals(edit.action()) || "CANCEL".equals(edit.action()))
+                || "EDIT".equals(edit.action()) && edit.amount() == null
+                    && edit.purchaseDate() == null
+                || edit.amount() != null && (edit.amount().signum() <= 0
+                    || edit.amount().scale() > 2)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_OCCURRENCE_EDIT",
+                    "Provide a valid individual edit or cancellation");
+        }
+        Integer confirmed = jdbc.queryForObject("select count(*) from card_purchase "
+                        + "where wallet_id = ? and series_id = ? and occurrence_index = ?",
+                Integer.class, walletId, seriesId, index);
+        if (confirmed != null && confirmed > 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "CONFIRMED_OCCURRENCE",
+                    "Confirmed occurrence cannot be changed by series edit");
+        }
+        jdbc.update("insert into card_series_exception (wallet_id, series_id, "
+                        + "occurrence_index, amount, purchase_date, cancelled) "
+                        + "values (?, ?, ?, ?, ?, ?) "
+                        + "on conflict (wallet_id, series_id, occurrence_index) do update "
+                        + "set amount = coalesce(excluded.amount, card_series_exception.amount), "
+                        + "purchase_date = coalesce(excluded.purchase_date, "
+                        + "card_series_exception.purchase_date), "
+                        + "cancelled = excluded.cancelled, updated_at = now()",
+                walletId, seriesId, index, edit.amount(), edit.purchaseDate(),
+                "CANCEL".equals(edit.action()));
+        jdbc.update("update card_purchase_series set version = version + 1 "
+                        + "where wallet_id = ? and id = ?", walletId, seriesId);
+        audit.record(actor, walletId, "CARD_OCCURRENCE_EDITED",
+                "card_purchase_series", seriesId, "{}");
+        return get(actor, walletId, cardId, seriesId, null, null);
     }
 
     CardPurchaseService.Purchase confirmForecast(UUID actor, UUID walletId,
@@ -230,6 +322,10 @@ class CardSeriesService {
                  UUID subcategoryId) {
     }
 
+    record OccurrenceEdit(String scope, String action, BigDecimal amount,
+                          LocalDate purchaseDate) {
+    }
+
     record Occurrence(int index, LocalDate purchaseDate,
                       @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
                       String status, UUID purchaseId, String forecastId) {
@@ -249,5 +345,9 @@ class CardSeriesService {
     }
 
     private record Confirmed(int index, UUID purchaseId) {
+    }
+
+    private record ExceptionRow(int index, BigDecimal amount, LocalDate purchaseDate,
+                                boolean cancelled) {
     }
 }
