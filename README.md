@@ -18,6 +18,8 @@ curl -fsS http://127.0.0.1:8080/actuator/health/readiness
 
 O Compose mantém os dados no volume nomeado `postgres_data`, não publica a porta do PostgreSQL e usa a senha *somente de desenvolvimento* em `docker/dev-postgres-password.txt`. Não use esse arquivo em produção. O `./mvnw verify` inclui Checkstyle, testes unitários, testes de integração com Postgres real, verificação modular e o teste de cobertura das rotas pelo [OpenAPI](docs/api/openapi.yaml). O [guia do frontend](docs/api/guia-frontend.md) contém autenticação, CSRF, chamadas TypeScript, respostas e erros. Não há CORS aberto por padrão; em desenvolvimento use frontend no mesmo domínio/proxy, ou configure uma origem específica antes de expor a API.
 
+Depois de `docker build -t carteira-api:local .`, rode `bash docker/smoke.sh` para testar em um projeto Compose temporário: readiness, cadastro/login, carteira, conta, movimentação, recriação da API, reinício do banco com o mesmo volume e restauração de dump em banco isolado. O script remove somente o projeto e o volume temporários que criou; não usa o volume do seu Compose de desenvolvimento.
+
 ## Produção
 
 Use uma imagem publicada e identificada por tag imutável ou digest. O pipeline constrói e testa a imagem localmente; a publicação no registry depende das credenciais e do endereço do projeto. A API espera um proxy HTTPS no mesmo host, encaminhando para `127.0.0.1:8080`. O serviço não confia em `Forwarded`/`X-Forwarded-*` por padrão; não permita acesso externo direto à porta HTTP. O PostgreSQL não tem porta publicada. Os cookies de autenticação são `Secure` no perfil `prod`.

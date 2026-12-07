@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 09, S09-T06: smoke Compose, persistência e backup.
-- Última verificação: `./mvnw -q verify` passou após S09-T05; teste de correlação vermelho por classe ausente, verde após filtro; README cobre deploy, backup, restauração e rollback.
-- Próxima ação: ampliar o smoke para recriação da API, reinício do Postgres com volume e restauração isolada.
+- Todas as Specs 01–09 foram implementadas. Nenhuma tarefa ativa.
+- Última verificação: `./mvnw -q verify`, `docker build -t carteira-api:local .` e `bash docker/smoke.sh` passaram no fechamento da Spec 09. O smoke recriou a API, reiniciou o Postgres com o mesmo volume e restaurou dump custom em banco isolado.
+- Próxima ação: publicar imagem por tag imutável/digest quando houver registry e seguir o README para deploy; commits e tags permanecem locais.
 
 ## Estado das specs
 
@@ -18,7 +18,7 @@
 | 06 | Concluída | SER-01/02/03/04; `./mvnw -q verify` passou; tag `spec-06` após commit de fechamento |
 | 07 | Concluída | CARD-01–04; `./mvnw -q verify` passou; tag `spec-07` após commit de fechamento |
 | 08 | Concluída | VIEW-01/02, cenário integrado e recorrências de caixa; `./mvnw -q verify` passou; tag `spec-08` após o commit de fechamento |
-| 09 | Em andamento | Docker, CI e deploy planejados abaixo |
+| 09 | Concluída | OPS-01–03; full verify, build, Compose smoke, produção Secure/loopback/segredos; tag `spec-09` após commit de fechamento |
 
 ## Tarefas por spec
 
@@ -112,7 +112,7 @@
 | S09-T03 | Produção com secrets e HTTPS | OPS-03 | S09-T02 | Concluída | Teste vermelho de configuração, verde; Compose prod healthy, segredos em arquivos, `./mvnw -q verify` passou |
 | S09-T04 | CI de verificação, imagem e smoke | OPS-01 | S09-T03 | Concluída | Smoke vermelho por serialização `LocalDate`, verde após dependência runtime; pipeline com verify/build/smoke |
 | S09-T05 | Guia de operação e recuperação | OPS-03 | S09-T04 | Concluída | README, correlação segura, OpenAPI/guia e `./mvnw -q verify` |
-| S09-T06 | Smoke Compose, persistência e backup | OPS-01–03 | S09-T05 | Em andamento | API, volume, readiness e restauração isolada |
+| S09-T06 | Smoke Compose, persistência e backup | OPS-01–03 | S09-T05 | Concluída | `pg_restore` ausente no script antes da extensão, smoke passou após recriação/reinício/backup |
 
 ## Entregas verificadas
 
@@ -177,6 +177,12 @@
 - S07-T01C1/CARD-02 parcial: `CardsIT` falhou no PATCH ainda inexistente; passou após edição transacional com `If-Match`, nome/limite imediato e nova versão. 1000,00→1500,00 atualiza `availableLimit` sem compra, repetição com versão antiga retorna 409. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
+
+- S08-T04/VIEW-01: `IntegratedScenarioIT` percorreu login/CSRF, duas carteiras, importação, transferências, lotes idempotentes, duas baixas, cartão parcelado, realocação, fatura parcial, alerta único e rollback de lote cruzado. PostgreSQL Testcontainers passou.
+- S08-T05/VIEW-02: recorrências de caixa ausentes produziram teste vermelho; projeção por contrato público do módulo de séries entrou nos totais, metas e itens sem duplicar materializações. `./mvnw -q verify` passou e a tag local `spec-08` foi criada.
+- S09-T01–03/OPS-01/03: Dockerfile multi-stage Java 21 com usuário 10001, Compose com Postgres 17.12 e volume, readiness com banco, perfil de produção com HTTPS obrigatório, chave JWT de arquivo e cookies Secure. `docker compose config --quiet`, stack dev e stack prod healthy passaram; produção não publica Postgres nem senha por variável de ambiente.
+- S09-T04–06/OPS-01–03: CI faz verify, valida Compose, build e smoke. Smoke inicialmente falhou no runtime por módulo Jackson `LocalDate` ausente e passou após correção. O cenário final confirmou dados após recriação da API e reinício do Postgres, e `pg_restore` em `carteira_restore` preservou a movimentação. `./mvnw -q verify`, build da imagem e smoke final passaram.
+- Sem bloqueios pendentes. Imagem não foi publicada em registry; a publicação depende do destino/credenciais do projeto, fora do escopo local solicitado.
 
 - Pacote Java `br.com.carteira`; Spring Boot 4.0.10 e Spring Modulith 2.0.10.
 - Maven Central só está acessível por comando escalado neste ambiente; o download de Modulith 2.0.10 foi comprovado.
