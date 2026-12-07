@@ -75,6 +75,20 @@ class TransactionsIT {
                 .doesNotContain("Salário");
 
         owner.csrf();
+        String differentCategory = id(owner.post("wallets/" + wallet + "/categories",
+                "{\"name\":\"Transporte\"}").body());
+        owner.csrf();
+        var wrongParent = owner.post(route, "{\"description\":\"Invalida\","
+                + "\"type\":\"EXPENSE\",\"amount\":\"10.00\","
+                + "\"plannedDate\":\"" + date + "\",\"goalCode\":\"COMFORT\","
+                + "\"categoryId\":\"" + differentCategory + "\","
+                + "\"subcategoryId\":\"" + subcategory + "\"}");
+        assertThat(wrongParent.statusCode()).as(wrongParent.body()).isEqualTo(422);
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
+                + "where wallet_id = ?", Integer.class, UUID.fromString(wallet)))
+                .isEqualTo(2);
+
+        owner.csrf();
         String foreignWallet = id(owner.post("wallets", "{\"name\":\"Outra\"}").body());
         owner.csrf();
         var invalid = owner.post("wallets/" + foreignWallet + "/transactions",

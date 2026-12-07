@@ -127,6 +127,47 @@ class WalletAccessIT {
         assertThat(alice.get("wallets?includeArchived=true").body()).contains(walletId);
     }
 
+    @Test
+    void memberOfSecondWalletCanOperateButCannotAdministerFourResources() throws Exception {
+        UUID aliceId = createUser();
+        UUID bobId = createUser();
+        Browser alice = login(aliceId);
+        Browser bob = login(bobId);
+        Browser stranger = login(createUser());
+        String owned = id(alice.post("wallets", "{\"name\":\"Alice\"}").body());
+        String shared = id(bob.post("wallets", "{\"name\":\"Bob\"}").body());
+        assertThat(alice.get("wallets/" + owned).statusCode()).isEqualTo(200);
+        bob.csrf();
+        assertThat(bob.postWithVersion("wallets/" + shared + "/members",
+                "{\"email\":\"" + aliceId + "@example.test\"}", "\"0\"")
+                .statusCode()).isEqualTo(201);
+        assertThat(stranger.get("wallets/" + shared).statusCode()).isEqualTo(404);
+
+        alice.csrf();
+        var opened = alice.postWithKey("wallets/" + shared + "/bank-accounts",
+                "{\"name\":\"Zero\",\"openingBalance\":\"0.00\","
+                        + "\"confirmOpening\":true}");
+        assertThat(opened.statusCode()).as(opened.body()).isEqualTo(201);
+        String account = id(opened.body());
+        alice.csrf();
+        assertThat(alice.deleteWithVersion("wallets/" + shared, "\"1\"")
+                .statusCode()).isEqualTo(403);
+        alice.csrf();
+        assertThat(alice.deleteWithVersion("wallets/" + shared + "/bank-accounts/"
+                + account, "\"0\"").statusCode()).isEqualTo(403);
+        alice.csrf();
+        assertThat(alice.putWithVersion("wallets/" + shared + "/budget/targets",
+                "{\"targets\":[]}", "\"0\"").statusCode()).isEqualTo(403);
+        alice.csrf();
+        assertThat(alice.post("wallets/" + shared + "/categories",
+                "{\"name\":\"Negada\"}").statusCode()).isEqualTo(403);
+    }
+
+    private static String id(String json) {
+        return Pattern.compile("\"id\":\"([^\"]+)\"").matcher(json).results()
+                .findFirst().orElseThrow().group(1);
+    }
+
     private UUID createUser() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
@@ -183,6 +224,25 @@ class WalletAccessIT {
                     .header("X-XSRF-TOKEN", csrf)
                     .header("If-Match", version)
                     .POST(HttpRequest.BodyPublishers.ofString(json)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> postWithKey(String path, String json) throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("Content-Type", "application/json")
+                    .header("X-XSRF-TOKEN", csrf)
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .POST(HttpRequest.BodyPublishers.ofString(json)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> putWithVersion(String path, String json, String version)
+                throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("Content-Type", "application/json")
+                    .header("X-XSRF-TOKEN", csrf)
+                    .header("If-Match", version)
+                    .PUT(HttpRequest.BodyPublishers.ofString(json)).build(),
                     HttpResponse.BodyHandlers.ofString());
         }
 

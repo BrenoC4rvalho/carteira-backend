@@ -2,20 +2,20 @@
 
 ## Em andamento
 
-- Spec 05, S05-T04D: revisar aceites TX-03/TX-04 e integração com séries da Spec 06.
-- Última verificação: `./mvnw -q verify` passou após S05-T04C, incluindo reenvio simultâneo e entrada inválida.
-- Próxima ação: cobrir os aceites cruzados das Specs 02/03, marcar tags aptas e iniciar modelagem de séries.
+- Spec 06, S06-T01: esquema e calendário de séries; integração da materialização com lote mensal pendente.
+- Última verificação: `./mvnw -q verify` passou após S05-T04D, incluindo AUTH-02 e BUD-03 com PostgreSQL real.
+- Próxima ação: registrar tags locais `spec-02`/`spec-03` e implementar S06-T01 com TDD.
 
 ## Estado das specs
 
 | Spec | Estado | Evidência ou próximo passo |
 | --- | --- | --- |
 | 01 | Concluída | ARQ-01–03; `./mvnw -q verify` passou; tag `spec-01` após o commit de fechamento |
-| 02 | Em andamento | Fluxos de autenticação e carteira implementados; aceites cruzados dependem das próximas specs |
-| 03 | Em andamento | Metas/categorias/importação implementadas; BUD-03 exige teste de despesa com subcategoria na Spec 05 antes da tag |
+| 02 | Concluída | AUTH-01/02/03, incluindo matriz de quatro restrições em B; tag `spec-02` após checkpoint |
+| 03 | Concluída | BUD-01/02/03, incluindo vínculo de subcategoria com categoria; tag `spec-03` após checkpoint |
 | 04 | Concluída | ACC-01/02/03; `./mvnw -q verify` após baixa com conta sugerida arquivada; tag `spec-04` após commit S05-T02A |
-| 05 | Em andamento | Lote mensal e concorrência implementados; faltam aceites cruzados TX-03/TX-04 |
-| 06 | Pendente | Recorrências, parcelas e alertas |
+| 05 | Em andamento | TX-01/02/03/04 parciais; materialização de séries para lote mensal depende da Spec 06 |
+| 06 | Em andamento | S06-T01: calendário e séries; tarefas abaixo serão decompostas antes da implementação |
 | 07 | Pendente | Cartões e faturas |
 | 08 | Pendente | Visão mensal e cenário integrado |
 | 09 | Pendente | Docker, CI e deploy |
@@ -60,7 +60,14 @@
 | S05-T04A | Lote explícito por IDs | TX-03 (lote) | S05-T03B2 | Concluída | HTTP, locks ordenados e idempotência |
 | S05-T04B | Lote por mês/tipo | TX-03 (mês) | S05-T04A | Concluída | HTTP, mês vazio e parcial |
 | S05-T04C | Concorrência e reenvio de lotes | TX-03/04 | S05-T04B | Concluída | HTTP paralelo, uma baixa e sem estouro de saldo |
-| S05-T04D | Aceites cruzados e vínculo com séries | TX-03/04 | S05-T04C | Em andamento | AUTH-02, BUD-03 e revisão de integração |
+| S05-T04D | Aceites cruzados AUTH-02/BUD-03 | AUTH-02/BUD-03 | S05-T04C | Concluída | HTTP multiusuário, FK lógica de subcategoria |
+| S05-T04E | Integrar lote mensal à materialização de séries | TX-03/SER-03 | S06-T03 | Pendente | Lote encontra projeção e evita efeito antecipado |
+| S06-T01 | Esquema, índice e calendário de séries | SER-01 | S05-T04D | Em andamento | Centavos, datas âncora e restrição de unicidade |
+| S06-T02 | Criar e ler séries finitas e recorrentes | SER-01 | S06-T01 | Pendente | API, projeções e idempotência |
+| S06-T03 | Materialização finita/projetada e concorrência | SER-03 | S06-T02 | Pendente | Uma ocorrência por índice, sem caixa antecipado |
+| S06-T04 | Exceções e revisões por escopo | SER-02 | S06-T03 | Pendente | Versão, passadas e protegidas |
+| S06-T05 | Aumentos e alertas ativos | SER-04 | S06-T04 | Pendente | Vigência, relógio, revisão e histórico |
+| S06-T06 | Processamento diário idempotente | SER-03/04 | S06-T05 | Pendente | Retomada por carteira e blocos limitados |
 
 ## Entregas verificadas
 
@@ -100,6 +107,7 @@
 - S05-T04A/TX-03 parcial: `TransactionsIT` falhou inicialmente na rota de lote inexistente; passou após seleção por IDs com lock ordenado e baixa integral de cada saldo aberto. Dois itens de 30/40 geram total 70, repetição da mesma chave não duplica e ID de receita em lote de despesa recebe 422 sem efeito novo. `./mvnw -q verify` passou com OpenAPI e guia.
 - S05-T04B/TX-03 parcial: `TransactionsIT` falhou inicialmente com `422 INVALID_BATCH` no seletor mensal; passou após seleção pelo mês da data prevista com bloqueio de linhas ordenado. Item parcial de 40 com 10 já pagos quita apenas 30; mês com 30 pendentes totaliza 60; mês vazio responde zero sem conta. `./mvnw -q verify` passou com OpenAPI e guia.
 - S05-T04C/TX-03/04 parcial: `TransactionsIT` confirmou que duas requisições simultâneas com a mesma chave retornam a mesma resposta e criam só uma baixa. O teste falhou inicialmente com `401 UNAUTHENTICATED` para elemento `null` em `overrides`; depois da validação no controlador retorna `422 INVALID_BATCH` sem efeito bancário adicional. `./mvnw -q verify` passou com OpenAPI e guia.
+- S05-T04D/AUTH-02/BUD-03: `WalletAccessIT` confirma Alice dona de A e membro de B, criação de conta em B, 403 nas quatro operações de dono e 404 para estranho. `TransactionsIT` confirma 422 sem novo item quando subcategoria pertence a outra categoria da mesma carteira; o caso de outra carteira já existia. `./mvnw -q verify` passou com PostgreSQL real.
 
 ## Decisões e bloqueios
 
