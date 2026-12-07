@@ -684,6 +684,8 @@ Para parcelamento, `changeTransactionSeriesOccurrence` aceita `scope: "THIS_ONLY
 
 Para recalcular parcelas futuras, envie `scope: "THIS_AND_FUTURE"`, `action: "EDIT"` e `futureTotalAmount` (novo total explícito das parcelas não canceladas e não liquidadas a partir do índice). O backend reparte em centavos, dando sobras aos primeiros índices elegíveis. Exemplo: 70,01 entre duas parcelas vira 35,01 e 35,00. Parcelas anteriores ou já pagas não mudam, e `totalAmount` da série continua representando o valor contratado original. Um índice pivô já passado ou total insuficiente retorna `422 INVALID_SERIES`.
 
+Se alguma parcela futura já tiver uma baixa ativa, ela não participa do novo total. O `200` lista seu ID em `protectedOccurrenceIds`, preserva seu valor e não altera o diário bancário; o novo total é dividido apenas entre as demais parcelas elegíveis.
+
 ```ts
 const exceptionResponse = await authenticatedFetch(
   `wallets/${walletId}/transaction-series/${recurring.id}/occurrences/2`, {

@@ -888,6 +888,44 @@ class TransactionsIT {
                 UUID.fromString(series))).isEqualByComparingTo("70.01");
     }
 
+    @Test
+    void paidInstallmentIsExcludedAndReportedDuringFutureRedistribution() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"100.00\","
+                        + "\"confirmOpening\":true}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"INSTALLMENTS\","
+                + "\"type\":\"EXPENSE\",\"description\":\"Curso\","
+                + "\"totalAmount\":\"100.00\",\"count\":3,"
+                + "\"firstDate\":\"2027-01-31\",\"goalCode\":\"KNOWLEDGE\"}");
+        String series = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(created.body())
+                .results().findFirst().orElseThrow().group(1);
+        String paid = jdbc.queryForObject("select id from cash_transaction "
+                + "where series_id = ? and occurrence_index = 2", String.class,
+                UUID.fromString(series));
+        owner.csrf();
+        var settlement = owner.post("wallets/" + wallet + "/transactions/" + paid
+                + "/settlements", "{\"accountId\":\"" + account
+                + "\",\"amount\":\"10.00\",\"effectiveDate\":\"" + today + "\"}");
+        assertThat(settlement.statusCode()).as(settlement.body()).isEqualTo(201);
+        owner.csrf();
+        var edited = owner.patch(route + "/" + series + "/occurrences/1",
+                "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\","
+                        + "\"futureTotalAmount\":\"60.01\"}", "\"0\"");
+        assertThat(edited.statusCode()).as(edited.body()).isEqualTo(200);
+        assertThat(edited.body()).contains("\"protectedOccurrenceIds\":[\"" + paid
+                + "\"]", "\"index\":1,", "\"amount\":\"30.01\"")
+                .contains("\"index\":2,", "\"amount\":\"33.33\"")
+                .contains("\"index\":3,", "\"amount\":\"30.00\"");
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
+                .body()).contains("90.00");
+    }
+
     private static HttpResponse<String> postUnchecked(Browser browser, String route,
             String body, String key) {
         try {

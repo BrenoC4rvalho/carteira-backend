@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 06, S06-T04C3: proteger parcelas liquidadas na redistribuição.
-- Última verificação: `./mvnw -q verify` passou após S06-T04C2, incluindo redistribuição exata de centavos.
-- Próxima ação: testar parcela futura já paga durante redistribuição e retorno dos IDs preservados.
+- Spec 06, S06-T05: aumento programado e alertas ativos.
+- Última verificação: `./mvnw -q verify` passou após S06-T04C3, incluindo proteção de parcela parcialmente paga.
+- Próxima ação: decompor alertas em migração, regra de vigência, GET e processamento diário; começar pelo aumento por índice.
 
 ## Estado das specs
 
@@ -75,8 +75,8 @@
 | S06-T04B3 | Proteger ocorrências passadas/liquidadas | SER-02 | S06-T04B2 | Concluída | IDs protegidos e edição futura segura |
 | S06-T04C1 | Cancelar parcela individual | SER-02 | S06-T04B3 | Concluída | Índice preservado, previsão removida |
 | S06-T04C2 | Repartir total futuro elegível | SER-02 | S06-T04C1 | Concluída | Centavos e total contratado histórico |
-| S06-T04C3 | Proteger parcelas liquidadas | SER-02 | S06-T04C2 | Em andamento | Saldo e diário preservados |
-| S06-T05 | Aumentos e alertas ativos | SER-04 | S06-T04C3 | Pendente | Vigência, relógio, revisão e histórico |
+| S06-T04C3 | Proteger parcelas liquidadas | SER-02 | S06-T04C2 | Concluída | Saldo e diário preservados |
+| S06-T05 | Aumentos e alertas ativos | SER-04 | S06-T04C3 | Em andamento | Vigência, relógio, revisão e histórico |
 | S06-T06 | Processamento diário idempotente | SER-03/04 | S06-T05 | Pendente | Retomada por carteira e blocos limitados |
 
 ## Entregas verificadas
@@ -131,6 +131,7 @@
 - S06-T04B3/SER-02 parcial: `TransactionsIT` falhou porque a revisão não informava IDs protegidos; passou após a resposta incluir `protectedOccurrenceIds` para ocorrências passadas ou liquidadas. O teste liquidou a primeira, revisou a série a partir dela e confirmou valor original 20,00, ID protegido e 30,00 na próxima. `./mvnw -q verify` passou com OpenAPI e guia.
 - S06-T04C1/SER-02 parcial: `TransactionsIT` falhou com 422 ao cancelar parcela; a primeira implementação retornou 500 por violar o par obrigatório `cancelled_at`/`cancellation_date`, corrigido no mesmo ciclo. O índice 2 fica `cancelled: true`, índices 1/3 continuam, total contratado 100,00 preservado e somente duas parcelas ativas restam. `./mvnw -q verify` passou com OpenAPI e guia.
 - S06-T04C2/SER-02 parcial: `TransactionsIT` falhou com 422 ao pedir redistribuição; passou após repartir `futureTotalAmount` somente entre parcelas futuras ativas e não pagas, sob lock. 70,01 nos índices 2/3 vira 35,01/35,00; índice 1 fica 33,34 e total contratado histórico permanece 100,00. `./mvnw -q verify` passou com OpenAPI e guia.
+- S06-T04C3/SER-02 parcial: `TransactionsIT` falhou porque o rateio não identificava parcela já parcialmente paga; passou após retornar seu ID em `protectedOccurrenceIds`, mantendo valor 33,33 e diário bancário 90,00. 60,01 foi dividido somente entre índices 1/3 como 30,01/30,00. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
 

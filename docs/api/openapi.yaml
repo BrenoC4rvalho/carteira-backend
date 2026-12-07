@@ -2770,7 +2770,7 @@ paths:
             example: { scope: THIS_ONLY, action: EDIT, amount: '25.00', plannedDate: '2027-02-15' }
       responses:
         '200':
-          description: Updated series view and new ETag; cancelled installment retains its index, with cancelled true
+          description: Updated series view and new ETag; cancelled installment retains its index, and redistribution reports paid protected IDs
           headers:
             ETag: { schema: { type: string, example: '"1"' } }
           content: { application/json: { schema: { $ref: '#/components/schemas/TransactionSeries' } } }

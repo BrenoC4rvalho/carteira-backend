@@ -266,7 +266,14 @@ class TransactionSeriesService {
                         + "where wallet_id = ? and id = ?", walletId, seriesId);
         audit.record(actor, walletId, "INSTALLMENTS_REDISTRIBUTED", "transaction_series",
                 seriesId, "{}");
-        return get(actor, walletId, seriesId);
+        List<UUID> protectedIds = jdbc.query("select t.id from cash_transaction t "
+                        + "where t.wallet_id = ? and t.series_id = ? "
+                        + "and t.occurrence_index >= ? and exists (select 1 "
+                        + "from cash_settlement s where s.wallet_id = t.wallet_id "
+                        + "and s.transaction_id = t.id and s.reversed_at is null) "
+                        + "order by t.occurrence_index",
+                (rs, row) -> (UUID) rs.getObject(1), walletId, seriesId, index);
+        return get(actor, walletId, seriesId).withProtected(protectedIds);
     }
 
     private View reviseFuture(UUID actor, UUID walletId, UUID seriesId, int index,
@@ -299,10 +306,7 @@ class TransactionSeriesService {
                         + "and s.reversed_at is null)) order by t.occurrence_index",
                 (rs, number) -> (UUID) rs.getObject(1), walletId, seriesId, index,
                 LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))));
-        View current = get(actor, walletId, seriesId);
-        return new View(current.id(), current.walletId(), current.description(),
-                current.type(), current.mode(), current.totalAmount(), current.firstDate(),
-                current.count(), current.version(), current.occurrences(), protectedIds);
+        return get(actor, walletId, seriesId).withProtected(protectedIds);
     }
 
     private List<SeriesSchedule.Revision> revisions(UUID walletId, UUID seriesId) {
@@ -425,6 +429,11 @@ class TransactionSeriesService {
                 @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal totalAmount,
                 LocalDate firstDate, Integer count, long version, List<Occurrence> occurrences,
                 List<UUID> protectedOccurrenceIds) {
+
+        View withProtected(List<UUID> ids) {
+            return new View(id, walletId, description, type, mode, totalAmount, firstDate,
+                    count, version, occurrences, ids);
+        }
     }
 
     private record SeriesRow(String description, String type, String mode, BigDecimal amount,
