@@ -40,8 +40,9 @@ class BatchSettlementController {
         UUID actor = (UUID) authentication.getPrincipal();
         List<BatchSettlementService.Override> overrides = request.overrides() == null
                 ? null : request.overrides().stream()
-                        .map(item -> new BatchSettlementService.Override(item.id(),
-                                item.accountId(), item.effectiveDate())).toList();
+                        .map(item -> item == null ? null
+                                : new BatchSettlementService.Override(item.id(),
+                                        item.accountId(), item.effectiveDate())).toList();
         var input = new BatchSettlementService.Request(request.type(), request.ids(),
                 request.month(),
                 request.accountId(), request.effectiveDate(), overrides);

@@ -11,6 +11,7 @@ import java.net.http.HttpResponse;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -428,6 +429,51 @@ class TransactionsIT {
         assertThat(empty.statusCode()).as(empty.body()).isEqualTo(200);
         assertThat(empty.body()).contains("\"count\":0", "\"ids\":[]",
                 "\"totalAmount\":\"0.00\"");
+    }
+
+    @Test
+    void concurrentBatchReplayHasOneBankEffectAndMalformedOverrideIsRejected() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"100.00\","
+                        + "\"confirmOpening\":true}").body());
+        String collection = "wallets/" + wallet + "/transactions";
+        owner.csrf();
+        String item = id(owner.post(collection,
+                "{\"description\":\"A\",\"type\":\"EXPENSE\","
+                        + "\"amount\":\"30.00\",\"plannedDate\":\"" + today + "\","
+                        + "\"goalCode\":\"COMFORT\"}").body());
+        String route = collection + "/batch-settlements";
+        String body = "{\"type\":\"EXPENSE\",\"ids\":[\"" + item
+                + "\"],\"accountId\":\"" + account + "\",\"effectiveDate\":\""
+                + today + "\"}";
+        String key = UUID.randomUUID().toString();
+        owner.csrf();
+        var first = CompletableFuture.supplyAsync(() -> postUnchecked(owner, route, body, key));
+        var second = CompletableFuture.supplyAsync(() -> postUnchecked(owner, route, body, key));
+        assertThat(first.join().statusCode()).isEqualTo(200);
+        assertThat(second.join().statusCode()).isEqualTo(200);
+        assertThat(first.join().body()).isEqualTo(second.join().body());
+        assertThat(jdbc.queryForObject("select count(*) from cash_settlement "
+                + "where wallet_id = ? and transaction_id = ?", Integer.class,
+                UUID.fromString(wallet), UUID.fromString(item))).isEqualTo(1);
+        owner.csrf();
+        var malformed = owner.post(route, body.replace("}", ",\"overrides\":[null]}"));
+        assertThat(malformed.statusCode()).as(malformed.body()).isEqualTo(422);
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
+                .body()).contains("70.00");
+    }
+
+    private static HttpResponse<String> postUnchecked(Browser browser, String route,
+            String body, String key) {
+        try {
+            return browser.post(route, body, key);
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
     }
 
     private static String id(String json) {

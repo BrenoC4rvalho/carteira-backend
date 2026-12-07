@@ -623,4 +623,6 @@ if (!monthlyBatch.ok) throw await monthlyBatch.json();
 const monthlyResult = await monthlyBatch.json() as typeof batch;
 ```
 
+Em `overrides`, cada elemento deve ser um objeto com `id`; `null` ou ID fora do lote retorna `422 INVALID_BATCH` sem baixa parcial. Reenvios simultâneos com a mesma chave produzem uma única baixa e a mesma resposta.
+
 As operações de correção de movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

@@ -2547,7 +2547,7 @@ paths:
                 effectiveDate: { type: string, format: date, description: Default date for all items }
                 overrides:
                   type: array
-                  description: Optional per-ID account/date overrides; not available in monthly mode
+                  description: Optional per-ID account/date overrides; null elements are invalid and overrides are unavailable in monthly mode
                   items:
                     type: object
                     required: [id]
