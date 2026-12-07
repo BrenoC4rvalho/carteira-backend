@@ -471,7 +471,7 @@ const reversedTransfer = await reversedResponse.json() as Transfer;
 
 ## Movimentações pendentes
 
-`createTransaction` exige participação, CSRF e `Idempotency-Key`. Envie `description` (1–255 caracteres), `type` (`INCOME`/`EXPENSE`), `amount` positivo como string BRL e `plannedDate`. `goalCode` é obrigatório para despesa, opcional para receita e independente de `categoryId`; `subcategoryId` só é válido com sua categoria ativa na mesma carteira. `suggestedAccountId` é opcional e deve apontar para conta ativa da carteira. A criação pendente não move saldo; resposta `201` traz `status=PENDING`, `settledAmount="0.00"`, `remainingAmount`, `overdue`, `settledLate`, datas de liquidação nulas, versão 0 e ETag `"0"`. `listTransactions` aceita `plannedFrom`, `plannedTo`, `type`, `status`, `suggestedAccountId`, `page=0` e `size=20` (1–100), ordenando por data prevista e ID. Erros: `400 INVALID_DESCRIPTION`/`INVALID_TYPE`/`INVALID_AMOUNT`/`INVALID_PLANNED_DATE`/`INVALID_GOAL_CODE`/`INVALID_FILTER`/`IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 GOAL_REQUIRED`/`INVALID_CLASSIFICATION`/`ACCOUNT_UNAVAILABLE`.
+`createTransaction` exige participação, CSRF e `Idempotency-Key`. Envie `description` (1–255 caracteres), `type` (`INCOME`/`EXPENSE`), `amount` positivo como string BRL e `plannedDate`. `goalCode` é obrigatório para despesa, opcional para receita e independente de `categoryId`; `subcategoryId` só é válido com sua categoria ativa na mesma carteira. `suggestedAccountId` é opcional e deve apontar para conta ativa da carteira. Sem `initialSettlement`, a criação não move saldo e retorna `PENDING`; com `{accountId, amount, effectiveDate}`, grava a primeira baixa e seu efeito bancário no mesmo commit. Pode retornar `PARTIAL` ou `SETTLED`; conta/data/valor inválido desfaz toda a criação. A resposta `201` traz `settledAmount`, `remainingAmount`, `overdue`, `settledLate`, datas de liquidação, versão 0 e ETag `"0"`. `listTransactions` aceita `plannedFrom`, `plannedTo`, `type`, `status`, `suggestedAccountId`, `page=0` e `size=20` (1–100), ordenando por data prevista e ID. Erros: `400 INVALID_DESCRIPTION`/`INVALID_TYPE`/`INVALID_AMOUNT`/`INVALID_PLANNED_DATE`/`INVALID_GOAL_CODE`/`INVALID_FILTER`/`IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 GOAL_REQUIRED`/`INVALID_CLASSIFICATION`/`ACCOUNT_UNAVAILABLE`/`INVALID_SETTLEMENT_AMOUNT`/`INVALID_SETTLEMENT_DATE`.
 
 ```ts
 type CashTransaction = { id: string; walletId: string; description: string;
@@ -499,6 +499,17 @@ if (!plannedList.ok) throw await plannedList.json();
 const plannedPage = await plannedList.json() as {
   items: CashTransaction[]; total: number; page: number; size: number;
 };
+
+const alreadyPaid = await authenticatedFetch(`wallets/${walletId}/transactions`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+    'Idempotency-Key': crypto.randomUUID() },
+  body: JSON.stringify({ description: 'Compra à vista', type: 'EXPENSE',
+    amount: '120.00', plannedDate: '2026-12-06', goalCode: 'FIXED_COSTS',
+    initialSettlement: { accountId: account.id, amount: '50.00',
+      effectiveDate: '2026-12-06' } }),
+});
+if (alreadyPaid.status !== 201) throw await alreadyPaid.json();
 ```
 
 As operações de baixa/edição de movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

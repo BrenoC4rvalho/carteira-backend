@@ -2091,6 +2091,14 @@ paths:
                 goalCode: { type: string, enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM], description: Required for EXPENSE }
                 categoryId: { type: string, format: uuid }
                 subcategoryId: { type: string, format: uuid, description: Requires its active parent categoryId }
+                initialSettlement:
+                  type: object
+                  required: [accountId, amount, effectiveDate]
+                  description: Optional bank effect committed atomically with creation
+                  properties:
+                    accountId: { type: string, format: uuid }
+                    amount: { type: string, example: '50.00' }
+                    effectiveDate: { type: string, format: date }
             example:
               description: Café
               type: EXPENSE
@@ -2099,7 +2107,7 @@ paths:
               goalCode: COMFORT
       responses:
         '201':
-          description: Pending transaction with version 0; no bank effect yet
+          description: Pending transaction, or partial/settled if initialSettlement is supplied
           headers:
             ETag:
               schema: { type: string, example: '"0"' }
@@ -2138,7 +2146,7 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 409, code: IDEMPOTENCY_KEY_CONFLICT }
         '422':
-          description: Expense missing goal, unavailable account or invalid classification
+          description: Expense missing goal, unavailable account, invalid classification or initial settlement
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }

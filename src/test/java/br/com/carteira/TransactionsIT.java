@@ -9,6 +9,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -84,6 +85,39 @@ class TransactionsIT {
         assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
                 + "where wallet_id = ?", Integer.class, UUID.fromString(foreignWallet)))
                 .isZero();
+    }
+
+    @Test
+    void initialSettlementIsAtomicWithTransactionCreation() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"confirmOpening\":true}").body());
+        String date = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String route = "wallets/" + wallet + "/transactions";
+        String base = "{\"description\":\"Conta\",\"type\":\"EXPENSE\","
+                + "\"amount\":\"120.00\",\"plannedDate\":\"" + date + "\","
+                + "\"goalCode\":\"FIXED_COSTS\",\"initialSettlement\":{"
+                + "\"accountId\":\"" + account + "\",\"amount\":\"50.00\","
+                + "\"effectiveDate\":\"" + date + "\"}}";
+        owner.csrf();
+        var created = owner.post(route, base);
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        assertThat(created.body()).contains("PARTIAL", "\"settledAmount\":\"50.00\"",
+                "\"remainingAmount\":\"70.00\"");
+        assertThat(owner.get(route + "?status=PARTIAL").body())
+                .contains("\"settledAmount\":\"50.00\"");
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
+                .body()).contains("-50.00");
+        Integer before = jdbc.queryForObject("select count(*) from cash_transaction "
+                + "where wallet_id = ?", Integer.class, UUID.fromString(wallet));
+        owner.csrf();
+        var invalid = owner.post(route, base.replace(account, UUID.randomUUID().toString()));
+        assertThat(invalid.statusCode()).isEqualTo(422);
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
+                + "where wallet_id = ?", Integer.class, UUID.fromString(wallet)))
+                .isEqualTo(before);
     }
 
     private static String id(String json) {

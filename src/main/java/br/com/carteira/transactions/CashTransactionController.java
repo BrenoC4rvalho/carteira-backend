@@ -42,12 +42,18 @@ class CashTransactionController {
         UUID actor = (UUID) authentication.getPrincipal();
         var input = new CashTransactionService.Input(request.description(), request.type(),
                 request.amount(), request.plannedDate(), request.suggestedAccountId(),
-                request.goalCode(), request.categoryId(), request.subcategoryId());
+                request.goalCode(), request.categoryId(), request.subcategoryId(),
+                request.initialSettlement() == null ? null
+                        : new CashTransactionService.InitialSettlement(
+                                request.initialSettlement().accountId(),
+                                request.initialSettlement().amount(),
+                                request.initialSettlement().effectiveDate()));
         String canonical = json(new Object[]{request.description() == null ? null
                 : request.description().trim(), request.type(), request.amount() == null ? null
                 : request.amount().stripTrailingZeros().toPlainString(),
                 request.plannedDate(), request.suggestedAccountId(), request.goalCode(),
-                request.categoryId(), request.subcategoryId()});
+                request.categoryId(), request.subcategoryId(),
+                request.initialSettlement()});
         var result = idempotency.execute(actor, walletId, "TRANSACTION_CREATE", key,
                 canonical, () -> {
                     access.requireMember(actor, walletId);
@@ -81,6 +87,11 @@ class CashTransactionController {
 
     record CreateRequest(String description, String type, BigDecimal amount,
                          LocalDate plannedDate, UUID suggestedAccountId, String goalCode,
-                         UUID categoryId, UUID subcategoryId) {
+                         UUID categoryId, UUID subcategoryId,
+                         InitialSettlementRequest initialSettlement) {
+    }
+
+    record InitialSettlementRequest(UUID accountId, BigDecimal amount,
+                                    LocalDate effectiveDate) {
     }
 }

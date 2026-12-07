@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 05, S05-T01B: liquidação inicial no cadastro (TX-01).
-- Última verificação: `./mvnw -q verify` passou após S05-T01A, incluindo meta obrigatória e subcategoria da mesma carteira/categoria.
-- Próxima ação: escrever teste HTTP de criação com baixa inicial válida e rollback quando conta/data forem inválidas.
+- Spec 05, S05-T02A: liquidação parcial/total posterior e leitura individual (TX-02).
+- Última verificação: `./mvnw -q verify` passou após S05-T01B, incluindo baixa inicial parcial, filtro por estado e rollback com conta inválida.
+- Próxima ação: escrever teste HTTP de baixas em datas distintas e conta sugerida arquivada, com estado/atraso corretos.
 
 ## Estado das specs
 
@@ -51,8 +51,8 @@
 | S04-T02B | Listar e reverter transferências | ACC-02 (reversão) | S04-T02A | Concluída | HTTP com duas pernas compensatórias |
 | S04-T02C | Concorrência e rollback de transferência | ACC-02 (concorrência/falha) | S04-T02B | Concluída | HTTP simultâneo e gatilho de falha no segundo lançamento |
 | S05-T01A | Criar e listar movimentações pendentes | TX-01 (modelo/validação) | S04-T02C | Concluída | HTTP: meta, categoria, subcategoria, carteira e filtros |
-| S05-T01B | Liquidação inicial no cadastro | TX-01 (atomicidade) | S05-T01A | Em andamento | HTTP com rollback de conta/data inválida |
-| S05-T02A | Baixa parcial/total e leitura individual | TX-02 (estados/atraso) | S05-T01B | Pendente | HTTP, diário e Clock |
+| S05-T01B | Liquidação inicial no cadastro | TX-01 (atomicidade) | S05-T01A | Concluída | HTTP com rollback de conta/data inválida |
+| S05-T02A | Baixa parcial/total e leitura individual | TX-02 (estados/atraso) | S05-T01B | Em andamento | HTTP, diário e Clock |
 | S05-T02B | Estorno de baixa | TX-04 (estorno) | S05-T02A | Pendente | HTTP, compensação única e histórico |
 | S05-T03A | Editar ocorrência e classificação | TX-04 (edição) | S05-T02B | Pendente | HTTP versionado em pendente/quitado |
 | S05-T03B | Corrigir valor/baixa e cancelar | TX-04 (correção/cancelamento) | S05-T03A | Pendente | HTTP, compensação e rollback |
@@ -88,6 +88,7 @@
 - S04-T02B/ACC-02 parcial: `BankAccountsIT` falhou inicialmente na listagem inexistente; passou após GET paginado e reversão idempotente. Reversão compensa as duas pernas, restaura saldos e mantém quatro entradas históricas; nova chave é rejeitada após reversão. `./mvnw -q verify` passou com OpenAPI e guia.
 - S04-T02C/ACC-02: novo teste de robustez encontrou 401 inesperado em falha injetada no banco, causado pelo encaminhamento de erro sem handler; corrigido para `500 INTERNAL_ERROR` sem detalhe sensível. Duas requisições simultâneas da mesma chave produzem um par, e falha forçada na segunda perna faz rollback integral e libera a chave para repetição. `./mvnw -q verify` passou com OpenAPI e guia atualizados.
 - S05-T01A/TX-01 parcial: `TransactionsIT` falhou inicialmente sem rota; passou após Flyway V12, validação de classificação por carteira/categoria e criação/listagem idempotentes de pendências. Despesa sem meta recebe 422, receita sem meta é válida, subcategoria de outra carteira falha sem criar item. `./mvnw -q verify` passou com OpenAPI e guia.
+- S05-T01B/TX-01: `TransactionsIT` falhou inicialmente porque `initialSettlement` era ignorado; passou após Flyway V13 e diário bancário transacional. Um item de 120 com baixa inicial de 50 fica `PARTIAL` e débito de 50; conta inválida desfaz a criação. O teste adicional de filtro parcial falhou antes da correção da consulta agregada e passou depois. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
 

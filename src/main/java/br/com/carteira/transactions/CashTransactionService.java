@@ -3,6 +3,7 @@ package br.com.carteira.transactions;
 import br.com.carteira.ApiException;
 import br.com.carteira.AuditService;
 import br.com.carteira.accounts.BankAccountAccess;
+import br.com.carteira.accounts.BankJournal;
 import br.com.carteira.budget.ClassificationAccess;
 import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.annotation.JsonFormat;
@@ -24,16 +25,19 @@ class CashTransactionService {
     private final WalletAccess access;
     private final ClassificationAccess classifications;
     private final BankAccountAccess accounts;
+    private final BankJournal journal;
     private final AuditService audit;
     private final Clock clock;
 
     CashTransactionService(JdbcTemplate jdbc, WalletAccess access,
             ClassificationAccess classifications, BankAccountAccess accounts,
+            BankJournal journal,
             AuditService audit, Clock clock) {
         this.jdbc = jdbc;
         this.access = access;
         this.classifications = classifications;
         this.accounts = accounts;
+        this.journal = journal;
         this.audit = audit;
         this.clock = clock;
     }
@@ -55,12 +59,39 @@ class CashTransactionService {
                 id, walletId, input.description().trim(), input.type(), input.amount(),
                 input.plannedDate(), input.suggestedAccountId(), input.goalCode(),
                 input.categoryId(), input.subcategoryId());
+        BigDecimal settled = BigDecimal.ZERO.setScale(2);
+        LocalDate lastDate = null;
+        if (input.initialSettlement() != null) {
+            InitialSettlement initial = input.initialSettlement();
+            if (initial.accountId() == null || initial.amount() == null
+                    || initial.amount().signum() <= 0 || initial.amount().scale() > 2
+                    || initial.amount().compareTo(input.amount()) > 0) {
+                throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "INVALID_SETTLEMENT_AMOUNT",
+                        "Initial settlement must be positive and not exceed the transaction");
+            }
+            UUID settlementId = UUID.randomUUID();
+            journal.postSettlement(actor, walletId, initial.accountId(), settlementId,
+                    initial.amount(), initial.effectiveDate(), "INCOME".equals(input.type()));
+            jdbc.update("insert into cash_settlement (id, wallet_id, transaction_id, "
+                            + "account_id, amount, effective_date, actor_user_id) "
+                            + "values (?, ?, ?, ?, ?, ?, ?)", settlementId, walletId, id,
+                    initial.accountId(), initial.amount(), initial.effectiveDate(), actor);
+            settled = initial.amount();
+            lastDate = initial.effectiveDate();
+        }
         audit.record(actor, walletId, "TRANSACTION_CREATED", "cash_transaction", id, "{}");
+        BigDecimal remaining = input.amount().subtract(settled);
+        String status = remaining.signum() == 0 ? "SETTLED"
+                : settled.signum() > 0 ? "PARTIAL" : "PENDING";
         return new View(id, walletId, input.description().trim(), input.type(),
                 input.amount(), input.plannedDate(), input.suggestedAccountId(),
                 input.goalCode(), input.categoryId(), input.subcategoryId(),
-                "PENDING", BigDecimal.ZERO.setScale(2), input.amount(),
-                input.plannedDate().isBefore(today(walletId)), false, null, null, 0);
+                status, settled, remaining,
+                remaining.signum() > 0 && input.plannedDate().isBefore(today(walletId)),
+                remaining.signum() == 0 && lastDate != null
+                        && lastDate.isAfter(input.plannedDate()),
+                lastDate, remaining.signum() == 0 ? lastDate : null, 0);
     }
 
     Page list(UUID actor, UUID walletId, LocalDate plannedFrom, LocalDate plannedTo,
@@ -79,13 +110,20 @@ class CashTransactionService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_STATUS",
                     "Unknown transaction status");
         }
-        String where = " from cash_transaction t where t.wallet_id = ? "
+        String where = " from cash_transaction t left join lateral "
+                + "(select coalesce(sum(s.amount), 0) settled, "
+                + "max(s.effective_date) last_date from cash_settlement s "
+                + "where s.wallet_id = t.wallet_id and s.transaction_id = t.id "
+                + "and s.reversed_at is null) agg on true where t.wallet_id = ? "
                 + "and (?::date is null or t.planned_date >= ?::date) "
                 + "and (?::date is null or t.planned_date <= ?::date) "
                 + "and (?::text is null or t.kind = ?::text) "
                 + "and (?::uuid is null or t.suggested_account_id = ?::uuid) "
-                + "and (?::text is null or ?::text = 'PENDING') "
-                + "and t.cancelled_at is null";
+                + "and (?::text is null or case "
+                + "when t.cancelled_at is not null then 'CANCELLED' "
+                + "when agg.settled = t.amount then 'SETTLED' "
+                + "when agg.settled > 0 then 'PARTIAL' else 'PENDING' "
+                + "end = ?::text)";
         Object[] args = {walletId, plannedFrom, plannedFrom, plannedTo, plannedTo,
                 type, type, suggestedAccountId, suggestedAccountId, status, status};
         Long total = jdbc.queryForObject("select count(*)" + where, Long.class, args);
@@ -95,15 +133,27 @@ class CashTransactionService {
         LocalDate today = today(walletId);
         List<View> items = jdbc.query("select t.id, t.wallet_id, t.description, t.kind, "
                         + "t.amount, t.planned_date, t.suggested_account_id, t.goal_code, "
-                        + "t.category_id, t.subcategory_id, t.version" + where
+                        + "t.category_id, t.subcategory_id, t.version, "
+                        + "agg.settled, agg.last_date, t.cancelled_at is not null" + where
                         + " order by t.planned_date, t.id limit ? offset ?",
-                (rs, row) -> new View((UUID) rs.getObject(1), (UUID) rs.getObject(2),
-                        rs.getString(3), rs.getString(4), rs.getBigDecimal(5),
-                        rs.getObject(6, LocalDate.class), (UUID) rs.getObject(7),
-                        rs.getString(8), (UUID) rs.getObject(9), (UUID) rs.getObject(10),
-                        "PENDING", BigDecimal.ZERO.setScale(2), rs.getBigDecimal(5),
-                        rs.getObject(6, LocalDate.class).isBefore(today), false,
-                        null, null, rs.getLong(11)), pageArgs);
+                (rs, row) -> {
+                    BigDecimal amount = rs.getBigDecimal(5);
+                    BigDecimal settled = rs.getBigDecimal(12);
+                    BigDecimal remaining = amount.subtract(settled);
+                    LocalDate planned = rs.getObject(6, LocalDate.class);
+                    LocalDate last = rs.getObject(13, LocalDate.class);
+                    String state = rs.getBoolean(14) ? "CANCELLED"
+                            : remaining.signum() == 0 ? "SETTLED"
+                            : settled.signum() > 0 ? "PARTIAL" : "PENDING";
+                    return new View((UUID) rs.getObject(1), (UUID) rs.getObject(2),
+                            rs.getString(3), rs.getString(4), amount, planned,
+                            (UUID) rs.getObject(7), rs.getString(8),
+                            (UUID) rs.getObject(9), (UUID) rs.getObject(10), state,
+                            settled, remaining,
+                            remaining.signum() > 0 && planned.isBefore(today),
+                            remaining.signum() == 0 && last != null && last.isAfter(planned),
+                            last, remaining.signum() == 0 ? last : null, rs.getLong(11));
+                }, pageArgs);
         return new Page(items, total == null ? 0 : total, page, size);
     }
 
@@ -137,7 +187,10 @@ class CashTransactionService {
 
     record Input(String description, String type, BigDecimal amount,
                  LocalDate plannedDate, UUID suggestedAccountId, String goalCode,
-                 UUID categoryId, UUID subcategoryId) {
+                 UUID categoryId, UUID subcategoryId, InitialSettlement initialSettlement) {
+    }
+
+    record InitialSettlement(UUID accountId, BigDecimal amount, LocalDate effectiveDate) {
     }
 
     record View(UUID id, UUID walletId, String description, String type,
