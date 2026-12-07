@@ -1,0 +1,5 @@
+app:
+  auth:
+    secure-cookies: true
+server:
+  forward-headers-strategy: none

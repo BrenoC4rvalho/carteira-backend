@@ -1,0 +1,26 @@
+services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+  api:
+    image: ${APP_IMAGE:?Set immutable version tag or digest for APP_IMAGE}
+    build: !reset null
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      APP_PUBLIC_BASE_URL: ${APP_PUBLIC_BASE_URL:?Set public HTTPS URL}
+      APP_AUTH_ISSUER: ${APP_JWT_ISSUER:?Set JWT issuer}
+      APP_AUTH_AUDIENCE: ${APP_JWT_AUDIENCE:?Set JWT audience}
+      APP_AUTH_PRIVATE_KEY_FILE: /run/secrets/jwt_private_key
+    secrets:
+      - source: db_password
+        target: spring.datasource.password
+      - source: jwt_private_key
+        target: jwt_private_key
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+
+secrets:
+  db_password:
+    file: ${DB_PASSWORD_FILE:?Set path to DB password file}
+  jwt_private_key:
+    file: ${JWT_PRIVATE_KEY_FILE:?Set path to PKCS8 PEM private key}

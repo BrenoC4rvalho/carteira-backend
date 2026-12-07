@@ -4,7 +4,10 @@ services:
     environment:
       POSTGRES_DB: carteira
       POSTGRES_USER: carteira
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-only-change-me}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - source: db_password
+        target: db_password
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -21,7 +24,10 @@ services:
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/carteira
       SPRING_DATASOURCE_USERNAME: carteira
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-dev-only-change-me}
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+    secrets:
+      - source: db_password
+        target: spring.datasource.password
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
     depends_on:
@@ -39,6 +45,10 @@ services:
 
 volumes:
   postgres_data:
+
+secrets:
+  db_password:
+    file: ./docker/dev-postgres-password.txt
 
 networks:
   private:

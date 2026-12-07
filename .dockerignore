@@ -13,6 +13,7 @@ target
 *.pfx
 secrets
 **/secrets
+docker/dev-postgres-password.txt
 *.log
 *.dump
 *.backup
