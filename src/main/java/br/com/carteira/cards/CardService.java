@@ -50,6 +50,10 @@ class CardService {
                         + "closing_day, due_day) values (?, ?, ?, ?, ?, ?)",
                 id, walletId, input.name().trim(), input.creditLimit(),
                 input.closingDay(), input.dueDay());
+        jdbc.update("insert into card_cycle_configuration (wallet_id, card_id, "
+                        + "card_version, effective_from, closing_day, due_day) "
+                        + "values (?, ?, 0, '0001-01-01', ?, ?)",
+                walletId, id, input.closingDay(), input.dueDay());
         audit.record(actor, walletId, "CARD_CREATED", "payment_card", id, "{}");
         return get(actor, walletId, id);
     }
@@ -69,21 +73,61 @@ class CardService {
         CardRow row = rows.getFirst();
         VersionGuard.check(ifMatch, row.version());
         if (input == null || input.name() == null && input.creditLimit() == null
-                || input.closingDay() != null || input.dueDay() != null
+                    && input.closingDay() == null && input.dueDay() == null
                 || input.name() != null && (input.name().isBlank()
                     || input.name().length() > 100)
                 || input.creditLimit() != null && (input.creditLimit().signum() <= 0
-                    || input.creditLimit().scale() > 2)) {
+                    || input.creditLimit().scale() > 2)
+                || (input.closingDay() == null) != (input.dueDay() == null)) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_CARD",
                     "Provide a valid card name or positive limit");
         }
+        ConfigurationPreview preview = input.closingDay() == null ? null
+                : preview(actor, walletId, cardId, input.closingDay(), input.dueDay());
         jdbc.update("update payment_card set name = ?, credit_limit = ?, "
-                        + "version = version + 1 where wallet_id = ? and id = ?",
+                        + "closing_day = ?, due_day = ?, version = version + 1 "
+                        + "where wallet_id = ? and id = ?",
                 input.name() == null ? row.name() : input.name().trim(),
                 input.creditLimit() == null ? row.limit() : input.creditLimit(),
+                preview == null ? row.closingDay() : input.closingDay(),
+                preview == null ? row.dueDay() : input.dueDay(),
                 walletId, cardId);
+        if (preview != null) {
+            jdbc.update("insert into card_cycle_configuration (wallet_id, card_id, "
+                            + "card_version, effective_from, closing_day, due_day) "
+                            + "values (?, ?, ?, ?, ?, ?)", walletId, cardId,
+                    row.version() + 1, preview.effectiveFrom(), input.closingDay(),
+                    input.dueDay());
+        }
         audit.record(actor, walletId, "CARD_UPDATED", "payment_card", cardId, "{}");
         return get(actor, walletId, cardId);
+    }
+
+    ConfigurationPreview preview(UUID actor, UUID walletId, UUID cardId,
+            Integer closingDay, Integer dueDay) {
+        access.requireMember(actor, walletId);
+        if (closingDay == null || closingDay < 1 || closingDay > 31
+                || dueDay == null || dueDay < 1 || dueDay > 31) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CARD_CYCLE",
+                    "Closing and due days must be between 1 and 31");
+        }
+        CardView card = get(actor, walletId, cardId);
+        String zone = jdbc.queryForObject("select zone_id from wallet where id = ?",
+                String.class, walletId);
+        LocalDate today = LocalDate.now(clock.withZone(ZoneId.of(zone)));
+        LocalDate currentClosing = CardCalendar.closingFor(today, card.closingDay());
+        LocalDate currentStart = CardCalendar.closingFor(
+                currentClosing.minusMonths(1).withDayOfMonth(1), card.closingDay())
+                .plusDays(1);
+        LocalDate lastPersisted = jdbc.queryForObject("select max(closing_date) "
+                        + "from invoice where wallet_id = ? and card_id = ?",
+                LocalDate.class, walletId, cardId);
+        LocalDate effective = lastPersisted == null ? currentStart
+                : currentStart.isAfter(lastPersisted) ? currentStart
+                : lastPersisted.plusDays(1);
+        LocalDate firstClosing = CardCalendar.closingFor(effective, closingDay);
+        return new ConfigurationPreview(effective, firstClosing,
+                CardCalendar.dueFor(firstClosing, dueDay));
     }
 
     List<CardView> list(UUID actor, UUID walletId) {
@@ -107,24 +151,41 @@ class CardService {
         String zone = jdbc.queryForObject("select zone_id from wallet where id = ?",
                 String.class, walletId);
         LocalDate today = LocalDate.now(clock.withZone(ZoneId.of(zone)));
-        LocalDate closing = CardCalendar.closingFor(today, row.closingDay());
-        LocalDate due = CardCalendar.dueFor(closing, row.dueDay());
+        List<Configuration> active = jdbc.query("select closing_day, due_day "
+                        + "from card_cycle_configuration where wallet_id = ? and card_id = ? "
+                        + "and effective_from <= ? order by effective_from desc, "
+                        + "card_version desc limit 1",
+                (rs, number) -> new Configuration(rs.getInt(1), rs.getInt(2)),
+                walletId, cardId, today);
+        Configuration config = active.isEmpty()
+                ? new Configuration(row.closingDay(), row.dueDay()) : active.getFirst();
+        LocalDate closing = CardCalendar.closingFor(today, config.closingDay());
+        LocalDate due = CardCalendar.dueFor(closing, config.dueDay());
+        List<LocalDate> latestConfig = jdbc.query("select effective_from "
+                        + "from card_cycle_configuration where wallet_id = ? and card_id = ? "
+                        + "and card_version > 0 order by card_version desc limit 1",
+                (rs, number) -> rs.getDate(1).toLocalDate(), walletId, cardId);
         BigDecimal used = jdbc.queryForObject("select coalesce(sum(amount), 0) "
                         + "from card_purchase where wallet_id = ? and card_id = ?",
                 BigDecimal.class, walletId, cardId).setScale(2);
         BigDecimal available = row.limit().subtract(used);
         return new CardView(cardId, walletId, row.name(), row.limit(),
-                row.closingDay(), row.dueDay(), row.version(), used, available,
+                config.closingDay(), config.dueDay(), row.version(), used, available,
                 available.signum() < 0,
                 new Cycle(YearMonth.from(closing).toString(), closing, due,
                         today.isAfter(closing) ? "CLOSED" : "OPEN", "EMPTY",
-                        BigDecimal.ZERO.setScale(2)));
+                        BigDecimal.ZERO.setScale(2)),
+                latestConfig.isEmpty() ? null : latestConfig.getFirst());
     }
 
     record Input(String name, BigDecimal creditLimit, Integer closingDay, Integer dueDay) {
     }
 
     record Change(String name, BigDecimal creditLimit, Integer closingDay, Integer dueDay) {
+    }
+
+    record ConfigurationPreview(LocalDate effectiveFrom, LocalDate firstClosingDate,
+                                LocalDate firstDueDate) {
     }
 
     record Cycle(String closingMonth, LocalDate closingDate, LocalDate dueDate,
@@ -137,7 +198,11 @@ class CardService {
                     int closingDay, int dueDay, long version,
                     @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal usedLimit,
                     @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal availableLimit,
-                    boolean overLimit, Cycle currentCycle) {
+                    boolean overLimit, Cycle currentCycle,
+                    LocalDate configurationEffectiveFrom) {
+    }
+
+    private record Configuration(int closingDay, int dueDay) {
     }
 
     private record CardRow(String name, BigDecimal limit, int closingDay, int dueDay,

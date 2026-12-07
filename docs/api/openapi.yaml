@@ -3005,7 +3005,7 @@ paths:
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_NOT_FOUND } } }
     patch:
       operationId: updateCard
-      summary: Change card name or limit immediately; owner or member
+      summary: Change card name or limit immediately, or schedule cycle days; owner or member
       security: [{ accessCookie: [] }]
       parameters:
         - name: walletId
@@ -3030,10 +3030,12 @@ paths:
           application/json:
             schema:
               type: object
-              description: Provide name and/or creditLimit; cycle-day changes use the configuration-preview flow
+              description: Provide name and/or creditLimit; closingDay and dueDay must be provided together. Preview the effective cycle first.
               properties:
                 name: { type: string, minLength: 1, maxLength: 100 }
                 creditLimit: { type: string, description: Positive BRL decimal }
+                closingDay: { type: integer, minimum: 1, maximum: 31 }
+                dueDay: { type: integer, minimum: 1, maximum: 31 }
             example: { name: Visa Gold, creditLimit: '1500.00' }
       responses:
         '200':
@@ -3057,8 +3059,52 @@ paths:
           description: Version conflict or archived wallet
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: VERSION_CONFLICT } } }
         '422':
-          description: Invalid name or limit
+          description: Invalid name, limit, or incomplete cycle-day pair
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_CARD } } }
+  /api/v1/wallets/{walletId}/cards/{cardId}/configuration-preview:
+    get:
+      operationId: previewCardConfiguration
+      summary: Preview first cycle affected by new closing and due days; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: cardId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: closingDay
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 31 }
+        - name: dueDay
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 31 }
+      responses:
+        '200':
+          description: Effective start is after the last persisted invoice closing; existing invoices keep their dates
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [effectiveFrom, firstClosingDate, firstDueDate]
+                properties:
+                  effectiveFrom: { type: string, format: date }
+                  firstClosingDate: { type: string, format: date }
+                  firstDueDate: { type: string, format: date }
+              example: { effectiveFrom: '2027-03-04', firstClosingDate: '2027-03-20', firstDueDate: '2027-04-05' }
+        '400':
+          description: Missing or invalid cycle day
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: INVALID_CARD_CYCLE } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '404':
+          description: Wallet or card inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_NOT_FOUND } } }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets
@@ -3194,7 +3240,7 @@ components:
   schemas:
     Card:
       type: object
-      required: [id, walletId, name, creditLimit, closingDay, dueDay, version, usedLimit, availableLimit, overLimit, currentCycle]
+      required: [id, walletId, name, creditLimit, closingDay, dueDay, version, usedLimit, availableLimit, overLimit, currentCycle, configurationEffectiveFrom]
       properties:
         id: { type: string, format: uuid }
         walletId: { type: string, format: uuid }
@@ -3206,6 +3252,7 @@ components:
         usedLimit: { type: string }
         availableLimit: { type: string }
         overLimit: { type: boolean }
+        configurationEffectiveFrom: { type: [string, 'null'], format: date, description: Latest scheduled cycle configuration effective date, if any }
         currentCycle:
           type: object
           required: [closingMonth, closingDate, dueDate, cycleStatus, paymentStatus, openBalance]

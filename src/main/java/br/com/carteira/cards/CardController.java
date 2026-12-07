@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -62,6 +63,14 @@ class CardController {
     CardService.CardView get(Authentication authentication, @PathVariable UUID walletId,
             @PathVariable UUID cardId) {
         return cards.get((UUID) authentication.getPrincipal(), walletId, cardId);
+    }
+
+    @GetMapping("/{cardId}/configuration-preview")
+    CardService.ConfigurationPreview preview(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID cardId,
+            @RequestParam Integer closingDay, @RequestParam Integer dueDay) {
+        return cards.preview((UUID) authentication.getPrincipal(), walletId, cardId,
+                closingDay, dueDay);
     }
 
     @PatchMapping("/{cardId}")

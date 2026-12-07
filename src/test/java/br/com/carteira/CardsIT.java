@@ -85,6 +85,40 @@ class CardsIT {
                 .statusCode()).isEqualTo(409);
     }
 
+    @Test
+    void cycleChangePreviewStartsAfterLastPersistedFutureInvoice() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"1000.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        LocalDate futureClose = LocalDate.now(ZoneId.of("America/Sao_Paulo"))
+                .plusMonths(2).withDayOfMonth(3);
+        LocalDate expectedStart = futureClose.plusDays(1);
+        LocalDate expectedClose = futureClose.withDayOfMonth(20);
+        LocalDate expectedDue = expectedClose.plusMonths(1).withDayOfMonth(5);
+        UUID invoice = UUID.randomUUID();
+        jdbc.update("insert into invoice(id, wallet_id, card_id, closing_month, "
+                        + "closing_date, due_date) values (?, ?, ?, ?, ?, ?)",
+                invoice, UUID.fromString(wallet), UUID.fromString(card),
+                futureClose.toString().substring(0, 7), futureClose,
+                futureClose.withDayOfMonth(10));
+        String route = "wallets/" + wallet + "/cards/" + card;
+        var preview = owner.get(route + "/configuration-preview?closingDay=20&dueDay=5");
+        assertThat(preview.statusCode()).as(preview.body()).isEqualTo(200);
+        assertThat(preview.body()).contains("\"effectiveFrom\":\"" + expectedStart
+                + "\"", "\"firstClosingDate\":\"" + expectedClose + "\"",
+                "\"firstDueDate\":\"" + expectedDue + "\"");
+        owner.csrf();
+        var changed = owner.patch(route, "{\"closingDay\":20,\"dueDay\":5}", "\"0\"");
+        assertThat(changed.statusCode()).as(changed.body()).isEqualTo(200);
+        assertThat(changed.body()).contains("\"configurationEffectiveFrom\":\""
+                + expectedStart + "\"");
+        assertThat(jdbc.queryForObject("select closing_date from invoice where id = ?",
+                LocalDate.class, invoice)).isEqualTo(futureClose);
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",

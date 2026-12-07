@@ -743,7 +743,7 @@ if (!futureEdit.ok) throw await futureEdit.json();
 
 `createCard` permite a dono ou membro cadastrar um cartão financeiro na carteira ativa com `name`, `creditLimit` positivo em BRL, `closingDay` e `dueDay` de 1 a 31. Exige CSRF e `Idempotency-Key`; mesma chave/carga retorna o mesmo cartão. `listCards` e `getCard` exigem apenas cookies de acesso e retornam `creditLimit`, `usedLimit`, `availableLimit`, `overLimit` e `currentCycle` calculado na data local da carteira. O ciclo fica `OPEN` até o fim do fechamento inclusivo; `dueDate` é o primeiro dia configurado estritamente posterior ao fechamento, ajustado para meses curtos. Antes de compras, `paymentStatus` é `EMPTY` e `openBalance` é `"0.00"`. Erros de criação: `400 IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 INVALID_CARD`; leitura de cartão alheio retorna `404 CARD_NOT_FOUND` ou `WALLET_NOT_FOUND`.
 
-`updateCard` (`PATCH W/cards/{cardId}`) aceita `name` e/ou `creditLimit`, com CSRF e `If-Match` forte (`"0"`, `"1"`, etc.). Membro também pode editar. Nome e limite mudam imediatamente; `availableLimit` é recalculado na resposta e o novo `ETag` identifica a versão. Corpo vazio ou valores inválidos retornam `422 INVALID_CARD`; versão antiga retorna `409 VERSION_CONFLICT`; cartão alheio retorna `404 CARD_NOT_FOUND`.
+`updateCard` (`PATCH W/cards/{cardId}`) aceita `name` e/ou `creditLimit`, com CSRF e `If-Match` forte (`"0"`, `"1"`, etc.). Membro também pode editar. Nome e limite mudam imediatamente; `availableLimit` é recalculado na resposta e o novo `ETag` identifica a versão. Também aceita `closingDay` e `dueDay` juntos (1–31), após consultar `GET W/cards/{cardId}/configuration-preview?closingDay=20&dueDay=5`. A prévia retorna `effectiveFrom`, `firstClosingDate` e `firstDueDate`; a alteração preserva datas de faturas já persistidas e o cartão informa `configurationEffectiveFrom`. A prévia exige apenas cookie de acesso e permissão de membro; dias inválidos dão `400 INVALID_CARD_CYCLE`. Corpo vazio ou par incompleto retornam `422 INVALID_CARD`; versão antiga retorna `409 VERSION_CONFLICT`; cartão alheio retorna `404 CARD_NOT_FOUND`. Sem sessão, ambas as rotas retornam `401 UNAUTHENTICATED`; PATCH sem CSRF retorna `403 CSRF_INVALID`.
 
 ```ts
 const cardResponse = await authenticatedFetch(`wallets/${walletId}/cards`, {
@@ -769,6 +769,23 @@ const cardUpdate = await authenticatedFetch(`wallets/${walletId}/cards/${card.id
 });
 if (!cardUpdate.ok) throw await cardUpdate.json();
 const cardVersion = cardUpdate.headers.get('ETag');
+const cyclePreviewResponse = await authenticatedFetch(
+  `wallets/${walletId}/cards/${card.id}/configuration-preview?closingDay=20&dueDay=5`);
+if (!cyclePreviewResponse.ok) throw await cyclePreviewResponse.json();
+const cyclePreview = await cyclePreviewResponse.json() as {
+  effectiveFrom: string; firstClosingDate: string; firstDueDate: string };
+// Mostre as datas ao usuário antes de gravar a nova configuração.
+const cycleUpdate = await authenticatedFetch(`wallets/${walletId}/cards/${card.id}`, {
+  method: 'PATCH',
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+    'If-Match': cardVersion! },
+  body: JSON.stringify({ closingDay: 20, dueDay: 5 }),
+});
+if (!cycleUpdate.ok) throw await cycleUpdate.json();
+const updatedCycle = await cycleUpdate.json() as { configurationEffectiveFrom: string };
+if (updatedCycle.configurationEffectiveFrom !== cyclePreview.effectiveFrom) {
+  // Uma fatura pode ter sido criada entre a prévia e a alteração: mostre a data efetiva real.
+}
 ```
 
 Compras, faturas, pagamentos, realocação e visão mensal serão descritos quando existirem no OpenAPI.
