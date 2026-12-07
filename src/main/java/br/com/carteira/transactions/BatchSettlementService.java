@@ -3,6 +3,7 @@ package br.com.carteira.transactions;
 import br.com.carteira.ApiException;
 import br.com.carteira.AuditService;
 import br.com.carteira.wallets.WalletAccess;
+import br.com.carteira.schedule.SeriesMaterializer;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -27,13 +28,16 @@ class BatchSettlementService {
     private final WalletAccess access;
     private final CashTransactionService transactions;
     private final AuditService audit;
+    private final SeriesMaterializer materializer;
 
     BatchSettlementService(JdbcTemplate jdbc, WalletAccess access,
-            CashTransactionService transactions, AuditService audit) {
+            CashTransactionService transactions, AuditService audit,
+            SeriesMaterializer materializer) {
         this.jdbc = jdbc;
         this.access = access;
         this.transactions = transactions;
         this.audit = audit;
+        this.materializer = materializer;
     }
 
     @Transactional
@@ -109,6 +113,7 @@ class BatchSettlementService {
         } catch (DateTimeParseException exception) {
             throw invalid();
         }
+        materializer.materializeMonth(walletId, month);
         return jdbc.query("select t.id from cash_transaction t "
                         + "where t.wallet_id = ? and t.kind = ? and t.cancelled_at is null "
                         + "and t.planned_date >= ? and t.planned_date < ? "

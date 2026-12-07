@@ -2534,7 +2534,7 @@ paths:
             schema:
               type: object
               required: [type]
-              description: Provide exactly one of ids or month. Monthly mode includes open partial items and returns zero for an empty month.
+              description: Provide exactly one of ids or month. Monthly mode first materializes recurring projections of the selected month, includes open partial items and returns zero for an empty month.
               properties:
                 type: { type: string, enum: [INCOME, EXPENSE] }
                 ids:

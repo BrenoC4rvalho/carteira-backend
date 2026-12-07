@@ -532,6 +532,41 @@ class TransactionsIT {
                 UUID.fromString(wallet), UUID.fromString(series))).isZero();
     }
 
+    @Test
+    void monthlyBatchMaterializesOnlySelectedRecurringOccurrence() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        LocalDate firstDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"))
+                .plusMonths(2).withDayOfMonth(10);
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"100.00\","
+                        + "\"confirmOpening\":true}").body());
+        owner.csrf();
+        var series = owner.post("wallets/" + wallet + "/transaction-series",
+                "{\"mode\":\"RECURRING\",\"type\":\"EXPENSE\","
+                        + "\"description\":\"Mensalidade\",\"amount\":\"20.00\","
+                        + "\"firstDate\":\"" + firstDate + "\",\"intervalUnit\":\"MONTH\","
+                        + "\"intervalCount\":1,\"goalCode\":\"COMFORT\"}");
+        assertThat(series.statusCode()).as(series.body()).isEqualTo(201);
+        String seriesId = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(series.body())
+                .results().findFirst().orElseThrow().group(1);
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
+                + "where series_id = ?", Integer.class, UUID.fromString(seriesId))).isZero();
+        String route = "wallets/" + wallet + "/transactions/batch-settlements";
+        owner.csrf();
+        var batch = owner.post(route, "{\"type\":\"EXPENSE\",\"month\":\""
+                + firstDate.toString().substring(0, 7) + "\",\"accountId\":\""
+                + account + "\",\"effectiveDate\":\"" + today + "\"}");
+        assertThat(batch.statusCode()).as(batch.body()).isEqualTo(200);
+        assertThat(batch.body()).contains("\"count\":1", "\"totalAmount\":\"20.00\"");
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
+                + "where series_id = ?", Integer.class, UUID.fromString(seriesId))).isEqualTo(1);
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
+                .body()).contains("80.00");
+    }
+
     private static HttpResponse<String> postUnchecked(Browser browser, String route,
             String body, String key) {
         try {
