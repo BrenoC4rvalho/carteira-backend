@@ -6,6 +6,8 @@ import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -35,20 +37,27 @@ class BatchSettlementService {
     }
 
     @Transactional
-    Result settleIds(UUID actor, UUID walletId, Request request) {
+    Result settle(UUID actor, UUID walletId, Request request) {
         access.requireMember(actor, walletId);
         access.requireActive(walletId);
         if (!"INCOME".equals(request.type()) && !"EXPENSE".equals(request.type())) {
             throw invalid();
         }
-        List<UUID> ids = request.ids();
-        if (ids == null || ids.isEmpty() || ids.contains(null)
+        boolean monthly = request.month() != null;
+        if (monthly == (request.ids() != null)) {
+            throw invalid();
+        }
+        List<UUID> ids = monthly ? monthIds(walletId, request) : request.ids();
+        if ((!monthly && ids.isEmpty()) || ids.contains(null)
                 || ids.size() != new HashSet<>(ids).size()) {
             throw invalid();
         }
         List<UUID> ordered = new ArrayList<>(ids);
         ordered.sort(Comparator.naturalOrder());
         Map<UUID, Override> overrides = new HashMap<>();
+        if (monthly && request.overrides() != null) {
+            throw invalid();
+        }
         if (request.overrides() != null) {
             for (Override override : request.overrides()) {
                 if (override == null || override.id() == null
@@ -57,6 +66,9 @@ class BatchSettlementService {
                     throw invalid();
                 }
             }
+        }
+        if (ids.isEmpty()) {
+            return new Result(0, List.of(), BigDecimal.ZERO.setScale(2));
         }
         List<Selected> selected = jdbc.query("select id, kind, cancelled_at is not null "
                         + "from cash_transaction where wallet_id = ? and id = any(?) "
@@ -90,12 +102,30 @@ class BatchSettlementService {
         return new Result(ordered.size(), ordered, total);
     }
 
-    private ApiException invalid() {
-        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_BATCH",
-                "Explicit batch requires unique open IDs of one type in this wallet");
+    private List<UUID> monthIds(UUID walletId, Request request) {
+        YearMonth month;
+        try {
+            month = YearMonth.parse(request.month());
+        } catch (DateTimeParseException exception) {
+            throw invalid();
+        }
+        return jdbc.query("select t.id from cash_transaction t "
+                        + "where t.wallet_id = ? and t.kind = ? and t.cancelled_at is null "
+                        + "and t.planned_date >= ? and t.planned_date < ? "
+                        + "and t.amount > (select coalesce(sum(s.amount), 0) "
+                        + "from cash_settlement s where s.wallet_id = t.wallet_id "
+                        + "and s.transaction_id = t.id and s.reversed_at is null) "
+                        + "order by t.id for update of t",
+                (rs, row) -> (UUID) rs.getObject(1), walletId, request.type(),
+                month.atDay(1), month.plusMonths(1).atDay(1));
     }
 
-    record Request(String type, List<UUID> ids, UUID accountId,
+    private ApiException invalid() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_BATCH",
+                "Batch requires one selector and open items of one type in this wallet");
+    }
+
+    record Request(String type, List<UUID> ids, String month, UUID accountId,
                    LocalDate effectiveDate, List<Override> overrides) {
     }
 

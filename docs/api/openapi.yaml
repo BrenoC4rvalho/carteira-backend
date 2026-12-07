@@ -2512,7 +2512,7 @@ paths:
   /api/v1/wallets/{walletId}/transactions/batch-settlements:
     post:
       operationId: settleTransactionBatch
-      summary: Settle all remaining amounts of explicit IDs atomically; owner or member
+      summary: Settle all remaining amounts by explicit IDs or planned month atomically; owner or member
       security: [{ accessCookie: [] }]
       parameters:
         - name: walletId
@@ -2533,7 +2533,8 @@ paths:
           application/json:
             schema:
               type: object
-              required: [type, ids]
+              required: [type]
+              description: Provide exactly one of ids or month. Monthly mode includes open partial items and returns zero for an empty month.
               properties:
                 type: { type: string, enum: [INCOME, EXPENSE] }
                 ids:
@@ -2541,11 +2542,12 @@ paths:
                   minItems: 1
                   uniqueItems: true
                   items: { type: string, format: uuid }
+                month: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', example: '2026-12' }
                 accountId: { type: string, format: uuid, description: Default account for all items }
                 effectiveDate: { type: string, format: date, description: Default date for all items }
                 overrides:
                   type: array
-                  description: Optional per-ID account/date overrides
+                  description: Optional per-ID account/date overrides; not available in monthly mode
                   items:
                     type: object
                     required: [id]
@@ -2560,7 +2562,7 @@ paths:
               effectiveDate: '2026-12-06'
       responses:
         '200':
-          description: All selected open amounts settled; replay returns the same body
+          description: All selected open amounts settled, or zero items for empty month; replay returns the same body
           content:
             application/json:
               schema:
@@ -2604,7 +2606,7 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 409, code: IDEMPOTENCY_KEY_CONFLICT }
         '422':
-          description: Duplicated, mixed, settled, cancelled or foreign ID; invalid account/date
+          description: Invalid selector, duplicated/mixed/settled/cancelled/foreign ID, account or date
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }

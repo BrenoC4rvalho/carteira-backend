@@ -43,6 +43,7 @@ class BatchSettlementController {
                         .map(item -> new BatchSettlementService.Override(item.id(),
                                 item.accountId(), item.effectiveDate())).toList();
         var input = new BatchSettlementService.Request(request.type(), request.ids(),
+                request.month(),
                 request.accountId(), request.effectiveDate(), overrides);
         String canonical = json(input);
         var result = idempotency.execute(actor, walletId, "BATCH_SETTLE", key,
@@ -50,7 +51,7 @@ class BatchSettlementController {
                     access.requireMember(actor, walletId);
                     access.requireActive(walletId);
                 }, () -> new IdempotencyService.Result(200,
-                        json(batches.settleIds(actor, walletId, input))));
+                        json(batches.settle(actor, walletId, input))));
         return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
                 .body(result.body());
     }
@@ -63,7 +64,7 @@ class BatchSettlementController {
         }
     }
 
-    record Request(String type, List<UUID> ids, UUID accountId,
+    record Request(String type, List<UUID> ids, String month, UUID accountId,
                    LocalDate effectiveDate, List<OverrideRequest> overrides) {
     }
 

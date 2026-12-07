@@ -382,6 +382,54 @@ class TransactionsIT {
         assertThat(owner.get(collection + "/" + income).body()).contains("PENDING");
     }
 
+    @Test
+    void monthlyBatchIncludesPartialItemsAndAllowsEmptyMonth() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String month = today.substring(0, 7);
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"200.00\","
+                        + "\"confirmOpening\":true}").body());
+        String collection = "wallets/" + wallet + "/transactions";
+        owner.csrf();
+        String first = id(owner.post(collection,
+                "{\"description\":\"A\",\"type\":\"EXPENSE\","
+                        + "\"amount\":\"30.00\",\"plannedDate\":\"" + today + "\","
+                        + "\"goalCode\":\"COMFORT\"}").body());
+        owner.csrf();
+        String partial = id(owner.post(collection,
+                "{\"description\":\"B\",\"type\":\"EXPENSE\","
+                        + "\"amount\":\"40.00\",\"plannedDate\":\"" + today + "\","
+                        + "\"goalCode\":\"COMFORT\",\"initialSettlement\":{"
+                        + "\"accountId\":\"" + account + "\",\"amount\":\"10.00\","
+                        + "\"effectiveDate\":\"" + today + "\"}}").body());
+        owner.csrf();
+        String income = id(owner.post(collection,
+                "{\"description\":\"C\",\"type\":\"INCOME\","
+                        + "\"amount\":\"50.00\",\"plannedDate\":\"" + today + "\"}")
+                .body());
+        String route = collection + "/batch-settlements";
+        String body = "{\"type\":\"EXPENSE\",\"month\":\"" + month
+                + "\",\"accountId\":\"" + account + "\",\"effectiveDate\":\""
+                + today + "\"}";
+        owner.csrf();
+        var result = owner.post(route, body);
+        assertThat(result.statusCode()).as(result.body()).isEqualTo(200);
+        assertThat(result.body()).contains("\"count\":2", "\"totalAmount\":\"60.00\"",
+                first, partial);
+        assertThat(owner.get(collection + "/" + first).body()).contains("SETTLED");
+        assertThat(owner.get(collection + "/" + partial).body()).contains("SETTLED");
+        assertThat(owner.get(collection + "/" + income).body()).contains("PENDING");
+        owner.csrf();
+        var empty = owner.post(route, "{\"type\":\"EXPENSE\",\"month\":\""
+                + month + "\"}");
+        assertThat(empty.statusCode()).as(empty.body()).isEqualTo(200);
+        assertThat(empty.body()).contains("\"count\":0", "\"ids\":[]",
+                "\"totalAmount\":\"0.00\"");
+    }
+
     private static String id(String json) {
         return json.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
     }

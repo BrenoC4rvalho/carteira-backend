@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 05, S05-T04B: lote por mês/tipo (TX-03).
-- Última verificação: `./mvnw -q verify` passou após S05-T04A, incluindo lote por IDs, rollback integral e replay idempotente.
-- Próxima ação: escrever teste HTTP de seleção mensal, item parcial e mês vazio; depois testar concorrência entre lotes.
+- Spec 05, S05-T04C: concorrência entre lotes e aceites cruzados TX-03/TX-04.
+- Última verificação: `./mvnw -q verify` passou após S05-T04B, incluindo seleção mensal, item parcial e mês vazio.
+- Próxima ação: escrever teste HTTP de concorrência entre lotes e impedir baixas duplicadas; depois revisar aceites pendentes.
 
 ## Estado das specs
 
@@ -14,7 +14,7 @@
 | 02 | Em andamento | Fluxos de autenticação e carteira implementados; aceites cruzados dependem das próximas specs |
 | 03 | Em andamento | Metas/categorias/importação implementadas; BUD-03 exige teste de despesa com subcategoria na Spec 05 antes da tag |
 | 04 | Concluída | ACC-01/02/03; `./mvnw -q verify` após baixa com conta sugerida arquivada; tag `spec-04` após commit S05-T02A |
-| 05 | Em andamento | S05-T01A — movimentações pendentes |
+| 05 | Em andamento | Lote mensal implementado; faltam concorrência e aceites TX-03/TX-04 |
 | 06 | Pendente | Recorrências, parcelas e alertas |
 | 07 | Pendente | Cartões e faturas |
 | 08 | Pendente | Visão mensal e cenário integrado |
@@ -58,7 +58,8 @@
 | S05-T03B1 | Cancelar ocorrência e compensar baixas | TX-04 (cancelamento) | S05-T03A | Concluída | HTTP, compensação e rollback |
 | S05-T03B2 | Corrigir valor e baixa ativa | TX-04 (correção) | S05-T03B1 | Concluída | HTTP com reversão/substituição atômicas |
 | S05-T04A | Lote explícito por IDs | TX-03 (lote) | S05-T03B2 | Concluída | HTTP, locks ordenados e idempotência |
-| S05-T04B | Lote por mês/tipo | TX-03 (mês) | S05-T04A | Em andamento | HTTP, mês vazio, parcial e concorrência |
+| S05-T04B | Lote por mês/tipo | TX-03 (mês) | S05-T04A | Concluída | HTTP, mês vazio e parcial |
+| S05-T04C | Concorrência e reenvio de lotes | TX-03/04 | S05-T04B | Em andamento | HTTP paralelo, uma baixa e sem estouro de saldo |
 
 ## Entregas verificadas
 
@@ -96,6 +97,7 @@
 - S05-T03B1/TX-04 parcial: `TransactionsIT` falhou inicialmente no DELETE inexistente; passou após Flyway V14 e cancelamento lógico com compensação de todas as baixas ativas na data informada. Saldo bancário é restaurado, histórico permanece e segunda tentativa recebe 409. `./mvnw -q verify` passou com OpenAPI e guia.
 - S05-T03B2/TX-04 parcial: `TransactionsIT` falhou inicialmente porque PATCH rejeitava correção; passou após validação de valor final e reversão/substituição atômica de uma baixa ativa. Redução abaixo do total ativo recebe 422; correção de 60 para 40 junto com valor 70 atualiza diário e mantém dois registros de baixa. `./mvnw -q verify` passou com OpenAPI e guia.
 - S05-T04A/TX-03 parcial: `TransactionsIT` falhou inicialmente na rota de lote inexistente; passou após seleção por IDs com lock ordenado e baixa integral de cada saldo aberto. Dois itens de 30/40 geram total 70, repetição da mesma chave não duplica e ID de receita em lote de despesa recebe 422 sem efeito novo. `./mvnw -q verify` passou com OpenAPI e guia.
+- S05-T04B/TX-03 parcial: `TransactionsIT` falhou inicialmente com `422 INVALID_BATCH` no seletor mensal; passou após seleção pelo mês da data prevista com bloqueio de linhas ordenado. Item parcial de 40 com 10 já pagos quita apenas 30; mês com 30 pendentes totaliza 60; mês vazio responde zero sem conta. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
 
