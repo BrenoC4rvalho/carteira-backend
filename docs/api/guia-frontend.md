@@ -815,4 +815,23 @@ if (!installmentsResponse.ok) throw await installmentsResponse.json();
 // Faturas 2027-02, 2027-03 e 2027-04 recebem 100.01, 100.00 e 100.00.
 ```
 
-Leitura de compras e faturas, pagamentos, realocação e visão mensal serão descritos quando existirem no OpenAPI.
+`listCardInvoices` (`GET W/cards/{cardId}/invoices`) e `getCardInvoice` (`GET W/cards/{cardId}/invoices/{closingMonth}`) exigem cookie de acesso e permissão de membro ou dono; não exigem CSRF. A lista traz totais por fatura (`confirmedTotal`, `openBalance`), `cycleStatus` (`OPEN`/`CLOSED`), `paymentStatus` (`EMPTY`/`UNPAID` nesta etapa) e `overdue` quando há saldo após o vencimento. O ciclo atual vazio é calculado sem gravar cobrança e tem `id: null`. O detalhe traz `invoice` e `purchases` com meta, categoria, subcategoria e metadados de parcelamento. `closingMonth` usa `YYYY-MM`; mês inválido retorna `400 INVALID_CLOSING_MONTH`, falta de sessão `401 UNAUTHENTICATED`, carteira/cartão alheio `404 WALLET_NOT_FOUND`/`CARD_NOT_FOUND`. O `currentCycle` de `getCard` e `listCards` reflete a cobrança confirmada do ciclo aberto.
+
+```ts
+const invoicesResponse = await authenticatedFetch(
+  `wallets/${walletId}/cards/${card.id}/invoices`);
+if (!invoicesResponse.ok) throw await invoicesResponse.json();
+const invoices = await invoicesResponse.json() as Array<{
+  closingMonth: string; dueDate: string; confirmedTotal: string;
+  openBalance: string; paymentStatus: 'EMPTY' | 'UNPAID' | 'PARTIAL' | 'PAID';
+  overdue: boolean }>;
+const invoiceResponse = await authenticatedFetch(
+  `wallets/${walletId}/cards/${card.id}/invoices/${invoices[0].closingMonth}`);
+if (!invoiceResponse.ok) throw await invoiceResponse.json();
+const invoiceDetail = await invoiceResponse.json() as {
+  invoice: typeof invoices[number]; purchases: Array<{
+    id: string; amount: string; purchaseDate: string; goalCode: string;
+    installmentNumber: number; installments: number }> };
+```
+
+Pagamentos, realocação e visão mensal serão descritos quando existirem no OpenAPI.

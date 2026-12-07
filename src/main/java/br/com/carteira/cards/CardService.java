@@ -8,7 +8,6 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
@@ -24,12 +23,15 @@ class CardService {
     private final WalletAccess access;
     private final AuditService audit;
     private final Clock clock;
+    private final InvoiceService invoices;
 
-    CardService(JdbcTemplate jdbc, WalletAccess access, AuditService audit, Clock clock) {
+    CardService(JdbcTemplate jdbc, WalletAccess access, AuditService audit, Clock clock,
+            InvoiceService invoices) {
         this.jdbc = jdbc;
         this.access = access;
         this.audit = audit;
         this.clock = clock;
+        this.invoices = invoices;
     }
 
     @Transactional
@@ -169,12 +171,14 @@ class CardService {
                         + "from card_purchase where wallet_id = ? and card_id = ?",
                 BigDecimal.class, walletId, cardId).setScale(2);
         BigDecimal available = row.limit().subtract(used);
+        InvoiceService.InvoiceSummary current = invoices.current(walletId, cardId,
+                closing, due, today);
         return new CardView(cardId, walletId, row.name(), row.limit(),
                 config.closingDay(), config.dueDay(), row.version(), used, available,
                 available.signum() < 0,
-                new Cycle(YearMonth.from(closing).toString(), closing, due,
-                        today.isAfter(closing) ? "CLOSED" : "OPEN", "EMPTY",
-                        BigDecimal.ZERO.setScale(2)),
+                new Cycle(current.closingMonth(), current.closingDate(),
+                        current.dueDate(), current.cycleStatus(), current.paymentStatus(),
+                        current.openBalance()),
                 latestConfig.isEmpty() ? null : latestConfig.getFirst());
     }
 

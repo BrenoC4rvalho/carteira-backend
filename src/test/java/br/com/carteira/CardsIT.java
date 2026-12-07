@@ -170,6 +170,31 @@ class CardsIT {
                 "\"availableLimit\":\"199.99\"");
     }
 
+    @Test
+    void invoiceListAggregatesWhileDetailShowsPurchasesAndOverdue() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":20,\"dueDay\":5}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        var purchase = owner.post(route + "/purchases", "{\"description\":\"Livro\","
+                + "\"amount\":\"80.00\",\"purchaseDate\":\"2025-01-19\","
+                + "\"goalCode\":\"KNOWLEDGE\"}");
+        assertThat(purchase.statusCode()).as(purchase.body()).isEqualTo(201);
+        String purchaseId = id(purchase.body());
+        var listed = owner.get(route + "/invoices");
+        assertThat(listed.statusCode()).as(listed.body()).isEqualTo(200);
+        assertThat(listed.body()).contains("\"closingMonth\":\"2025-01\"",
+                "\"confirmedTotal\":\"80.00\"", "\"openBalance\":\"80.00\"",
+                "\"paymentStatus\":\"UNPAID\"", "\"overdue\":true");
+        var detail = owner.get(route + "/invoices/2025-01");
+        assertThat(detail.statusCode()).as(detail.body()).isEqualTo(200);
+        assertThat(detail.body()).contains(purchaseId, "Livro", "\"dueDate\":\"2025-02-05\"");
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",

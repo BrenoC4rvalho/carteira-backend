@@ -3167,6 +3167,68 @@ paths:
         '422':
           description: Invalid purchase or classification
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_PURCHASE } } }
+  /api/v1/wallets/{walletId}/cards/{cardId}/invoices:
+    get:
+      operationId: listCardInvoices
+      summary: List aggregated persisted invoices and the current empty cycle; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: cardId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Aggregated invoices without purchase details
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/CardInvoice' } } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '404':
+          description: Wallet or card inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_NOT_FOUND } } }
+  /api/v1/wallets/{walletId}/cards/{cardId}/invoices/{closingMonth}:
+    get:
+      operationId: getCardInvoice
+      summary: Get one invoice and its purchases; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: cardId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: closingMonth
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$', example: '2027-02' }
+      responses:
+        '200':
+          description: Persisted invoice or calculated empty cycle, with purchase details
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invoice, purchases]
+                properties:
+                  invoice: { $ref: '#/components/schemas/CardInvoice' }
+                  purchases: { type: array, items: { $ref: '#/components/schemas/CardInvoicePurchase' } }
+        '400':
+          description: Malformed closing month
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: INVALID_CLOSING_MONTH } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '404':
+          description: Wallet or card inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_NOT_FOUND } } }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets
@@ -3300,6 +3362,34 @@ components:
       in: cookie
       name: ACCESS_TOKEN
   schemas:
+    CardInvoice:
+      type: object
+      required: [id, closingMonth, closingDate, dueDate, cycleStatus, paymentStatus, confirmedTotal, openBalance, overdue]
+      properties:
+        id: { type: [string, 'null'], format: uuid, description: Null for a calculated empty cycle }
+        closingMonth: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+        closingDate: { type: string, format: date }
+        dueDate: { type: string, format: date }
+        cycleStatus: { type: string, enum: [OPEN, CLOSED] }
+        paymentStatus: { type: string, enum: [EMPTY, UNPAID, PARTIAL, PAID] }
+        confirmedTotal: { type: string }
+        openBalance: { type: string }
+        overdue: { type: boolean }
+    CardInvoicePurchase:
+      type: object
+      required: [id, description, amount, purchaseDate, goalCode, categoryId, subcategoryId, version, purchaseGroupId, installmentNumber, installments]
+      properties:
+        id: { type: string, format: uuid }
+        description: { type: string }
+        amount: { type: string }
+        purchaseDate: { type: string, format: date }
+        goalCode: { type: string }
+        categoryId: { type: [string, 'null'], format: uuid }
+        subcategoryId: { type: [string, 'null'], format: uuid }
+        version: { type: integer, format: int64 }
+        purchaseGroupId: { type: [string, 'null'], format: uuid }
+        installmentNumber: { type: integer }
+        installments: { type: integer }
     CardPurchase:
       type: object
       required: [id, cardId, invoiceId, description, amount, purchaseDate, closingMonth, closingDate, dueDate, goalCode, categoryId, subcategoryId, version, purchaseGroupId, installmentNumber, installments]

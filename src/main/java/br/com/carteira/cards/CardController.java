@@ -29,14 +29,16 @@ class CardController {
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     private final CardService cards;
     private final CardPurchaseService purchases;
+    private final InvoiceService invoices;
     private final IdempotencyService idempotency;
     private final WalletAccess access;
 
-    CardController(CardService cards, CardPurchaseService purchases,
+    CardController(CardService cards, CardPurchaseService purchases, InvoiceService invoices,
             IdempotencyService idempotency,
             WalletAccess access) {
         this.cards = cards;
         this.purchases = purchases;
+        this.invoices = invoices;
         this.idempotency = idempotency;
         this.access = access;
     }
@@ -100,6 +102,20 @@ class CardController {
                         json(purchases.create(actor, walletId, cardId, input))));
         return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
                 .body(result.body());
+    }
+
+    @GetMapping("/{cardId}/invoices")
+    List<InvoiceService.InvoiceSummary> invoices(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID cardId) {
+        return invoices.list((UUID) authentication.getPrincipal(), walletId, cardId);
+    }
+
+    @GetMapping("/{cardId}/invoices/{closingMonth}")
+    InvoiceService.InvoiceDetail invoice(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID cardId,
+            @PathVariable String closingMonth) {
+        return invoices.get((UUID) authentication.getPrincipal(), walletId, cardId,
+                closingMonth);
     }
 
     private static String json(Object value) {
