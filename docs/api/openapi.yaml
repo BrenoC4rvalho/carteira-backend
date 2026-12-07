@@ -2270,6 +2270,76 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 422, code: INVALID_CLASSIFICATION }
+    delete:
+      operationId: cancelTransaction
+      summary: Logically cancel a transaction and compensate active settlements
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: transactionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"1"' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [effectiveDate]
+              properties:
+                effectiveDate: { type: string, format: date }
+            example: { effectiveDate: '2026-12-06' }
+      responses:
+        '204':
+          description: Cancelled and all active bank effects compensated; no response body
+        '400':
+          description: Malformed If-Match
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_VERSION }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: CSRF_INVALID }
+        '404':
+          description: Wallet or transaction inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: TRANSACTION_NOT_FOUND }
+        '409':
+          description: Already cancelled, archived wallet or stale version
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: TRANSACTION_CANCELLED }
+        '422':
+          description: Date precedes an active settlement or account archived
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 422, code: INVALID_CANCELLATION_DATE }
   /api/v1/wallets/{walletId}/transactions/{transactionId}/settlements:
     post:
       operationId: createSettlement

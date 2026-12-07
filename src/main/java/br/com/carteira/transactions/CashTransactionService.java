@@ -297,6 +297,54 @@ class CashTransactionService {
         return get(actor, walletId, transactionId);
     }
 
+    @Transactional
+    void cancel(UUID actor, UUID walletId, UUID transactionId,
+            LocalDate cancellationDate, String ifMatch) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        List<CancellationState> states = jdbc.query("select version, kind, "
+                        + "cancelled_at is not null from cash_transaction "
+                        + "where wallet_id = ? and id = ? for update",
+                (rs, row) -> new CancellationState(rs.getLong(1), rs.getString(2),
+                        rs.getBoolean(3)), walletId, transactionId);
+        if (states.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "TRANSACTION_NOT_FOUND",
+                    "Transaction not found");
+        }
+        CancellationState state = states.getFirst();
+        if (state.cancelled()) {
+            throw new ApiException(HttpStatus.CONFLICT, "TRANSACTION_CANCELLED",
+                    "Transaction is already cancelled");
+        }
+        VersionGuard.check(ifMatch, state.version());
+        if (cancellationDate == null || cancellationDate.isAfter(today(walletId))) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "INVALID_CANCELLATION_DATE", "Cancellation date must not be in the future");
+        }
+        List<SettlementView> active = jdbc.query("select id, transaction_id, account_id, "
+                        + "amount, effective_date, false, null::date "
+                        + "from cash_settlement where wallet_id = ? and transaction_id = ? "
+                        + "and reversed_at is null order by id for update",
+                (rs, row) -> new SettlementView((UUID) rs.getObject(1),
+                        (UUID) rs.getObject(2), (UUID) rs.getObject(3),
+                        rs.getBigDecimal(4), rs.getObject(5, LocalDate.class), false, null),
+                walletId, transactionId);
+        for (SettlementView settlement : active) {
+            journal.reverseSettlement(actor, walletId, settlement.accountId(),
+                    settlement.id(), settlement.amount(), settlement.effectiveDate(),
+                    cancellationDate, state.type().equals("INCOME"));
+            jdbc.update("update cash_settlement set reversed_at = now(), reversal_date = ? "
+                    + "where wallet_id = ? and id = ?", cancellationDate,
+                    walletId, settlement.id());
+        }
+        jdbc.update("update cash_transaction set cancelled_at = now(), "
+                        + "cancellation_date = ?, version = version + 1 "
+                        + "where wallet_id = ? and id = ?", cancellationDate,
+                walletId, transactionId);
+        audit.record(actor, walletId, "TRANSACTION_CANCELLED", "cash_transaction",
+                transactionId, "{}");
+    }
+
     private String string(Object value) {
         if (value == null) {
             return null;
@@ -331,7 +379,8 @@ class CashTransactionService {
     private View map(ResultSet rs, LocalDate today) throws SQLException {
         BigDecimal amount = rs.getBigDecimal(5);
         BigDecimal settled = rs.getBigDecimal(12);
-        BigDecimal remaining = amount.subtract(settled);
+        BigDecimal remaining = rs.getBoolean(14) ? BigDecimal.ZERO.setScale(2)
+                : amount.subtract(settled);
         LocalDate planned = rs.getObject(6, LocalDate.class);
         LocalDate last = rs.getObject(13, LocalDate.class);
         String state = rs.getBoolean(14) ? "CANCELLED"
@@ -399,5 +448,8 @@ class CashTransactionService {
                           @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
                           LocalDate effectiveDate, boolean reversed,
                           LocalDate reversalDate) {
+    }
+
+    private record CancellationState(long version, String type, boolean cancelled) {
     }
 }

@@ -12,6 +12,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -97,6 +98,16 @@ class CashTransactionController {
         return ResponseEntity.ok().eTag(Long.toString(view.version())).body(view);
     }
 
+    @DeleteMapping("/{transactionId}")
+    ResponseEntity<Void> cancel(Authentication authentication, @PathVariable UUID walletId,
+            @PathVariable UUID transactionId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
+            @RequestBody CancelRequest request) {
+        transactions.cancel((UUID) authentication.getPrincipal(), walletId,
+                transactionId, request.effectiveDate(), ifMatch);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{transactionId}/settlements")
     ResponseEntity<String> settle(Authentication authentication, @PathVariable UUID walletId,
             @PathVariable UUID transactionId,
@@ -160,5 +171,8 @@ class CashTransactionController {
     }
 
     record ReverseRequest(LocalDate effectiveDate) {
+    }
+
+    record CancelRequest(LocalDate effectiveDate) {
     }
 }

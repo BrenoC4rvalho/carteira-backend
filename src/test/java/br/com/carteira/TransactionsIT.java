@@ -259,6 +259,44 @@ class TransactionsIT {
                 .body()).contains("90.00");
     }
 
+    @Test
+    void cancellingPaidTransactionCompensatesBankAndPreservesHistory() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"100.00\","
+                        + "\"confirmOpening\":true}").body());
+        String collection = "wallets/" + wallet + "/transactions";
+        owner.csrf();
+        String transaction = id(owner.post(collection,
+                "{\"description\":\"Despesa\",\"type\":\"EXPENSE\","
+                        + "\"amount\":\"40.00\",\"plannedDate\":\"" + today + "\","
+                        + "\"goalCode\":\"COMFORT\"}").body());
+        String route = collection + "/" + transaction;
+        owner.csrf();
+        String settlement = id(owner.post(route + "/settlements",
+                "{\"accountId\":\"" + account + "\",\"amount\":\"40.00\","
+                        + "\"effectiveDate\":\"" + today + "\"}").body());
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
+                .body()).contains("60.00");
+        owner.csrf();
+        var cancelled = owner.deleteWithBody(route,
+                "{\"effectiveDate\":\"" + today + "\"}", "\"1\"");
+        assertThat(cancelled.statusCode()).as(cancelled.body()).isEqualTo(204);
+        assertThat(owner.get(route).body()).contains("CANCELLED");
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
+                .body()).contains("100.00");
+        assertThat(jdbc.queryForObject("select count(*) from bank_entry where wallet_id = ? "
+                + "and reference_id = ?", Integer.class, UUID.fromString(wallet),
+                UUID.fromString(settlement))).isEqualTo(2);
+        owner.csrf();
+        assertThat(owner.deleteWithBody(route,
+                "{\"effectiveDate\":\"" + today + "\"}", "\"2\"")
+                .statusCode()).isEqualTo(409);
+    }
+
     private static String id(String json) {
         return json.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
     }
@@ -322,6 +360,15 @@ class TransactionsIT {
                     .header("Content-Type", "application/json")
                     .header("X-XSRF-TOKEN", csrf).header("If-Match", version)
                     .method("PATCH", HttpRequest.BodyPublishers.ofString(json)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> deleteWithBody(String path, String json, String version)
+                throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("Content-Type", "application/json")
+                    .header("X-XSRF-TOKEN", csrf).header("If-Match", version)
+                    .method("DELETE", HttpRequest.BodyPublishers.ofString(json)).build(),
                     HttpResponse.BodyHandlers.ofString());
         }
     }

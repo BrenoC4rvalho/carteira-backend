@@ -565,4 +565,19 @@ const editedTransaction = await authenticatedFetch(
 if (!editedTransaction.ok) throw await editedTransaction.json();
 ```
 
-As operações de correção/cancelamento de movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
+`cancelTransaction` exige participação, CSRF, `If-Match` atual e `effectiveDate` não futura e igual ou posterior a cada baixa ativa. Retorna `204` sem corpo. O item fica `CANCELLED`, com saldo aberto lógico zero; cada baixa ativa é marcada como revertida e recebe uma entrada compensatória no diário na data informada. Histórico e auditoria permanecem. Se alguma conta da baixa estiver arquivada, reative-a antes de cancelar. Erros: `400 INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 TRANSACTION_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 TRANSACTION_CANCELLED`/`VERSION_CONFLICT`/`WALLET_ARCHIVED`, `422 INVALID_CANCELLATION_DATE`/`ACCOUNT_UNAVAILABLE`.
+
+```ts
+const cancelEtag = editedTransaction.headers.get('ETag');
+if (!cancelEtag) throw new Error('ETag ausente');
+const cancellation = await authenticatedFetch(
+  `wallets/${walletId}/transactions/${transaction.id}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'If-Match': cancelEtag },
+    body: JSON.stringify({ effectiveDate: '2026-12-06' }),
+  });
+if (cancellation.status !== 204) throw await cancellation.json();
+```
+
+As operações de correção de movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

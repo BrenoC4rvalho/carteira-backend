@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 05, S05-T03B: correção de valor/baixa e cancelamento (TX-04).
-- Última verificação: `./mvnw -q verify` passou após S05-T03A, incluindo edição versionada em item pendente e quitado sem alterar o diário.
-- Próxima ação: dividir correção e cancelamento em fatias menores e escrever primeiro o teste HTTP de cancelamento com compensação.
+- Spec 05, S05-T03B2: correção de valor e baixa ativa (TX-04 parcial).
+- Última verificação: `./mvnw -q verify` passou após S05-T03B1, incluindo cancelamento com reversão de todas as baixas ativas.
+- Próxima ação: escrever teste HTTP de redução de valor e substituição atômica de uma baixa existente.
 
 ## Estado das specs
 
@@ -55,8 +55,9 @@
 | S05-T02A | Baixa parcial/total e leitura individual | TX-02 (estados/atraso) | S05-T01B | Concluída | HTTP, diário e Clock |
 | S05-T02B | Estorno de baixa | TX-04 (estorno) | S05-T02A | Concluída | HTTP, compensação única e histórico |
 | S05-T03A | Editar ocorrência e classificação | TX-04 (edição) | S05-T02B | Concluída | HTTP versionado em pendente/quitado |
-| S05-T03B | Corrigir valor/baixa e cancelar | TX-04 (correção/cancelamento) | S05-T03A | Em andamento | HTTP, compensação e rollback |
-| S05-T04A | Lote explícito por IDs | TX-03 (lote) | S05-T03B | Pendente | HTTP, locks ordenados e idempotência |
+| S05-T03B1 | Cancelar ocorrência e compensar baixas | TX-04 (cancelamento) | S05-T03A | Concluída | HTTP, compensação e rollback |
+| S05-T03B2 | Corrigir valor e baixa ativa | TX-04 (correção) | S05-T03B1 | Em andamento | HTTP com reversão/substituição atômicas |
+| S05-T04A | Lote explícito por IDs | TX-03 (lote) | S05-T03B2 | Pendente | HTTP, locks ordenados e idempotência |
 | S05-T04B | Lote por mês/tipo | TX-03 (mês) | S05-T04A | Pendente | HTTP, mês vazio, parcial e concorrência |
 
 ## Entregas verificadas
@@ -92,6 +93,7 @@
 - S05-T02A/TX-02 e ACC-03: `TransactionsIT` falhou inicialmente na rota de baixa inexistente; passou após POST idempotente, lock da movimentação e diário bancário. Uma despesa de 120 recebe 50 no mês anterior e 70 no atual, passa por `PARTIAL` e `SETTLED` com `settledLate=true`; conta sugerida arquivada recebe 422 e outra ativa liquida. `./mvnw -q verify` passou com OpenAPI e guia, fechando ACC-03 da Spec 04.
 - S05-T02B/TX-04 parcial: `TransactionsIT` falhou inicialmente no estorno inexistente; passou após compensação bancária na data informada, marcação reversível da baixa e recomputação de saldo aberto. Segunda tentativa com nova chave recebe 409; histórico mantém duas entradas. `./mvnw -q verify` passou com OpenAPI e guia.
 - S05-T03A/TX-04 parcial: `TransactionsIT` falhou inicialmente no PATCH inexistente; passou após edição versionada de descrição, data e classificação. Item quitado aceita edição descritiva sem alterar seus efeitos; versão antiga recebe 409. `./mvnw -q verify` passou com OpenAPI e guia.
+- S05-T03B1/TX-04 parcial: `TransactionsIT` falhou inicialmente no DELETE inexistente; passou após Flyway V14 e cancelamento lógico com compensação de todas as baixas ativas na data informada. Saldo bancário é restaurado, histórico permanece e segunda tentativa recebe 409. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
 
