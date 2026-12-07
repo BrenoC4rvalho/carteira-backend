@@ -228,6 +228,45 @@ class CardsIT {
                 .body()).contains("460.00");
     }
 
+    @Test
+    void reversingInvoicePaymentRestoresCashDebtAndLimit() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"500.00\","
+                        + "\"confirmOpening\":true}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        owner.post(route + "/purchases", "{\"description\":\"Livro\","
+                + "\"amount\":\"100.00\",\"purchaseDate\":\"2027-02-03\","
+                + "\"goalCode\":\"KNOWLEDGE\"}");
+        owner.csrf();
+        String payment = id(owner.post(route + "/invoices/2027-02/payments",
+                "{\"accountId\":\"" + account + "\",\"amount\":\"40.00\","
+                        + "\"effectiveDate\":\""
+                        + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}").body());
+        owner.csrf();
+        var reversed = owner.post(route + "/invoices/2027-02/payments/" + payment
+                + "/reverse", "{\"effectiveDate\":\""
+                + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}");
+        assertThat(reversed.statusCode()).as(reversed.body()).isEqualTo(200);
+        assertThat(reversed.body()).contains("\"reversed\":true");
+        assertThat(owner.get(route + "/invoices/2027-02").body())
+                .contains("\"paymentStatus\":\"UNPAID\"",
+                        "\"openBalance\":\"100.00\"", payment,
+                        "\"reversed\":true");
+        assertThat(owner.get(route).body()).contains("\"usedLimit\":\"100.00\"");
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
+                .body()).contains("500.00");
+        assertThat(jdbc.queryForObject("select count(*) from bank_entry where "
+                + "reference_id = ?", Integer.class, UUID.fromString(payment))).isEqualTo(2);
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",

@@ -69,6 +69,32 @@ public class BankJournal {
                 paymentId, actor);
     }
 
+    public void reverseCardPayment(UUID actor, UUID walletId, UUID accountId,
+            UUID paymentId, BigDecimal amount, LocalDate originalDate,
+            LocalDate reversalDate) {
+        List<LocalDate> openingDates = jdbc.query("select opening_date from bank_account "
+                        + "where wallet_id = ? and id = ? and status = 'ACTIVE' for update",
+                (rs, row) -> rs.getObject(1, LocalDate.class), walletId, accountId);
+        if (openingDates.isEmpty()) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "ACCOUNT_UNAVAILABLE",
+                    "Reactivate the account before reversing the payment");
+        }
+        String zone = jdbc.queryForObject("select zone_id from wallet where id = ?",
+                String.class, walletId);
+        LocalDate today = LocalDate.now(clock.withZone(ZoneId.of(zone)));
+        if (reversalDate == null || reversalDate.isBefore(originalDate)
+                || reversalDate.isBefore(openingDates.getFirst()) || reversalDate.isAfter(today)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "INVALID_REVERSAL_DATE", "Reversal must follow the payment date");
+        }
+        jdbc.update("insert into bank_entry (id, wallet_id, account_id, entry_type, delta, "
+                        + "effective_date, reference_type, reference_id, actor_user_id) "
+                        + "values (?, ?, ?, 'CARD_PAYMENT_REVERSE', ?, ?, "
+                        + "'CARD_PAYMENT_REVERSAL', ?, ?)",
+                UUID.randomUUID(), walletId, accountId, amount, reversalDate,
+                paymentId, actor);
+    }
+
     public void reverseSettlement(UUID actor, UUID walletId, UUID accountId,
             UUID settlementId, BigDecimal amount, LocalDate originalDate,
             LocalDate reversalDate, boolean originalIncome) {

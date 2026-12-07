@@ -100,7 +100,19 @@ class InvoiceService {
                                 (UUID) rs.getObject(6), (UUID) rs.getObject(7),
                                 rs.getLong(8), (UUID) rs.getObject(9), rs.getInt(10),
                                 rs.getInt(11)), walletId, summary.id());
-        return new InvoiceDetail(summary, purchases);
+        List<Payment> payments = summary.id() == null ? List.of()
+                : jdbc.query("select id, invoice_id, account_id, amount, effective_date, "
+                                + "reversed_at, reversed_effective_date "
+                                + "from invoice_payment where wallet_id = ? and invoice_id = ? "
+                                + "order by created_at, id",
+                        (rs, row) -> new Payment((UUID) rs.getObject(1),
+                                (UUID) rs.getObject(2), (UUID) rs.getObject(3),
+                                rs.getBigDecimal(4), rs.getDate(5).toLocalDate(),
+                                rs.getTimestamp(6) != null,
+                                rs.getDate(7) == null ? null
+                                        : rs.getDate(7).toLocalDate()),
+                        walletId, summary.id());
+        return new InvoiceDetail(summary, purchases, payments);
     }
 
     @Transactional
@@ -148,7 +160,51 @@ class InvoiceService {
         audit.record(actor, walletId, "INVOICE_PAYMENT_CREATED", "invoice_payment",
                 paymentId, "{}");
         return new Payment(paymentId, invoiceId, input.accountId(),
-                input.amount().setScale(2), input.effectiveDate(), false);
+                input.amount().setScale(2), input.effectiveDate(), false, null);
+    }
+
+    @Transactional
+    Payment reverse(UUID actor, UUID walletId, UUID cardId, String closingMonth,
+            UUID paymentId, ReverseInput input) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        List<UUID> cards = jdbc.query("select id from payment_card where wallet_id = ? "
+                        + "and id = ? for update", (rs, row) -> (UUID) rs.getObject(1),
+                walletId, cardId);
+        if (cards.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "CARD_NOT_FOUND", "Card not found");
+        }
+        List<Payment> payments = jdbc.query("select p.id, p.invoice_id, p.account_id, "
+                        + "p.amount, p.effective_date, p.reversed_at, "
+                        + "p.reversed_effective_date from invoice_payment p "
+                        + "join invoice i on i.id = p.invoice_id "
+                        + "where p.wallet_id = ? and i.card_id = ? and i.closing_month = ? "
+                        + "and p.id = ? for update",
+                (rs, row) -> new Payment((UUID) rs.getObject(1),
+                        (UUID) rs.getObject(2), (UUID) rs.getObject(3),
+                        rs.getBigDecimal(4), rs.getDate(5).toLocalDate(),
+                        rs.getTimestamp(6) != null,
+                        rs.getDate(7) == null ? null : rs.getDate(7).toLocalDate()),
+                walletId, cardId, closingMonth, paymentId);
+        if (payments.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "PAYMENT_NOT_FOUND",
+                    "Invoice payment not found");
+        }
+        Payment payment = payments.getFirst();
+        if (payment.reversed()) {
+            throw new ApiException(HttpStatus.CONFLICT, "PAYMENT_ALREADY_REVERSED",
+                    "Payment was already reversed");
+        }
+        LocalDate date = input == null ? null : input.effectiveDate();
+        journal.reverseCardPayment(actor, walletId, payment.accountId(), paymentId,
+                payment.amount(), payment.effectiveDate(), date);
+        jdbc.update("update invoice_payment set reversed_at = now(), "
+                        + "reversed_effective_date = ?, reversed_by_user_id = ? "
+                        + "where wallet_id = ? and id = ?", date, actor, walletId, paymentId);
+        audit.record(actor, walletId, "INVOICE_PAYMENT_REVERSED", "invoice_payment",
+                paymentId, "{}");
+        return new Payment(payment.id(), payment.invoiceId(), payment.accountId(),
+                payment.amount(), payment.effectiveDate(), true, date);
     }
 
     InvoiceSummary current(UUID walletId, UUID cardId, LocalDate closing,
@@ -220,15 +276,20 @@ class InvoiceService {
                            int installmentNumber, int installments) {
     }
 
-    record InvoiceDetail(InvoiceSummary invoice, List<InvoicePurchase> purchases) {
+    record InvoiceDetail(InvoiceSummary invoice, List<InvoicePurchase> purchases,
+                         List<Payment> payments) {
     }
 
     record PaymentInput(UUID accountId, BigDecimal amount, LocalDate effectiveDate) {
     }
 
+    record ReverseInput(LocalDate effectiveDate) {
+    }
+
     record Payment(UUID id, UUID invoiceId, UUID accountId,
                    @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
-                   LocalDate effectiveDate, boolean reversed) {
+                   LocalDate effectiveDate, boolean reversed,
+                   LocalDate reversedEffectiveDate) {
     }
 
     private record Days(int closingDay, int dueDay) {

@@ -135,6 +135,24 @@ class CardController {
                 .body(result.body());
     }
 
+    @PostMapping("/{cardId}/invoices/{closingMonth}/payments/{paymentId}/reverse")
+    ResponseEntity<String> reversePayment(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID cardId,
+            @PathVariable String closingMonth, @PathVariable UUID paymentId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody InvoiceService.ReverseInput input) {
+        UUID actor = (UUID) authentication.getPrincipal();
+        var result = idempotency.execute(actor, walletId, "REVERSE_CARD_PAYMENT", key,
+                cardId + ":" + closingMonth + ":" + paymentId + ":" + json(input), () -> {
+                    access.requireMember(actor, walletId);
+                    access.requireActive(walletId);
+                }, () -> new IdempotencyService.Result(200,
+                        json(invoices.reverse(actor, walletId, cardId, closingMonth,
+                                paymentId, input))));
+        return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
+                .body(result.body());
+    }
+
     private static String json(Object value) {
         try {
             return JSON.writeValueAsString(value);

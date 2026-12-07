@@ -831,7 +831,9 @@ if (!invoiceResponse.ok) throw await invoiceResponse.json();
 const invoiceDetail = await invoiceResponse.json() as {
   invoice: typeof invoices[number]; purchases: Array<{
     id: string; amount: string; purchaseDate: string; goalCode: string;
-    installmentNumber: number; installments: number }> };
+    installmentNumber: number; installments: number }>;
+  payments: Array<{ id: string; amount: string; effectiveDate: string;
+    reversed: boolean; reversedEffectiveDate: string | null }> };
 ```
 
 `payCardInvoice` (`POST W/cards/{cardId}/invoices/{closingMonth}/payments`) paga fatura aberta ou fechada com `accountId` ativo da mesma carteira, `amount` BRL positivo até o saldo em aberto e `effectiveDate` entre a abertura da conta e hoje na data local da carteira. Requer dono ou membro, cookie de acesso, CSRF e `Idempotency-Key`. Retorna `201` com ID do pagamento; o lançamento bancário negativo, o saldo da fatura e o limite usado mudam juntos. O pagamento não gera uma segunda despesa de orçamento. Consulte novamente fatura, cartão e conta para refletir o novo estado (`UNPAID`, `PARTIAL` ou `PAID`). Erros: `400 IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 INVOICE_NOT_FOUND`/`CARD_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 INVALID_PAYMENT`/`ACCOUNT_UNAVAILABLE`/`INVALID_PAYMENT_DATE`/`PAYMENT_EXCEEDS_BALANCE`.
@@ -850,4 +852,18 @@ const payment = await paymentResponse.json() as {
   id: string; invoiceId: string; amount: string; effectiveDate: string };
 ```
 
-Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia. Estorno, realocação e visão mensal serão descritos quando existirem no OpenAPI.
+`reverseCardInvoicePayment` (`POST W/cards/{cardId}/invoices/{closingMonth}/payments/{paymentId}/reverse`) recebe `effectiveDate` igual ou posterior ao pagamento original e não posterior a hoje. Exige dono ou membro, cookie de acesso, CSRF e `Idempotency-Key`. Retorna `200` com `reversed: true` e `reversedEffectiveDate`; o histórico no detalhe da fatura mantém o pagamento original, enquanto um lançamento bancário compensatório repõe caixa, dívida e limite. Estorno repetido com nova chave retorna `409 PAYMENT_ALREADY_REVERSED`; `404 PAYMENT_NOT_FOUND` protege IDs alheios; `422 INVALID_REVERSAL_DATE`/`ACCOUNT_UNAVAILABLE` valida data e conta. Sem sessão: `401 UNAUTHENTICATED`; sem CSRF: `403 CSRF_INVALID`; carteira arquivada ou conflito de chave: `409`.
+
+```ts
+const reversalResponse = await authenticatedFetch(
+  `wallets/${walletId}/cards/${card.id}/invoices/${purchase.closingMonth}`
+    + `/payments/${payment.id}/reverse`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify({ effectiveDate: '2026-12-06' }),
+  });
+if (!reversalResponse.ok) throw await reversalResponse.json();
+```
+
+Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia. Realocação e visão mensal serão descritas quando existirem no OpenAPI.
