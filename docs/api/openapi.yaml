@@ -3105,6 +3105,67 @@ paths:
         '404':
           description: Wallet or card inaccessible
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_NOT_FOUND } } }
+  /api/v1/wallets/{walletId}/cards/{cardId}/purchases:
+    post:
+      operationId: createCardPurchase
+      summary: Create a confirmed card purchase in its computed invoice; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: cardId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [description, amount, purchaseDate, goalCode]
+              properties:
+                description: { type: string, minLength: 1, maxLength: 255 }
+                amount: { type: string, description: Positive BRL decimal }
+                purchaseDate: { type: string, format: date }
+                goalCode: { type: string, enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM] }
+                categoryId: { type: [string, 'null'], format: uuid }
+                subcategoryId: { type: [string, 'null'], format: uuid }
+            example: { description: Mercado, amount: '100.00', purchaseDate: '2027-02-03', goalCode: FIXED_COSTS }
+      responses:
+        '201':
+          description: Confirmed purchase; invoice dates are persisted and limit is immediately committed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CardPurchase' }
+        '400':
+          description: Missing idempotency key or invalid goal code
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: IDEMPOTENCY_KEY_REQUIRED } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '403':
+          description: Invalid CSRF token
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 403, code: CSRF_INVALID } } }
+        '404':
+          description: Wallet or card inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_NOT_FOUND } } }
+        '409':
+          description: Archived wallet or idempotency-key conflict
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: WALLET_ARCHIVED } } }
+        '422':
+          description: Invalid purchase or classification
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_PURCHASE } } }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets
@@ -3238,6 +3299,23 @@ components:
       in: cookie
       name: ACCESS_TOKEN
   schemas:
+    CardPurchase:
+      type: object
+      required: [id, cardId, invoiceId, description, amount, purchaseDate, closingMonth, closingDate, dueDate, goalCode, categoryId, subcategoryId, version]
+      properties:
+        id: { type: string, format: uuid }
+        cardId: { type: string, format: uuid }
+        invoiceId: { type: string, format: uuid }
+        description: { type: string }
+        amount: { type: string }
+        purchaseDate: { type: string, format: date }
+        closingMonth: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+        closingDate: { type: string, format: date }
+        dueDate: { type: string, format: date }
+        goalCode: { type: string }
+        categoryId: { type: [string, 'null'], format: uuid }
+        subcategoryId: { type: [string, 'null'], format: uuid }
+        version: { type: integer, format: int64 }
     Card:
       type: object
       required: [id, walletId, name, creditLimit, closingDay, dueDay, version, usedLimit, availableLimit, overLimit, currentCycle, configurationEffectiveFrom]

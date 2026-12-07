@@ -28,12 +28,15 @@ class CardController {
     private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules()
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     private final CardService cards;
+    private final CardPurchaseService purchases;
     private final IdempotencyService idempotency;
     private final WalletAccess access;
 
-    CardController(CardService cards, IdempotencyService idempotency,
+    CardController(CardService cards, CardPurchaseService purchases,
+            IdempotencyService idempotency,
             WalletAccess access) {
         this.cards = cards;
+        this.purchases = purchases;
         this.idempotency = idempotency;
         this.access = access;
     }
@@ -81,6 +84,22 @@ class CardController {
         var result = cards.change((UUID) authentication.getPrincipal(), walletId,
                 cardId, ifMatch, input);
         return ResponseEntity.ok().eTag(VersionGuard.etag(result.version())).body(result);
+    }
+
+    @PostMapping("/{cardId}/purchases")
+    ResponseEntity<String> createPurchase(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID cardId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody CardPurchaseService.Input input) {
+        UUID actor = (UUID) authentication.getPrincipal();
+        var result = idempotency.execute(actor, walletId, "CREATE_CARD_PURCHASE", key,
+                cardId + ":" + json(input), () -> {
+                    access.requireMember(actor, walletId);
+                    access.requireActive(walletId);
+                }, () -> new IdempotencyService.Result(201,
+                        json(purchases.create(actor, walletId, cardId, input))));
+        return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
+                .body(result.body());
     }
 
     private static String json(Object value) {

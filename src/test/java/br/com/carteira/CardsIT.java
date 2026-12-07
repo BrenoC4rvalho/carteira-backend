@@ -119,6 +119,32 @@ class CardsIT {
                 LocalDate.class, invoice)).isEqualTo(futureClose);
     }
 
+    @Test
+    void confirmedPurchasesUseInclusiveClosingAndCommitLimit() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"200.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        for (String date : new String[] {"2027-02-02", "2027-02-03", "2027-02-04"}) {
+            owner.csrf();
+            var purchase = owner.post(route + "/purchases", "{\"description\":\"Mercado\","
+                    + "\"amount\":\"100.00\",\"purchaseDate\":\"" + date + "\","
+                    + "\"goalCode\":\"FIXED_COSTS\"}");
+            assertThat(purchase.statusCode()).as(purchase.body()).isEqualTo(201);
+            assertThat(purchase.body()).contains("\"purchaseDate\":\"" + date + "\"");
+            assertThat(purchase.body()).contains(date.equals("2027-02-04")
+                    ? "\"closingMonth\":\"2027-03\"" : "\"closingMonth\":\"2027-02\"");
+        }
+        assertThat(owner.get(route).body()).contains("\"usedLimit\":\"300.00\"",
+                "\"availableLimit\":\"-100.00\"", "\"overLimit\":true");
+        assertThat(jdbc.queryForObject("select count(*) from invoice where wallet_id = ? "
+                + "and card_id = ?", Integer.class, UUID.fromString(wallet),
+                UUID.fromString(card))).isEqualTo(2);
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
