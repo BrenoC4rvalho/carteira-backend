@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 07, S07-T04B: editar ou cancelar compra confirmada sem pagamentos ativos.
-- Última verificação: `./mvnw -q verify` passou após S07-T04A; teste de realocação ficou vermelho por rota ausente, depois verde com PostgreSQL real.
-- Próxima ação: testar edição de valor, cancelamento e conflito se a fatura tiver pagamento ativo.
+- Spec 07, S07-T05: série de compra recorrente e confirmação.
+- Última verificação: `./mvnw -q verify` passou após S07-T04B; teste de edição/cancelamento ficou vermelho por rotas ausentes, depois verde com PostgreSQL real.
+- Próxima ação: testar previsões recorrentes sem limite comprometido e confirmação de ocorrência.
 
 ## Estado das specs
 
@@ -91,8 +91,8 @@
 | S07-T03A | Pagar fatura parcial/integral | CARD-02 | S07-T02C | Concluída | Pagamento parcial: caixa -40, saldo 60, limite usado 260; `./mvnw -q verify` passou |
 | S07-T03B | Estornar pagamento de fatura | CARD-02 | S07-T03A | Concluída | Caixa, fatura e limite repostos com histórico; `./mvnw -q verify` passou |
 | S07-T04A | Mover compra entre faturas | CARD-03 | S07-T03B | Concluída | Ida e volta, história, datas e limite; `./mvnw -q verify` passou |
-| S07-T04B | Editar/cancelar compra confirmada | CARD-03 | S07-T04A | Em andamento | Bloqueio de fatura paga e integridade |
-| S07-T05 | Série de compra recorrente e confirmação | CARD-04 | S07-T04B | Pendente | Previsão sem limite, confirmação e parcelas |
+| S07-T04B | Editar/cancelar compra confirmada | CARD-03 | S07-T04A | Concluída | Versão, conflito com pagamento ativo, liberação após estorno; `./mvnw -q verify` passou |
+| S07-T05 | Série de compra recorrente e confirmação | CARD-04 | S07-T04B | Em andamento | Previsão sem limite, confirmação e parcelas |
 | S07-T06 | Aceites integrados e concorrência | CARD-01–04 | S07-T05 | Pendente | Fronteiras, pagamentos e realocação simultânea |
 
 ## Entregas verificadas

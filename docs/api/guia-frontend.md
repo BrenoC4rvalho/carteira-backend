@@ -882,4 +882,24 @@ const moved = await moveResponse.json() as {
   id: string; purchaseDate: string; closingMonth: string; version: number };
 ```
 
-Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia. Edição/cancelamento de compras e visão mensal serão descritos quando existirem no OpenAPI.
+`updateCardPurchase` (`PATCH W/cards/{cardId}/purchases/{purchaseId}`) aceita `description`, `amount`, `goalCode`, `categoryId` e/ou `subcategoryId`; campos omitidos ficam iguais. `cancelCardPurchase` (`DELETE` da mesma rota) marca a compra cancelada, retira-a dos totais e libera o limite. As duas rotas exigem membro ou dono, cookie de acesso, CSRF e `If-Match` forte da versão atual (`"0"`, `"1"`); PATCH retorna a compra atualizada e o novo `ETag`, DELETE retorna `204`. Não é permitido editar nem cancelar com pagamento ativo na fatura (`409 INVOICE_HAS_PAYMENTS`), mesmo que o novo valor ainda cubra o pagamento. Uma compra cancelada deixa de aparecer no detalhe e retorna `404 PURCHASE_NOT_FOUND` para nova edição/exclusão. Outros erros: `400 INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 CARD_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 VERSION_CONFLICT`/`WALLET_ARCHIVED`, `422 INVALID_PURCHASE`/`INVALID_CLASSIFICATION`.
+
+```ts
+const updatePurchase = await authenticatedFetch(
+  `wallets/${walletId}/cards/${card.id}/purchases/${purchase.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'If-Match': '"0"' },
+    body: JSON.stringify({ amount: '70.00' }),
+  });
+if (!updatePurchase.ok) throw await updatePurchase.json();
+const purchaseVersion = updatePurchase.headers.get('ETag');
+const cancelPurchase = await authenticatedFetch(
+  `wallets/${walletId}/cards/${card.id}/purchases/${purchase.id}`, {
+    method: 'DELETE',
+    headers: { 'X-XSRF-TOKEN': await getCsrf(), 'If-Match': purchaseVersion! },
+  });
+if (!cancelPurchase.ok) throw await cancelPurchase.json();
+```
+
+Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia. A visão mensal será descrita quando existir no OpenAPI.

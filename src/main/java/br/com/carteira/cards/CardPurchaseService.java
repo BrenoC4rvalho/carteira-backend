@@ -131,7 +131,8 @@ class CardPurchaseService {
                         + "p.version, p.purchase_group_id, p.installment_number, "
                         + "p.installment_count, i.closing_month "
                         + "from card_purchase p join invoice i on i.id = p.invoice_id "
-                        + "where p.wallet_id = ? and p.card_id = ? and p.id = ? for update of p",
+                        + "where p.wallet_id = ? and p.card_id = ? and p.id = ? "
+                        + "and p.cancelled_at is null for update of p",
                 (rs, row) -> new PurchaseRow((UUID) rs.getObject(1), rs.getString(2),
                         rs.getBigDecimal(3), rs.getDate(4).toLocalDate(), rs.getString(5),
                         (UUID) rs.getObject(6), (UUID) rs.getObject(7), rs.getLong(8),
@@ -197,12 +198,116 @@ class CardPurchaseService {
                 row.groupId(), row.installmentNumber(), row.installments());
     }
 
+    @Transactional
+    Purchase change(UUID actor, UUID walletId, UUID cardId, UUID purchaseId,
+            String ifMatch, ChangeInput input) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        PurchaseRow row = lockActivePurchase(walletId, cardId, purchaseId);
+        VersionGuard.check(ifMatch, row.version());
+        if (input == null || input.description() == null && input.amount() == null
+                && input.goalCode() == null && input.categoryId() == null
+                && input.subcategoryId() == null
+                || input.description() != null && (input.description().isBlank()
+                    || input.description().length() > 255)
+                || input.amount() != null && (input.amount().signum() <= 0
+                    || input.amount().scale() > 2)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_PURCHASE",
+                    "Provide valid purchase fields");
+        }
+        ensureUnpaid(walletId, row.invoiceId());
+        String description = input.description() == null ? row.description()
+                : input.description().trim();
+        BigDecimal amount = input.amount() == null ? row.amount() : input.amount();
+        String goal = input.goalCode() == null ? row.goalCode() : input.goalCode();
+        UUID category = input.categoryId() == null ? row.categoryId() : input.categoryId();
+        UUID subcategory = input.subcategoryId() == null
+                ? row.subcategoryId() : input.subcategoryId();
+        classification.validate(walletId, "EXPENSE", goal, category, subcategory);
+        jdbc.update("update card_purchase set description = ?, amount = ?, goal_code = ?, "
+                        + "category_id = ?, subcategory_id = ?, version = version + 1 "
+                        + "where wallet_id = ? and id = ?",
+                description, amount, goal, category, subcategory, walletId, purchaseId);
+        audit.record(actor, walletId, "CARD_PURCHASE_UPDATED", "card_purchase",
+                purchaseId, "{}");
+        InvoiceDates dates = invoiceDates(walletId, row.invoiceId());
+        return new Purchase(purchaseId, cardId, row.invoiceId(), description,
+                amount.setScale(2), row.purchaseDate(), row.closingMonth(),
+                dates.closingDate(), dates.dueDate(), goal, category, subcategory,
+                row.version() + 1, row.groupId(), row.installmentNumber(),
+                row.installments());
+    }
+
+    @Transactional
+    void cancel(UUID actor, UUID walletId, UUID cardId, UUID purchaseId,
+            String ifMatch) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        PurchaseRow row = lockActivePurchase(walletId, cardId, purchaseId);
+        VersionGuard.check(ifMatch, row.version());
+        ensureUnpaid(walletId, row.invoiceId());
+        jdbc.update("update card_purchase set cancelled_at = now(), "
+                        + "cancelled_by_user_id = ?, version = version + 1 "
+                        + "where wallet_id = ? and id = ?",
+                actor, walletId, purchaseId);
+        audit.record(actor, walletId, "CARD_PURCHASE_CANCELLED", "card_purchase",
+                purchaseId, "{}");
+    }
+
+    private PurchaseRow lockActivePurchase(UUID walletId, UUID cardId,
+            UUID purchaseId) {
+        List<UUID> cards = jdbc.query("select id from payment_card where wallet_id = ? "
+                        + "and id = ? for update", (rs, number) -> (UUID) rs.getObject(1),
+                walletId, cardId);
+        if (cards.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "CARD_NOT_FOUND", "Card not found");
+        }
+        List<PurchaseRow> rows = jdbc.query("select p.invoice_id, p.description, p.amount, "
+                        + "p.purchase_date, p.goal_code, p.category_id, p.subcategory_id, "
+                        + "p.version, p.purchase_group_id, p.installment_number, "
+                        + "p.installment_count, i.closing_month "
+                        + "from card_purchase p join invoice i on i.id = p.invoice_id "
+                        + "where p.wallet_id = ? and p.card_id = ? and p.id = ? "
+                        + "and p.cancelled_at is null for update of p",
+                (rs, number) -> new PurchaseRow((UUID) rs.getObject(1), rs.getString(2),
+                        rs.getBigDecimal(3), rs.getDate(4).toLocalDate(), rs.getString(5),
+                        (UUID) rs.getObject(6), (UUID) rs.getObject(7), rs.getLong(8),
+                        (UUID) rs.getObject(9), rs.getInt(10), rs.getInt(11),
+                        rs.getString(12)), walletId, cardId, purchaseId);
+        if (rows.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "PURCHASE_NOT_FOUND",
+                    "Purchase not found");
+        }
+        return rows.getFirst();
+    }
+
+    private void ensureUnpaid(UUID walletId, UUID invoiceId) {
+        Integer payments = jdbc.queryForObject("select count(*) from invoice_payment "
+                        + "where wallet_id = ? and invoice_id = ? and reversed_at is null",
+                Integer.class, walletId, invoiceId);
+        if (payments != null && payments > 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVOICE_HAS_PAYMENTS",
+                    "Purchase cannot change while invoice has active payments");
+        }
+    }
+
+    private InvoiceDates invoiceDates(UUID walletId, UUID invoiceId) {
+        return jdbc.query("select closing_date, due_date from invoice "
+                        + "where wallet_id = ? and id = ?",
+                (rs, number) -> new InvoiceDates(rs.getDate(1).toLocalDate(),
+                        rs.getDate(2).toLocalDate()), walletId, invoiceId).getFirst();
+    }
+
     record Input(String description, BigDecimal amount, LocalDate purchaseDate,
                  String goalCode, UUID categoryId, UUID subcategoryId,
                  Integer installments) {
     }
 
     record MoveInput(String targetClosingMonth, String reason, Long version) {
+    }
+
+    record ChangeInput(String description, BigDecimal amount, String goalCode,
+                       UUID categoryId, UUID subcategoryId) {
     }
 
     record Purchase(UUID id, UUID cardId, UUID invoiceId, String description,

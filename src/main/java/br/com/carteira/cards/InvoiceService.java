@@ -44,6 +44,7 @@ class InvoiceService {
                         + "i.closing_month, i.closing_date, i.due_date, "
                         + "coalesce(sum(p.amount), 0) from invoice i "
                         + "left join card_purchase p on p.invoice_id = i.id "
+                        + "and p.cancelled_at is null "
                         + "where i.wallet_id = ? and i.card_id = ? "
                         + "group by i.id order by i.closing_date, i.id",
                 (rs, row) -> summary((UUID) rs.getObject(1), rs.getString(2),
@@ -73,6 +74,7 @@ class InvoiceService {
         List<InvoiceSummary> stored = jdbc.query("select i.id, i.closing_month, "
                         + "i.closing_date, i.due_date, coalesce(sum(p.amount), 0) "
                         + "from invoice i left join card_purchase p on p.invoice_id = i.id "
+                        + "and p.cancelled_at is null "
                         + "where i.wallet_id = ? and i.card_id = ? and i.closing_month = ? "
                         + "group by i.id",
                 (rs, row) -> summary((UUID) rs.getObject(1), rs.getString(2),
@@ -93,6 +95,7 @@ class InvoiceService {
                                 + "category_id, subcategory_id, version, purchase_group_id, "
                                 + "installment_number, installment_count "
                                 + "from card_purchase where wallet_id = ? and invoice_id = ? "
+                                + "and cancelled_at is null "
                                 + "order by purchase_date, id",
                         (rs, row) -> new InvoicePurchase((UUID) rs.getObject(1),
                                 rs.getString(2), rs.getBigDecimal(3),
@@ -141,7 +144,8 @@ class InvoiceService {
         }
         UUID invoiceId = ids.getFirst();
         BigDecimal confirmed = jdbc.queryForObject("select coalesce(sum(amount), 0) "
-                        + "from card_purchase where wallet_id = ? and invoice_id = ?",
+                        + "from card_purchase where wallet_id = ? and invoice_id = ? "
+                        + "and cancelled_at is null",
                 BigDecimal.class, walletId, invoiceId);
         BigDecimal paid = jdbc.queryForObject("select coalesce(sum(amount), 0) "
                         + "from invoice_payment where wallet_id = ? and invoice_id = ? "
@@ -213,6 +217,7 @@ class InvoiceService {
         List<InvoiceSummary> results = jdbc.query("select i.id, i.closing_month, "
                         + "i.closing_date, i.due_date, coalesce(sum(p.amount), 0) "
                         + "from invoice i left join card_purchase p on p.invoice_id = i.id "
+                        + "and p.cancelled_at is null "
                         + "where i.wallet_id = ? and i.card_id = ? and i.closing_month = ? "
                         + "group by i.id",
                 (rs, row) -> summary((UUID) rs.getObject(1), rs.getString(2),

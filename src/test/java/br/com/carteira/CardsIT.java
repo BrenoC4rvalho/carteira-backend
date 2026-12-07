@@ -304,6 +304,48 @@ class CardsIT {
                 .isEqualTo(2);
     }
 
+    @Test
+    void editingAndCancellingPurchaseRequireUnpaidInvoice() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"500.00\","
+                        + "\"confirmOpening\":true}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        String purchase = id(owner.post(route + "/purchases",
+                "{\"description\":\"Livro\",\"amount\":\"100.00\","
+                        + "\"purchaseDate\":\"2027-02-03\","
+                        + "\"goalCode\":\"KNOWLEDGE\"}").body());
+        String purchaseRoute = route + "/purchases/" + purchase;
+        owner.csrf();
+        var edited = owner.patch(purchaseRoute, "{\"amount\":\"70.00\"}", "\"0\"");
+        assertThat(edited.statusCode()).as(edited.body()).isEqualTo(200);
+        assertThat(edited.body()).contains("\"amount\":\"70.00\"", "\"version\":1");
+        owner.csrf();
+        String payment = id(owner.post(route + "/invoices/2027-02/payments",
+                "{\"accountId\":\"" + account + "\",\"amount\":\"40.00\","
+                        + "\"effectiveDate\":\""
+                        + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}").body());
+        owner.csrf();
+        assertThat(owner.patch(purchaseRoute, "{\"amount\":\"30.00\"}", "\"1\"")
+                .statusCode()).isEqualTo(409);
+        owner.csrf();
+        assertThat(owner.delete(purchaseRoute, "\"1\"").statusCode()).isEqualTo(409);
+        owner.csrf();
+        owner.post(route + "/invoices/2027-02/payments/" + payment + "/reverse",
+                "{\"effectiveDate\":\""
+                        + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}");
+        owner.csrf();
+        assertThat(owner.delete(purchaseRoute, "\"1\"").statusCode()).isEqualTo(204);
+        assertThat(owner.get(route).body()).contains("\"usedLimit\":\"0.00\"");
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
@@ -365,6 +407,13 @@ class CardsIT {
                     .header("If-Match", version)
                     .method("PATCH", HttpRequest.BodyPublishers.ofString(json)).build(),
                     HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> delete(String path, String version) throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("X-XSRF-TOKEN", csrf)
+                    .header("If-Match", version)
+                    .DELETE().build(), HttpResponse.BodyHandlers.ofString());
         }
     }
 }

@@ -12,6 +12,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -119,6 +120,27 @@ class CardController {
                         json(purchases.move(actor, walletId, cardId, purchaseId, input))));
         return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
                 .body(result.body());
+    }
+
+    @PatchMapping("/{cardId}/purchases/{purchaseId}")
+    ResponseEntity<CardPurchaseService.Purchase> changePurchase(
+            Authentication authentication, @PathVariable UUID walletId,
+            @PathVariable UUID cardId, @PathVariable UUID purchaseId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
+            @RequestBody CardPurchaseService.ChangeInput input) {
+        var purchase = purchases.change((UUID) authentication.getPrincipal(), walletId,
+                cardId, purchaseId, ifMatch, input);
+        return ResponseEntity.ok().eTag(VersionGuard.etag(purchase.version())).body(purchase);
+    }
+
+    @DeleteMapping("/{cardId}/purchases/{purchaseId}")
+    ResponseEntity<Void> cancelPurchase(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID cardId,
+            @PathVariable UUID purchaseId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch) {
+        purchases.cancel((UUID) authentication.getPrincipal(), walletId, cardId,
+                purchaseId, ifMatch);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/{cardId}/invoices")

@@ -3227,6 +3227,112 @@ paths:
         '422':
           description: Empty reason, missing version or same target month
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_ALLOCATION } } }
+  /api/v1/wallets/{walletId}/cards/{cardId}/purchases/{purchaseId}:
+    patch:
+      operationId: updateCardPurchase
+      summary: Edit a confirmed purchase while its invoice has no active payments
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: cardId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: purchaseId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"0"' }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: At least one field; omitted classification fields remain unchanged
+              properties:
+                description: { type: string, minLength: 1, maxLength: 255 }
+                amount: { type: string, description: Positive BRL amount }
+                goalCode: { type: string, enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM] }
+                categoryId: { type: string, format: uuid }
+                subcategoryId: { type: string, format: uuid }
+            example: { amount: '70.00' }
+      responses:
+        '200':
+          description: Updated purchase with new version and ETag
+          headers:
+            ETag: { schema: { type: string, example: '"1"' } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/CardPurchase' } } }
+        '400':
+          description: Missing or malformed If-Match
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: INVALID_VERSION } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '403':
+          description: Invalid CSRF token
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 403, code: CSRF_INVALID } } }
+        '404':
+          description: Wallet, card or active purchase inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: PURCHASE_NOT_FOUND } } }
+        '409':
+          description: Active payments, stale version or archived wallet
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: INVOICE_HAS_PAYMENTS } } }
+        '422':
+          description: Invalid purchase data or classification
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_PURCHASE } } }
+    delete:
+      operationId: cancelCardPurchase
+      summary: Cancel one confirmed purchase while its invoice has no active payments
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: cardId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: purchaseId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"1"' }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '204': { description: Purchase canceled; invoice and limit totals recalculate }
+        '400':
+          description: Missing or malformed If-Match
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: INVALID_VERSION } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '403':
+          description: Invalid CSRF token
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 403, code: CSRF_INVALID } } }
+        '404':
+          description: Wallet, card or active purchase inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: PURCHASE_NOT_FOUND } } }
+        '409':
+          description: Active payments, stale version or archived wallet
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: INVOICE_HAS_PAYMENTS } } }
   /api/v1/wallets/{walletId}/cards/{cardId}/invoices:
     get:
       operationId: listCardInvoices

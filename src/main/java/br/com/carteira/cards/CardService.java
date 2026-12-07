@@ -168,7 +168,8 @@ class CardService {
                         + "and card_version > 0 order by card_version desc limit 1",
                 (rs, number) -> rs.getDate(1).toLocalDate(), walletId, cardId);
         BigDecimal charges = jdbc.queryForObject("select coalesce(sum(amount), 0) "
-                        + "from card_purchase where wallet_id = ? and card_id = ?",
+                        + "from card_purchase where wallet_id = ? and card_id = ? "
+                        + "and cancelled_at is null",
                 BigDecimal.class, walletId, cardId);
         BigDecimal payments = jdbc.queryForObject("select coalesce(sum(p.amount), 0) "
                         + "from invoice_payment p join invoice i on i.id = p.invoice_id "
