@@ -2726,6 +2726,69 @@ paths:
         '404':
           description: Wallet or series inaccessible
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: SERIES_NOT_FOUND } } }
+  /api/v1/wallets/{walletId}/transaction-series/{seriesId}/occurrences/{index}:
+    patch:
+      operationId: changeTransactionSeriesOccurrence
+      summary: Edit or cancel one projected recurring occurrence; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: seriesId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: index
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"0"' }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scope, action]
+              properties:
+                scope: { type: string, enum: [THIS_ONLY] }
+                action: { type: string, enum: [EDIT, CANCEL] }
+                amount: { type: string, description: Positive replacement amount on EDIT }
+                plannedDate: { type: string, format: date, description: Replacement date on EDIT }
+            example: { scope: THIS_ONLY, action: EDIT, amount: '25.00', plannedDate: '2027-02-15' }
+      responses:
+        '200':
+          description: Updated series view and new ETag; cancellation removes occurrence from active projections
+          headers:
+            ETag: { schema: { type: string, example: '"1"' } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/TransactionSeries' } } }
+        '400':
+          description: Missing or malformed If-Match
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: INVALID_VERSION } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '403':
+          description: Invalid CSRF token
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 403, code: CSRF_INVALID } } }
+        '404':
+          description: Wallet or series inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: SERIES_NOT_FOUND } } }
+        '409':
+          description: Version conflict, archived wallet or materialized occurrence
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: VERSION_CONFLICT } } }
+        '422':
+          description: Invalid scope, action, index, amount or date
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_SERIES } } }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets

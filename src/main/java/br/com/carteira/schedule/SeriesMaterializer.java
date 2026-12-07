@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -32,6 +34,13 @@ public class SeriesMaterializer {
                         (UUID) rs.getObject(11), (UUID) rs.getObject(12),
                         (UUID) rs.getObject(13)), walletId, month.plusMonths(1).atDay(1));
         for (Series item : series) {
+            Map<Integer, ExceptionRow> exceptions = new HashMap<>();
+            jdbc.query("select occurrence_index, action, amount, planned_date "
+                            + "from series_exception where wallet_id = ? and series_id = ?",
+                    (rs, row) -> Map.entry(rs.getInt(1), new ExceptionRow(rs.getString(2),
+                            rs.getBigDecimal(3), rs.getDate(4) == null ? null
+                                    : rs.getDate(4).toLocalDate())), walletId, item.id())
+                    .forEach(entry -> exceptions.put(entry.getKey(), entry.getValue()));
             int limit = item.count() == null ? 10000 : item.count();
             for (int index = 1; index <= limit; index++) {
                 LocalDate date = SeriesCalendar.occurrenceDate(item.firstDate(),
@@ -40,25 +49,51 @@ public class SeriesMaterializer {
                         || item.untilDate() != null && date.isAfter(item.untilDate())) {
                     break;
                 }
-                if (!YearMonth.from(date).equals(month)) {
+                if (!YearMonth.from(date).equals(month) || exceptions.containsKey(index)) {
                     continue;
                 }
-                jdbc.update("insert into cash_transaction (id, wallet_id, description, "
+                insert(walletId, item, index, date, item.amount());
+            }
+            for (var entry : exceptions.entrySet()) {
+                if (!"EDIT".equals(entry.getValue().action())
+                        || entry.getKey() > limit) {
+                    continue;
+                }
+                LocalDate original = SeriesCalendar.occurrenceDate(item.firstDate(),
+                        item.intervalUnit(), item.intervalCount(), entry.getKey());
+                if (item.untilDate() != null && original.isAfter(item.untilDate())) {
+                    continue;
+                }
+                LocalDate date = entry.getValue().plannedDate() == null
+                        ? original : entry.getValue().plannedDate();
+                if (YearMonth.from(date).equals(month)) {
+                    insert(walletId, item, entry.getKey(), date,
+                            entry.getValue().amount() == null
+                                    ? item.amount() : entry.getValue().amount());
+                }
+            }
+        }
+    }
+
+    private void insert(UUID walletId, Series item, int index, LocalDate date,
+            BigDecimal amount) {
+        jdbc.update("insert into cash_transaction (id, wallet_id, description, "
                                 + "kind, amount, planned_date, suggested_account_id, "
                                 + "goal_code, category_id, subcategory_id, series_id, "
                                 + "occurrence_index) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                                 + "on conflict (wallet_id, series_id, occurrence_index) "
                                 + "do nothing",
-                        UUID.randomUUID(), walletId, item.description(), item.type(),
-                        item.amount(), date, item.suggestedAccountId(), item.goalCode(),
-                        item.categoryId(), item.subcategoryId(), item.id(), index);
-            }
-        }
+                UUID.randomUUID(), walletId, item.description(), item.type(), amount, date,
+                item.suggestedAccountId(), item.goalCode(), item.categoryId(),
+                item.subcategoryId(), item.id(), index);
     }
 
     private record Series(UUID id, String description, String type, BigDecimal amount,
                           LocalDate firstDate, String intervalUnit, int intervalCount,
                           Integer count, LocalDate untilDate, String goalCode,
                           UUID categoryId, UUID subcategoryId, UUID suggestedAccountId) {
+    }
+
+    private record ExceptionRow(String action, BigDecimal amount, LocalDate plannedDate) {
     }
 }

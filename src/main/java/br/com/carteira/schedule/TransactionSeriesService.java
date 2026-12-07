@@ -2,6 +2,7 @@ package br.com.carteira.schedule;
 
 import br.com.carteira.ApiException;
 import br.com.carteira.AuditService;
+import br.com.carteira.VersionGuard;
 import br.com.carteira.accounts.BankAccountAccess;
 import br.com.carteira.budget.ClassificationAccess;
 import br.com.carteira.wallets.WalletAccess;
@@ -9,6 +10,8 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -111,6 +114,62 @@ class TransactionSeriesService {
         return get(actor, walletId, id);
     }
 
+    @Transactional
+    View editOccurrence(UUID actor, UUID walletId, UUID seriesId, int index,
+            String ifMatch, OccurrenceEdit edit) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        List<EditRow> rows = jdbc.query("select mode, first_date, interval_unit, "
+                        + "interval_count, occurrence_count, until_date, version "
+                        + "from transaction_series where wallet_id = ? and id = ? for update",
+                (rs, row) -> new EditRow(rs.getString(1), rs.getDate(2).toLocalDate(),
+                        rs.getString(3), rs.getInt(4), (Integer) rs.getObject(5),
+                        rs.getDate(6) == null ? null : rs.getDate(6).toLocalDate(),
+                        rs.getLong(7)), walletId, seriesId);
+        if (rows.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "SERIES_NOT_FOUND",
+                    "Series not found");
+        }
+        EditRow row = rows.getFirst();
+        VersionGuard.check(ifMatch, row.version());
+        if (!"RECURRING".equals(row.mode()) || index < 1
+                || row.count() != null && index > row.count()
+                || edit == null || !"THIS_ONLY".equals(edit.scope())
+                || !"EDIT".equals(edit.action()) && !"CANCEL".equals(edit.action())) {
+            throw invalid();
+        }
+        LocalDate originalDate = SeriesCalendar.occurrenceDate(row.firstDate(),
+                row.intervalUnit(), row.intervalCount(), index);
+        if (row.untilDate() != null && originalDate.isAfter(row.untilDate())) {
+            throw invalid();
+        }
+        Integer persisted = jdbc.queryForObject("select count(*) from cash_transaction "
+                        + "where wallet_id = ? and series_id = ? and occurrence_index = ?",
+                Integer.class, walletId, seriesId, index);
+        if (persisted != null && persisted > 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "OCCURRENCE_PROTECTED",
+                    "Materialized occurrence requires individual transaction edit");
+        }
+        if ("EDIT".equals(edit.action()) && edit.amount() != null
+                && (edit.amount().signum() <= 0 || edit.amount().scale() > 2)
+                || "CANCEL".equals(edit.action())
+                && (edit.amount() != null || edit.plannedDate() != null)) {
+            throw invalid();
+        }
+        jdbc.update("insert into series_exception (wallet_id, series_id, "
+                        + "occurrence_index, action, amount, planned_date) "
+                        + "values (?, ?, ?, ?, ?, ?) on conflict (wallet_id, series_id, "
+                        + "occurrence_index) do update set action = excluded.action, "
+                        + "amount = excluded.amount, planned_date = excluded.planned_date, "
+                        + "updated_at = now()",
+                walletId, seriesId, index, edit.action(), edit.amount(), edit.plannedDate());
+        jdbc.update("update transaction_series set version = version + 1 "
+                        + "where wallet_id = ? and id = ?", walletId, seriesId);
+        audit.record(actor, walletId, "SERIES_OCCURRENCE_CHANGED", "transaction_series",
+                seriesId, "{}");
+        return get(actor, walletId, seriesId);
+    }
+
     View get(UUID actor, UUID walletId, UUID id) {
         return get(actor, walletId, id, null, null);
     }
@@ -136,6 +195,13 @@ class TransactionSeriesService {
                     "Series not found");
         }
         SeriesRow row = rows.getFirst();
+        Map<Integer, ExceptionRow> exceptions = new HashMap<>();
+        jdbc.query("select occurrence_index, action, amount, planned_date "
+                        + "from series_exception where wallet_id = ? and series_id = ?",
+                (rs, number) -> Map.entry(rs.getInt(1), new ExceptionRow(rs.getString(2),
+                        rs.getBigDecimal(3), rs.getDate(4) == null ? null
+                                : rs.getDate(4).toLocalDate())), walletId, id)
+                .forEach(entry -> exceptions.put(entry.getKey(), entry.getValue()));
         List<Occurrence> occurrences = jdbc.query("select id, occurrence_index, "
                         + "planned_date, amount from cash_transaction "
                         + "where wallet_id = ? and series_id = ? order by occurrence_index",
@@ -149,6 +215,13 @@ class TransactionSeriesService {
             for (int index = 1; index <= limit; index++) {
                 LocalDate date = SeriesCalendar.occurrenceDate(row.firstDate(),
                         row.intervalUnit(), row.intervalCount(), index);
+                ExceptionRow exception = exceptions.get(index);
+                if (exception != null && "CANCEL".equals(exception.action())) {
+                    continue;
+                }
+                if (exception != null && exception.plannedDate() != null) {
+                    date = exception.plannedDate();
+                }
                 if (to != null && date.isAfter(to)) {
                     break;
                 }
@@ -160,7 +233,9 @@ class TransactionSeriesService {
                 }
                 final int occurrenceIndex = index;
                 if (occurrences.stream().noneMatch(item -> item.index() == occurrenceIndex)) {
-                    projections.add(new Occurrence(null, index, date, row.amount(), true));
+                    projections.add(new Occurrence(null, index, date,
+                            exception != null && exception.amount() != null
+                                    ? exception.amount() : row.amount(), true));
                 }
             }
             projections.addAll(occurrences);
@@ -182,6 +257,10 @@ class TransactionSeriesService {
                  UUID subcategoryId, UUID suggestedAccountId) {
     }
 
+    record OccurrenceEdit(String scope, String action, BigDecimal amount,
+                          LocalDate plannedDate) {
+    }
+
     record Occurrence(UUID id, int index, LocalDate plannedDate,
                       @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
                       boolean projected) {
@@ -195,5 +274,12 @@ class TransactionSeriesService {
     private record SeriesRow(String description, String type, String mode, BigDecimal amount,
                              LocalDate firstDate, Integer count, long version,
                              String intervalUnit, int intervalCount, LocalDate untilDate) {
+    }
+
+    private record EditRow(String mode, LocalDate firstDate, String intervalUnit,
+                           int intervalCount, Integer count, LocalDate untilDate, long version) {
+    }
+
+    private record ExceptionRow(String action, BigDecimal amount, LocalDate plannedDate) {
     }
 }

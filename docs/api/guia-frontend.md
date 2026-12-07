@@ -672,4 +672,19 @@ const futureOccurrences = (await futureResponse.json()).occurrences;
 
 `getTransactionSeries` aceita `from` e `to` juntos, inclusivos e com intervalo máximo de dois anos. Para recorrência sem limite, use esses parâmetros para buscar janelas futuras além das primeiras doze projeções; a consulta não cria efeitos financeiros. Intervalo ausente ou inválido retorna `400 INVALID_FILTER`. Dois lotes mensais simultâneos com chaves distintas materializam uma única ocorrência e uma única baixa.
 
+`changeTransactionSeriesOccurrence` permite ao membro ou dono editar (`EDIT`, com `amount` e/ou `plannedDate`) ou cancelar (`CANCEL`) somente uma projeção recorrente (`scope: "THIS_ONLY"`). Envie `If-Match` com a versão atual da série e CSRF; a resposta `200` retorna a visão atualizada e novo `ETag`. A exceção é persistida por índice: editar fevereiro não altera março, e uma ocorrência cancelada não entra no lote mensal. Uma ocorrência já materializada exige edição individual pela rota da movimentação; esta rota responde `409 OCCURRENCE_PROTECTED`. Erros adicionais: `400 INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 SERIES_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 VERSION_CONFLICT`/`WALLET_ARCHIVED`, `422 INVALID_SERIES`.
+
+```ts
+const exceptionResponse = await authenticatedFetch(
+  `wallets/${walletId}/transaction-series/${recurring.id}/occurrences/2`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'If-Match': '"0"' },
+    body: JSON.stringify({ scope: 'THIS_ONLY', action: 'EDIT',
+      amount: '25.00', plannedDate: '2027-02-15' }),
+  });
+if (!exceptionResponse.ok) throw await exceptionResponse.json();
+const nextVersion = exceptionResponse.headers.get('ETag');
+```
+
 Recorrências abertas, edição de séries, alertas, cartões e visão mensal serão descritos quando existirem no OpenAPI.

@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 06, S06-T04: exceções e revisões de séries por escopo.
-- Última verificação: `./mvnw -q verify` passou após S05-T04F, incluindo TX-01–04 com PostgreSQL real.
-- Próxima ação: criar tag local `spec-05`, depois testar edição individual de ocorrência projetada e versão da série.
+- Spec 06, S06-T04B: revisão recorrente a partir de um índice.
+- Última verificação: `./mvnw -q verify` passou após S06-T04A, incluindo exceção individual e materialização que respeita cancelamento.
+- Próxima ação: testar THIS_AND_FUTURE com nova âncora e intervalo, preservando ocorrências anteriores e exceções.
 
 ## Estado das specs
 
@@ -69,8 +69,10 @@
 | S06-T02B | Criar e ler recorrência projetada | SER-01 | S06-T02A | Concluída | API, vigência e sem efeito bancário |
 | S06-T03A | Materialização ao liquidar mês | SER-03/TX-03 | S06-T02B | Concluída | Projeção encontrada sem caixa antecipado |
 | S06-T03B | Concorrência e leitura por intervalo | SER-03 | S06-T03A | Concluída | Uma linha por índice, projeção arbitrária |
-| S06-T04 | Exceções e revisões por escopo | SER-02 | S06-T03B | Em andamento | Versão, passadas e protegidas |
-| S06-T05 | Aumentos e alertas ativos | SER-04 | S06-T04 | Pendente | Vigência, relógio, revisão e histórico |
+| S06-T04A | Editar/cancelar ocorrência individual | SER-02 | S06-T03B | Concluída | Exceção por índice, projeção e versão |
+| S06-T04B | Revisar recorrência em diante | SER-02 | S06-T04A | Em andamento | Âncora, intervalo, passadas e protegidas |
+| S06-T04C | Corrigir/cancelar parcelas sem perder histórico | SER-02 | S06-T04B | Pendente | Total elegível, preservação de baixas |
+| S06-T05 | Aumentos e alertas ativos | SER-04 | S06-T04C | Pendente | Vigência, relógio, revisão e histórico |
 | S06-T06 | Processamento diário idempotente | SER-03/04 | S06-T05 | Pendente | Retomada por carteira e blocos limitados |
 
 ## Entregas verificadas
@@ -119,6 +121,7 @@
 - S06-T03A/SER-03/TX-03: `TransactionsIT` falhou porque lote de janeiro devolvia zero para série recorrente não materializada; passou após materializar a ocorrência do mês em transação, com série bloqueada e `ON CONFLICT` por índice. Nenhuma movimentação era persistida antes do lote, apenas uma após, e o diário só recebeu o débito da liquidação. `./mvnw -q verify` passou com OpenAPI e guia do lote atualizados.
 - S06-T03B/SER-03: `TransactionsIT` falhou porque GET ignorava `from`/`to` e mostrava só as primeiras doze projeções; passou após consulta por janela de até dois anos, sem escrita. Duas liquidações mensais concorrentes com chaves distintas produziram uma ocorrência e uma baixa. `./mvnw -q verify` passou com OpenAPI e guia atualizados.
 - S05-T04F/TX-03/04: `TransactionsIT` recebeu em lote duas receitas do mês (70,00) e confirmou saldo bancário; dois pagamentos concorrentes de 70,00 contra despesa de 100,00 retornaram 201/422, com uma baixa de 70,00 e 30,00 ainda abertos. `./mvnw -q verify` passou, fechando os aceites da Spec 05.
+- S06-T04A/SER-02 parcial: `TransactionsIT` falhou porque PATCH da ocorrência não existia; passou após Flyway V16, exceção por índice e versão da série. Um segundo vermelho mostrou que o lote ignorava cancelamento; após integrar exceções ao materializador, janeiro cancelado retorna lote vazio sem criar `cash_transaction`. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
 
