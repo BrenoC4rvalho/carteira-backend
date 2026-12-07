@@ -7,11 +7,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
+import java.util.Map;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -82,6 +84,16 @@ class CashTransactionController {
             @PathVariable UUID walletId, @PathVariable UUID transactionId) {
         var view = transactions.get((UUID) authentication.getPrincipal(), walletId,
                 transactionId);
+        return ResponseEntity.ok().eTag(Long.toString(view.version())).body(view);
+    }
+
+    @PatchMapping("/{transactionId}")
+    ResponseEntity<CashTransactionService.View> edit(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID transactionId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
+            @RequestBody Map<String, Object> changes) {
+        var view = transactions.edit((UUID) authentication.getPrincipal(), walletId,
+                transactionId, changes, ifMatch);
         return ResponseEntity.ok().eTag(Long.toString(view.version())).body(view);
     }
 

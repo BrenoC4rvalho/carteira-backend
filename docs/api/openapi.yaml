@@ -2187,6 +2187,89 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 404, code: TRANSACTION_NOT_FOUND }
+    patch:
+      operationId: editTransactionClassification
+      summary: Edit description, planned date, suggested account or classification; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: transactionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"0"' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                description: { type: string, minLength: 1, maxLength: 255 }
+                plannedDate: { type: string, format: date }
+                suggestedAccountId: { type: string, format: uuid, nullable: true }
+                goalCode: { type: string, enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM], nullable: true }
+                categoryId: { type: string, format: uuid, nullable: true }
+                subcategoryId: { type: string, format: uuid, nullable: true }
+              additionalProperties: false
+            example: { description: Renomeada, goalCode: FIXED_COSTS }
+      responses:
+        '200':
+          description: Updated transaction and incremented version; existing settlements unchanged
+          headers:
+            ETag:
+              schema: { type: string, example: '"1"' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CashTransaction' }
+              example: { id: 688eeb4c-befe-4282-b4e9-4ce3d84a5eab, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, description: Renomeada, type: EXPENSE, amount: '10.00', plannedDate: '2026-12-06', suggestedAccountId: null, goalCode: FIXED_COSTS, categoryId: null, subcategoryId: null, status: PENDING, settledAmount: '0.00', remainingAmount: '10.00', overdue: false, settledLate: false, lastSettlementDate: null, settledDate: null, version: 1 }
+        '400':
+          description: Invalid edit, field value or If-Match
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 400, code: INVALID_EDIT }
+        '401':
+          description: No valid access cookie
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 401, code: UNAUTHENTICATED }
+        '403':
+          description: CSRF invalid
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 403, code: CSRF_INVALID }
+        '404':
+          description: Wallet or active transaction inaccessible
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 404, code: TRANSACTION_NOT_FOUND }
+        '409':
+          description: Version conflict or archived wallet
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 409, code: VERSION_CONFLICT }
+        '422':
+          description: Invalid classification or unavailable suggested account
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { status: 422, code: INVALID_CLASSIFICATION }
   /api/v1/wallets/{walletId}/transactions/{transactionId}/settlements:
     post:
       operationId: createSettlement

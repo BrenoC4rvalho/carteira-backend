@@ -2,6 +2,7 @@ package br.com.carteira.transactions;
 
 import br.com.carteira.ApiException;
 import br.com.carteira.AuditService;
+import br.com.carteira.VersionGuard;
 import br.com.carteira.accounts.BankAccountAccess;
 import br.com.carteira.accounts.BankJournal;
 import br.com.carteira.budget.ClassificationAccess;
@@ -14,6 +15,8 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -241,6 +244,88 @@ class CashTransactionService {
                 settlementId, "{}");
         return new SettlementView(settlementId, transactionId, original.accountId(),
                 original.amount(), original.effectiveDate(), true, reversalDate);
+    }
+
+    @Transactional
+    View edit(UUID actor, UUID walletId, UUID transactionId,
+            Map<String, Object> changes, String ifMatch) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        if (changes == null || changes.isEmpty() || !Set.of("description", "plannedDate",
+                "suggestedAccountId", "goalCode", "categoryId", "subcategoryId")
+                .containsAll(changes.keySet())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EDIT",
+                    "Only descriptive and classification fields can be edited here");
+        }
+        List<Long> versions = jdbc.query("select version from cash_transaction "
+                        + "where wallet_id = ? and id = ? and cancelled_at is null for update",
+                (rs, row) -> rs.getLong(1), walletId, transactionId);
+        if (versions.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "TRANSACTION_NOT_FOUND",
+                    "Active transaction not found");
+        }
+        VersionGuard.check(ifMatch, versions.getFirst());
+        View current = get(actor, walletId, transactionId);
+        String description = changes.containsKey("description")
+                ? string(changes.get("description")) : current.description();
+        LocalDate planned = changes.containsKey("plannedDate")
+                ? date(changes.get("plannedDate")) : current.plannedDate();
+        UUID suggested = changes.containsKey("suggestedAccountId")
+                ? uuid(changes.get("suggestedAccountId")) : current.suggestedAccountId();
+        String goal = changes.containsKey("goalCode")
+                ? string(changes.get("goalCode")) : current.goalCode();
+        UUID category = changes.containsKey("categoryId")
+                ? uuid(changes.get("categoryId")) : current.categoryId();
+        UUID subcategory = changes.containsKey("subcategoryId")
+                ? uuid(changes.get("subcategoryId")) : current.subcategoryId();
+        validate(new Input(description, current.type(), current.amount(), planned,
+                suggested, goal, category, subcategory, null));
+        if (changes.containsKey("goalCode") || changes.containsKey("categoryId")
+                || changes.containsKey("subcategoryId")) {
+            classifications.validate(walletId, current.type(), goal, category, subcategory);
+        }
+        if (changes.containsKey("suggestedAccountId") && suggested != null) {
+            accounts.requireActive(walletId, suggested);
+        }
+        jdbc.update("update cash_transaction set description = ?, planned_date = ?, "
+                        + "suggested_account_id = ?, goal_code = ?, category_id = ?, "
+                        + "subcategory_id = ?, version = version + 1 "
+                        + "where wallet_id = ? and id = ?", description.trim(), planned,
+                suggested, goal, category, subcategory, walletId, transactionId);
+        audit.record(actor, walletId, "TRANSACTION_EDITED", "cash_transaction",
+                transactionId, "{}");
+        return get(actor, walletId, transactionId);
+    }
+
+    private String string(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (!(value instanceof String text)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EDIT",
+                    "Edited fields must have the documented types");
+        }
+        return text;
+    }
+
+    private UUID uuid(Object value) {
+        String text = string(value);
+        try {
+            return text == null ? null : UUID.fromString(text);
+        } catch (IllegalArgumentException exception) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EDIT",
+                    "Invalid UUID in edit request");
+        }
+    }
+
+    private LocalDate date(Object value) {
+        String text = string(value);
+        try {
+            return text == null ? null : LocalDate.parse(text);
+        } catch (RuntimeException exception) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EDIT",
+                    "Invalid planned date in edit request");
+        }
     }
 
     private View map(ResultSet rs, LocalDate today) throws SQLException {

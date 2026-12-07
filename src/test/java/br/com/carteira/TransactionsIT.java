@@ -218,6 +218,47 @@ class TransactionsIT {
                 UUID.fromString(settlement))).isEqualTo(2);
     }
 
+    @Test
+    void descriptiveAndClassificationEditIsVersionedEvenAfterSettlement() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        owner.csrf();
+        String category = id(owner.post("wallets/" + wallet + "/categories",
+                "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"100.00\","
+                        + "\"confirmOpening\":true}").body());
+        String collection = "wallets/" + wallet + "/transactions";
+        owner.csrf();
+        String transaction = id(owner.post(collection,
+                "{\"description\":\"Original\",\"type\":\"EXPENSE\","
+                        + "\"amount\":\"10.00\",\"plannedDate\":\"" + today + "\","
+                        + "\"goalCode\":\"COMFORT\"}").body());
+        String route = collection + "/" + transaction;
+        owner.csrf();
+        var edited = owner.patch(route, "{\"description\":\"Renomeada\","
+                + "\"goalCode\":\"FIXED_COSTS\",\"categoryId\":\""
+                + category + "\"}", "\"0\"");
+        assertThat(edited.statusCode()).as(edited.body()).isEqualTo(200);
+        assertThat(edited.body()).contains("Renomeada", "FIXED_COSTS", category,
+                "\"version\":1");
+        owner.csrf();
+        assertThat(owner.patch(route, "{\"description\":\"Stale\"}", "\"0\"")
+                .statusCode()).isEqualTo(409);
+        owner.csrf();
+        assertThat(owner.post(route + "/settlements", "{\"accountId\":\"" + account
+                + "\",\"amount\":\"10.00\",\"effectiveDate\":\"" + today + "\"}")
+                .statusCode()).isEqualTo(201);
+        owner.csrf();
+        var settledEdit = owner.patch(route, "{\"description\":\"Quitada\"}", "\"2\"");
+        assertThat(settledEdit.statusCode()).as(settledEdit.body()).isEqualTo(200);
+        assertThat(settledEdit.body()).contains("SETTLED", "Quitada", "\"version\":3");
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
+                .body()).contains("90.00");
+    }
+
     private static String id(String json) {
         return json.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
     }
@@ -274,6 +315,14 @@ class TransactionsIT {
             return client.send(HttpRequest.newBuilder(base.resolve(path))
                     .header("X-XSRF-TOKEN", csrf).header("If-Match", version)
                     .DELETE().build(), HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> patch(String path, String json, String version) throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("Content-Type", "application/json")
+                    .header("X-XSRF-TOKEN", csrf).header("If-Match", version)
+                    .method("PATCH", HttpRequest.BodyPublishers.ofString(json)).build(),
+                    HttpResponse.BodyHandlers.ofString());
         }
     }
 }

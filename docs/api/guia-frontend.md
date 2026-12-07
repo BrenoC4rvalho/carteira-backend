@@ -548,4 +548,21 @@ if (!reversedSettlementResponse.ok) throw await reversedSettlementResponse.json(
 const reversedSettlement = await reversedSettlementResponse.json() as CashSettlement;
 ```
 
-As operações de estorno/edição de movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
+`editTransactionClassification` aceita edição parcial de `description`, `plannedDate`, `suggestedAccountId`, `goalCode`, `categoryId` e `subcategoryId` em item pendente, parcial ou quitado. Exige participação, CSRF e o ETag atual em `If-Match`; devolve `200` com novo ETag. Campos omitidos permanecem, `null` remove classificação opcional. Não altera `amount`, tipo nem baixas já registradas. Se mudar categoria, envie também `subcategoryId: null` ou uma subcategoria pertencente à nova categoria. Erros: `400 INVALID_EDIT`/`INVALID_DESCRIPTION`/`INVALID_PLANNED_DATE`/`INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 TRANSACTION_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 VERSION_CONFLICT`/`WALLET_ARCHIVED`, `422 INVALID_CLASSIFICATION`/`ACCOUNT_UNAVAILABLE`/`GOAL_REQUIRED`.
+
+```ts
+const beforeEdit = await authenticatedFetch(
+  `wallets/${walletId}/transactions/${transaction.id}`);
+const transactionEtag = beforeEdit.headers.get('ETag');
+if (!transactionEtag) throw new Error('ETag ausente');
+const editedTransaction = await authenticatedFetch(
+  `wallets/${walletId}/transactions/${transaction.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'If-Match': transactionEtag },
+    body: JSON.stringify({ description: 'Café atualizado', goalCode: 'FIXED_COSTS' }),
+  });
+if (!editedTransaction.ok) throw await editedTransaction.json();
+```
+
+As operações de correção/cancelamento de movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
