@@ -692,6 +692,8 @@ Quando `newAmount` é maior e a primeira ocorrência afetada cai entre hoje e o 
 
 Se uma revisão de preço é substituída, o alerta anterior sai da lista ativa e o novo aumento elegível produz outro alerta. Cancelar a revisão futura retira o alerta atual. As linhas antigas continuam no histórico interno, com data de retirada, para auditoria.
 
+Um processamento diário interno (02:00 UTC) reavalia aumentos agendados que ainda estavam fora da janela. Ele percorre datas não processadas da carteira em blocos de até 31 dias, grava um cursor por carteira e é idempotente; se houver atraso maior, a execução seguinte retoma o cursor. `GET W/alerts` não dispara processamento e pode retornar lista vazia até o próximo ciclo diário para um aumento que acabou de entrar na janela.
+
 Também é possível enviar `effectiveFrom` (`AAAA-MM-DD`) no lugar de `fromOccurrenceIndex`, nunca ambos. A primeira ocorrência com data prevista igual ou posterior à vigência recebe o novo valor, respeitando cancelamentos e datas de exceções individuais. Exemplo: vigência em 01/02/2027 numa série mensal com dia 10 começa no índice de 10/02/2027. Se não houver ocorrência elegível, o backend retorna `422 INVALID_SERIES`.
 
 ```ts

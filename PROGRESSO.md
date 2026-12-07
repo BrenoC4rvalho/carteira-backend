@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 06, S06-T06: processamento diário idempotente por carteira e blocos.
-- Última verificação: `./mvnw -q verify` passou após S06-T05D, incluindo retirada de alertas substituídos/cancelados com histórico.
-- Próxima ação: testar geração tardia de alerta quando o relógio entra na janela e retomada do processamento diário.
+- Spec 07, S07-T01: decompor cartões e faturas; começar por cadastro/versionamento do cartão.
+- Última verificação: `./mvnw -q verify` passou após S06-T06, incluindo processamento diário, alertas e todas as integrações anteriores.
+- Próxima ação: criar tag local `spec-06`, ler a Spec 07 e iniciar teste HTTP da primeira tarefa.
 
 ## Estado das specs
 
@@ -15,8 +15,8 @@
 | 03 | Concluída | BUD-01/02/03, incluindo vínculo de subcategoria com categoria; tag `spec-03` após checkpoint |
 | 04 | Concluída | ACC-01/02/03; `./mvnw -q verify` após baixa com conta sugerida arquivada; tag `spec-04` após commit S05-T02A |
 | 05 | Concluída | TX-01/02/03/04; `./mvnw -q verify` passou; tag `spec-05` após commit de fechamento |
-| 06 | Em andamento | Calendário, séries e materialização sob demanda; edição, alertas e processamento pendentes |
-| 07 | Pendente | Cartões e faturas |
+| 06 | Concluída | SER-01/02/03/04; `./mvnw -q verify` passou; tag `spec-06` após commit de fechamento |
+| 07 | Em andamento | Planejamento das fatias de cartões/faturas antes da primeira implementação |
 | 08 | Pendente | Visão mensal e cenário integrado |
 | 09 | Pendente | Docker, CI e deploy |
 
@@ -80,7 +80,7 @@
 | S06-T05B | Aumento programado por data | SER-04 | S06-T05A | Concluída | Primeira ocorrência elegível e exceções |
 | S06-T05C | Gerar/listar alertas ativos | SER-04 | S06-T05B | Concluída | Janela de próximo mês e permissão |
 | S06-T05D | Reavaliar revisão e disponibilidade | SER-04 | S06-T05C | Concluída | Cancelamento/substituição e histórico |
-| S06-T06 | Processamento diário idempotente | SER-03/04 | S06-T05D | Em andamento | Retomada por carteira e blocos limitados |
+| S06-T06 | Processamento diário idempotente | SER-03/04 | S06-T05D | Concluída | Retomada por carteira e blocos limitados |
 
 ## Entregas verificadas
 
@@ -139,6 +139,7 @@
 - S06-T05B/SER-04 parcial: `TransactionsIT` falhou com 422 para `effectiveFrom`; passou após escolher a primeira ocorrência com data prevista igual/posterior à vigência, aceitando exatamente um seletor (`fromOccurrenceIndex` ou `effectiveFrom`). Vigência 01/02/2027 selecionou índice 2 em 10/02/2027; janeiro permaneceu 20,00, fevereiro virou 30,00. `./mvnw -q verify` passou com OpenAPI e guia.
 - S06-T05C/SER-04 parcial: `AlertsIT` com `Clock` fixo em 15/12/2026 falhou porque `/alerts` ainda não existia; passou após Flyway V19, geração atômica de alerta por série/revisão em aumento e GET autorizado de alertas ativos. Aumento 20,00→100,00 no índice 13 de 10/01/2027 gerou uma linha com diferença 80,00. `./mvnw -q verify` passou com OpenAPI e guia.
 - S06-T05D/SER-04 parcial: `AlertsIT` falhou porque duas revisões do mesmo índice deixavam dois alertas ativos; passou após retirada transacional dos anteriores. A revisão substituta mostra diferença 10,00 e retira a de 80,00; cancelamento futuro deixa GET vazio, mas preserva duas linhas históricas com `withdrawn_at`. `./mvnw -q verify` passou com OpenAPI e guia.
+- S06-T06/SER-03/04: `DailyProcessingIT` falhou na compilação pela ausência do processador; passou após Flyway V20 persistir mudanças agendadas/cursor e serviço transacional processar até 31 dias por bloco. Com relógio em 15/02/2027 e cursor 01/01, primeira execução avança até 01/02, segunda até 15/02 e cria um único alerta de março; repetição não duplica. Scheduler percorre carteiras ativas às 02:00 UTC com limite de blocos por rodada. `./mvnw -q verify` passou com guia/OpenAPI de alertas atualizados.
 
 ## Decisões e bloqueios
 

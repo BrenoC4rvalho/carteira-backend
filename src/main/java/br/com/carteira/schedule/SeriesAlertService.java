@@ -30,6 +30,11 @@ class SeriesAlertService {
         if (next.compareTo(previous) <= 0) {
             return;
         }
+        jdbc.update("insert into series_price_change (wallet_id, series_id, "
+                        + "revision_number, first_occurrence_index, first_occurrence_date, "
+                        + "previous_amount, new_amount) values (?, ?, ?, ?, ?, ?, ?) "
+                        + "on conflict (wallet_id, series_id, revision_number) do nothing",
+                walletId, seriesId, revision, index, date, previous, next);
         LocalDate today = today(walletId);
         if (date.isBefore(today) || date.isAfter(YearMonth.from(today)
                 .plusMonths(1).atEndOfMonth())) {
@@ -44,10 +49,35 @@ class SeriesAlertService {
     }
 
     void withdrawSuperseded(UUID walletId, UUID seriesId, long newRevision) {
+        jdbc.update("update series_price_change set active = false "
+                        + "where wallet_id = ? and series_id = ? and revision_number < ? "
+                        + "and active",
+                walletId, seriesId, newRevision);
         jdbc.update("update series_alert set withdrawn_at = now() "
                         + "where wallet_id = ? and series_id = ? "
                         + "and revision_number < ? and withdrawn_at is null",
                 walletId, seriesId, newRevision);
+    }
+
+    void generateEligible(UUID walletId, LocalDate processingDate) {
+        jdbc.update("insert into series_alert (id, wallet_id, series_id, revision_number, "
+                        + "first_occurrence_index, first_occurrence_date, previous_amount, "
+                        + "new_amount, difference) "
+                        + "select gen_random_uuid(), p.wallet_id, p.series_id, "
+                        + "p.revision_number, p.first_occurrence_index, "
+                        + "p.first_occurrence_date, p.previous_amount, p.new_amount, "
+                        + "p.new_amount - p.previous_amount from series_price_change p "
+                        + "where p.wallet_id = ? and p.active "
+                        + "and p.new_amount > p.previous_amount "
+                        + "and p.first_occurrence_date >= ? "
+                        + "and p.first_occurrence_date <= ? "
+                        + "on conflict (wallet_id, series_id, revision_number) do nothing",
+                walletId, processingDate, YearMonth.from(processingDate)
+                        .plusMonths(1).atEndOfMonth());
+        jdbc.update("update series_alert set withdrawn_at = now() "
+                        + "where wallet_id = ? and withdrawn_at is null "
+                        + "and first_occurrence_date < ?",
+                walletId, processingDate);
     }
 
     List<Alert> active(UUID actor, UUID walletId) {
