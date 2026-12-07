@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 06, S06-T02: criar e ler séries finitas e recorrentes; integração da materialização com lote mensal pendente.
-- Última verificação: `./mvnw -q verify` passou após S06-T01B, incluindo Flyway V15 em PostgreSQL real.
-- Próxima ação: escrever teste HTTP de criação de parcelas e recorrência; implementar API de séries.
+- Spec 06, S06-T02B: criar e ler recorrência projetada; integração da materialização com lote mensal pendente.
+- Última verificação: `./mvnw -q verify` passou após S06-T02A, incluindo API e OpenAPI do parcelamento.
+- Próxima ação: escrever teste HTTP de recorrência mensal/anual, sem persistir projeções na consulta.
 
 ## Estado das specs
 
@@ -64,8 +64,9 @@
 | S05-T04E | Integrar lote mensal à materialização de séries | TX-03/SER-03 | S06-T03 | Pendente | Lote encontra projeção e evita efeito antecipado |
 | S06-T01A | Calendário ancorado e centavos | SER-01 | S05-T04D | Concluída | Teste unitário de parcelas e datas |
 | S06-T01B | Esquema e unicidade de ocorrência | SER-03 | S06-T01A | Concluída | Flyway, FK e índice por série/índice |
-| S06-T02 | Criar e ler séries finitas e recorrentes | SER-01 | S06-T01B | Em andamento | API, projeções e idempotência |
-| S06-T03 | Materialização finita/projetada e concorrência | SER-03 | S06-T02 | Pendente | Uma ocorrência por índice, sem caixa antecipado |
+| S06-T02A | Criar e ler parcelamento finito | SER-01 | S06-T01B | Concluída | API, parcelas materializadas e idempotência |
+| S06-T02B | Criar e ler recorrência projetada | SER-01 | S06-T02A | Em andamento | API, vigência e sem efeito bancário |
+| S06-T03 | Materialização finita/projetada e concorrência | SER-03 | S06-T02B | Pendente | Uma ocorrência por índice, sem caixa antecipado |
 | S06-T04 | Exceções e revisões por escopo | SER-02 | S06-T03 | Pendente | Versão, passadas e protegidas |
 | S06-T05 | Aumentos e alertas ativos | SER-04 | S06-T04 | Pendente | Vigência, relógio, revisão e histórico |
 | S06-T06 | Processamento diário idempotente | SER-03/04 | S06-T05 | Pendente | Retomada por carteira e blocos limitados |
@@ -111,6 +112,7 @@
 - S05-T04D/AUTH-02/BUD-03: `WalletAccessIT` confirma Alice dona de A e membro de B, criação de conta em B, 403 nas quatro operações de dono e 404 para estranho. `TransactionsIT` confirma 422 sem novo item quando subcategoria pertence a outra categoria da mesma carteira; o caso de outra carteira já existia. `./mvnw -q verify` passou com PostgreSQL real.
 - S06-T01A/SER-01 parcial: `SeriesCalendarTest` falhou na compilação pela ausência de `SeriesCalendar`; passou após calendário que preserva dia-âncora em meses curtos e anos bissextos, e divisão em centavos com sobras nos primeiros índices. `./mvnw -q verify` passou.
 - S06-T01B/SER-03 parcial: `SeriesSchemaIT` falhou inicialmente porque `transaction_series` não existia. Flyway V15 cria série e vínculo opcional de `cash_transaction`, com FK composta por carteira e unicidade de índice por série. O teste rejeita duplicata e referência cruzada; `./mvnw -q verify` passou com PostgreSQL real.
+- S06-T02A/SER-01 parcial: `TransactionsIT` falhou inicialmente porque a rota de série não existia; após API de criação/leitura, 100,00/3 gera 33,34/33,33/33,33 nas datas 31/01, 28/02, 31/03, sem efeito bancário. Replay da chave não duplica as três linhas. Um ajuste do teste trocou extração gulosa de ID por primeiro campo `id` da resposta. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
 

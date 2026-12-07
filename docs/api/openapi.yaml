@@ -2611,6 +2611,105 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 422, code: INVALID_BATCH }
+  /api/v1/wallets/{walletId}/transaction-series:
+    post:
+      operationId: createTransactionSeries
+      summary: Create a finite installment series and its pending occurrences; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode, type, description, totalAmount, count, firstDate]
+              properties:
+                mode: { type: string, enum: [INSTALLMENTS] }
+                type: { type: string, enum: [INCOME, EXPENSE] }
+                description: { type: string, minLength: 1, maxLength: 255 }
+                totalAmount: { type: string, example: '100.00' }
+                count: { type: integer, minimum: 1, maximum: 360 }
+                firstDate: { type: string, format: date }
+                goalCode: { type: string, description: Required for expenses }
+                categoryId: { type: string, format: uuid }
+                subcategoryId: { type: string, format: uuid }
+                suggestedAccountId: { type: string, format: uuid }
+            example: { mode: INSTALLMENTS, type: EXPENSE, description: Curso, totalAmount: '100.00', count: 3, firstDate: '2027-01-31', goalCode: KNOWLEDGE }
+      responses:
+        '201':
+          description: Series and all pending installments created transactionally; replay returns same body
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionSeries' }
+              example:
+                id: 3770081c-2740-4c90-98e2-62e8dc6fd323
+                walletId: 6874eefa-de97-41fa-98b3-e06db2c87553
+                description: Curso
+                type: EXPENSE
+                mode: INSTALLMENTS
+                totalAmount: '100.00'
+                firstDate: '2027-01-31'
+                count: 3
+                version: 0
+                occurrences:
+                  - { id: 7297e061-a177-4f91-a27b-b09c7d6b27ec, index: 1, plannedDate: '2027-01-31', amount: '33.34' }
+                  - { id: 2cb1b21f-bd85-43ef-8617-379b73a7d788, index: 2, plannedDate: '2027-02-28', amount: '33.33' }
+                  - { id: 12d5e30e-1391-48a2-8672-e38507d500c1, index: 3, plannedDate: '2027-03-31', amount: '33.33' }
+        '400':
+          description: Idempotency key absent or invalid goal code
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: IDEMPOTENCY_KEY_REQUIRED } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '403':
+          description: Invalid CSRF token
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 403, code: CSRF_INVALID } } }
+        '404':
+          description: Wallet inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: WALLET_NOT_FOUND } } }
+        '409':
+          description: Archived wallet or idempotency conflict
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: WALLET_ARCHIVED } } }
+        '422':
+          description: Invalid amount/count, classification or suggested account
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_SERIES } } }
+  /api/v1/wallets/{walletId}/transaction-series/{seriesId}:
+    get:
+      operationId: getTransactionSeries
+      summary: Read a series and its installment occurrences; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: seriesId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Series with occurrence IDs, dates and exact decimal amounts
+          content: { application/json: { schema: { $ref: '#/components/schemas/TransactionSeries' } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '404':
+          description: Wallet or series inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: SERIES_NOT_FOUND } } }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets
@@ -2744,6 +2843,29 @@ components:
       in: cookie
       name: ACCESS_TOKEN
   schemas:
+    TransactionSeries:
+      type: object
+      required: [id, walletId, description, type, mode, totalAmount, firstDate, count, version, occurrences]
+      properties:
+        id: { type: string, format: uuid }
+        walletId: { type: string, format: uuid }
+        description: { type: string }
+        type: { type: string, enum: [INCOME, EXPENSE] }
+        mode: { type: string, enum: [INSTALLMENTS] }
+        totalAmount: { type: string }
+        firstDate: { type: string, format: date }
+        count: { type: integer }
+        version: { type: integer, format: int64 }
+        occurrences:
+          type: array
+          items:
+            type: object
+            required: [id, index, plannedDate, amount]
+            properties:
+              id: { type: string, format: uuid }
+              index: { type: integer, minimum: 1 }
+              plannedDate: { type: string, format: date }
+              amount: { type: string }
     Category:
       type: object
       required: [id, walletId, name, archived, version]

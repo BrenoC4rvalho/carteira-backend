@@ -625,4 +625,27 @@ const monthlyResult = await monthlyBatch.json() as typeof batch;
 
 Em `overrides`, cada elemento deve ser um objeto com `id`; `null` ou ID fora do lote retorna `422 INVALID_BATCH` sem baixa parcial. Reenvios simultâneos com a mesma chave produzem uma única baixa e a mesma resposta.
 
-As operações de correção de movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.
+`createTransactionSeries` cria parcelamento finito para dono ou membro em carteira ativa. Envie `mode: "INSTALLMENTS"`, `type`, `description`, `totalAmount` decimal, `count` (1–360), `firstDate` e `goalCode` em despesa; categoria, subcategoria e conta sugerida são opcionais, mas devem estar ativas e pertencer à carteira. O total precisa ter centavos suficientes para todas as parcelas. A primeira parcela recebe a sobra de centavos; o dia original volta após meses curtos. Todas as ocorrências são criadas como pendentes na mesma transação, sem alterar o banco. A resposta `201` contém IDs, índices, datas e valores. `getTransactionSeries` lê a mesma estrutura por `seriesId`. Erros: `400 IDEMPOTENCY_KEY_REQUIRED`/`INVALID_GOAL_CODE`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`/`SERIES_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 INVALID_SERIES`/`GOAL_REQUIRED`/`INVALID_CLASSIFICATION`/`ACCOUNT_UNAVAILABLE`.
+
+```ts
+const installmentBody = JSON.stringify({ mode: 'INSTALLMENTS', type: 'EXPENSE',
+  description: 'Curso', totalAmount: '100.00', count: 3,
+  firstDate: '2027-01-31', goalCode: 'KNOWLEDGE' });
+const installmentKey = crypto.randomUUID();
+const installmentResponse = await authenticatedFetch(
+  `wallets/${walletId}/transaction-series`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'Idempotency-Key': installmentKey }, body: installmentBody,
+  });
+if (!installmentResponse.ok) throw await installmentResponse.json();
+const installment = await installmentResponse.json() as {
+  id: string; occurrences: Array<{ id: string; index: number;
+    plannedDate: string; amount: string }>;
+};
+const seriesResponse = await authenticatedFetch(
+  `wallets/${walletId}/transaction-series/${installment.id}`);
+if (!seriesResponse.ok) throw await seriesResponse.json();
+```
+
+Recorrências abertas, edição de séries, alertas, cartões e visão mensal serão descritos quando existirem no OpenAPI.

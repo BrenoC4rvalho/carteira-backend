@@ -1,0 +1,74 @@
+package br.com.carteira.schedule;
+
+import br.com.carteira.IdempotencyService;
+import br.com.carteira.wallets.WalletAccess;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.UUID;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/wallets/{walletId}/transaction-series")
+class TransactionSeriesController {
+
+    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
+    private final TransactionSeriesService series;
+    private final IdempotencyService idempotency;
+    private final WalletAccess access;
+
+    TransactionSeriesController(TransactionSeriesService series,
+            IdempotencyService idempotency, WalletAccess access) {
+        this.series = series;
+        this.idempotency = idempotency;
+        this.access = access;
+    }
+
+    @PostMapping
+    ResponseEntity<String> create(Authentication authentication, @PathVariable UUID walletId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody Request request) {
+        UUID actor = (UUID) authentication.getPrincipal();
+        var input = new TransactionSeriesService.Input(request.mode(), request.type(),
+                request.description(), request.totalAmount(), request.count(),
+                request.firstDate(), request.goalCode(), request.categoryId(),
+                request.subcategoryId(), request.suggestedAccountId());
+        var result = idempotency.execute(actor, walletId, "CREATE_TRANSACTION_SERIES", key,
+                json(input), () -> {
+                    access.requireMember(actor, walletId);
+                    access.requireActive(walletId);
+                }, () -> new IdempotencyService.Result(201,
+                        json(series.createInstallments(actor, walletId, input))));
+        return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
+                .body(result.body());
+    }
+
+    @GetMapping("/{seriesId}")
+    TransactionSeriesService.View get(Authentication authentication, @PathVariable UUID walletId,
+            @PathVariable UUID seriesId) {
+        return series.get((UUID) authentication.getPrincipal(), walletId, seriesId);
+    }
+
+    private static String json(Object value) {
+        try {
+            return JSON.writeValueAsString(value);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not encode series", exception);
+        }
+    }
+
+    record Request(String mode, String type, String description, BigDecimal totalAmount,
+                   Integer count, LocalDate firstDate, String goalCode, UUID categoryId,
+                   UUID subcategoryId, UUID suggestedAccountId) {
+    }
+}

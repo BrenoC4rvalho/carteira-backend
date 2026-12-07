@@ -12,6 +12,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -479,6 +480,35 @@ class TransactionsIT {
         assertThat(malformed.statusCode()).as(malformed.body()).isEqualTo(422);
         assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
                 .body()).contains("70.00");
+    }
+
+    @Test
+    void installmentSeriesMaterializesExactCentsAndAnchoredDatesOnce() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        String body = "{\"mode\":\"INSTALLMENTS\",\"type\":\"EXPENSE\","
+                + "\"description\":\"Curso\",\"totalAmount\":\"100.00\","
+                + "\"count\":3,\"firstDate\":\"2027-01-31\","
+                + "\"goalCode\":\"KNOWLEDGE\"}";
+        String key = UUID.randomUUID().toString();
+        owner.csrf();
+        var created = owner.post(route, body, key);
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(created.body())
+                .results().findFirst().orElseThrow().group(1);
+        assertThat(owner.get(route + "/" + series).body())
+                .contains("33.34", "33.33", "2027-01-31", "2027-02-28", "2027-03-31");
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
+                + "where wallet_id = ? and series_id = ?", Integer.class,
+                UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(3);
+        assertThat(jdbc.queryForObject("select count(*) from bank_entry where wallet_id = ?",
+                Integer.class, UUID.fromString(wallet))).isZero();
+        owner.csrf();
+        assertThat(owner.post(route, body, key).body()).isEqualTo(created.body());
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
+                + "where wallet_id = ? and series_id = ?", Integer.class,
+                UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(3);
     }
 
     private static HttpResponse<String> postUnchecked(Browser browser, String route,
