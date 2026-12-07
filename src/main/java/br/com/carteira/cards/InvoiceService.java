@@ -237,7 +237,7 @@ class InvoiceService {
         BigDecimal open = amount.subtract(paid).setScale(2);
         String paymentStatus = amount.signum() == 0 ? "EMPTY"
                 : open.signum() == 0 ? "PAID" : paid.signum() > 0 ? "PARTIAL" : "UNPAID";
-        return new InvoiceSummary(id, month, closing, due,
+        return new InvoiceSummary(id, month, YearMonth.from(due).toString(), closing, due,
                 today.isAfter(closing) ? "CLOSED" : "OPEN",
                 paymentStatus, amount, open,
                 open.signum() > 0 && today.isAfter(due));
@@ -267,7 +267,8 @@ class InvoiceService {
         return LocalDate.now(clock.withZone(ZoneId.of(zone)));
     }
 
-    record InvoiceSummary(UUID id, String closingMonth, LocalDate closingDate,
+    record InvoiceSummary(UUID id, String closingMonth, String dueMonth,
+                          LocalDate closingDate,
                           LocalDate dueDate, String cycleStatus, String paymentStatus,
                           @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal confirmedTotal,
                           @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal openBalance,

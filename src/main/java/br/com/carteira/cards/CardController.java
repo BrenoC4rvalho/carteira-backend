@@ -69,9 +69,9 @@ class CardController {
     }
 
     @GetMapping("/{cardId}")
-    CardService.CardView get(Authentication authentication, @PathVariable UUID walletId,
+    CardService.CardDetail get(Authentication authentication, @PathVariable UUID walletId,
             @PathVariable UUID cardId) {
-        return cards.get((UUID) authentication.getPrincipal(), walletId, cardId);
+        return cards.getDetail((UUID) authentication.getPrincipal(), walletId, cardId);
     }
 
     @GetMapping("/{cardId}/configuration-preview")

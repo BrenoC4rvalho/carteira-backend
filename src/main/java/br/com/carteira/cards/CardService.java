@@ -24,14 +24,16 @@ class CardService {
     private final AuditService audit;
     private final Clock clock;
     private final InvoiceService invoices;
+    private final CardSeriesService series;
 
     CardService(JdbcTemplate jdbc, WalletAccess access, AuditService audit, Clock clock,
-            InvoiceService invoices) {
+            InvoiceService invoices, CardSeriesService series) {
         this.jdbc = jdbc;
         this.access = access;
         this.audit = audit;
         this.clock = clock;
         this.invoices = invoices;
+        this.series = series;
     }
 
     @Transactional
@@ -189,6 +191,18 @@ class CardService {
                 latestConfig.isEmpty() ? null : latestConfig.getFirst());
     }
 
+    CardDetail getDetail(UUID actor, UUID walletId, UUID cardId) {
+        CardView card = get(actor, walletId, cardId);
+        List<InvoiceService.InvoiceDetail> details = invoices.list(actor, walletId, cardId)
+                .stream().map(invoice -> invoices.get(actor, walletId, cardId,
+                        invoice.closingMonth())).toList();
+        return new CardDetail(card.id(), card.walletId(), card.name(),
+                card.creditLimit(), card.closingDay(), card.dueDay(), card.version(),
+                card.usedLimit(), card.availableLimit(), card.overLimit(),
+                card.currentCycle(), card.configurationEffectiveFrom(), details,
+                series.forecasts(actor, walletId, cardId));
+    }
+
     record Input(String name, BigDecimal creditLimit, Integer closingDay, Integer dueDay) {
     }
 
@@ -211,6 +225,17 @@ class CardService {
                     @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal availableLimit,
                     boolean overLimit, Cycle currentCycle,
                     LocalDate configurationEffectiveFrom) {
+    }
+
+    record CardDetail(UUID id, UUID walletId, String name,
+                      @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal creditLimit,
+                      int closingDay, int dueDay, long version,
+                      @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal usedLimit,
+                      @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal availableLimit,
+                      boolean overLimit, Cycle currentCycle,
+                      LocalDate configurationEffectiveFrom,
+                      List<InvoiceService.InvoiceDetail> invoices,
+                      List<CardSeriesService.Forecast> forecasts) {
     }
 
     private record Configuration(int closingDay, int dueDay) {

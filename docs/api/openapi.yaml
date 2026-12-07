@@ -2996,7 +2996,7 @@ paths:
       responses:
         '200':
           description: Card detail
-          content: { application/json: { schema: { $ref: '#/components/schemas/Card' } } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/CardDetail' } } }
         '401':
           description: Unauthenticated
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
@@ -3916,6 +3916,36 @@ components:
       in: cookie
       name: ACCESS_TOKEN
   schemas:
+    CardDetail:
+      allOf:
+        - { $ref: '#/components/schemas/Card' }
+        - type: object
+          required: [invoices, forecasts]
+          properties:
+            invoices:
+              type: array
+              description: Persisted invoices and current empty cycle, each with purchases and payment history
+              items:
+                type: object
+                required: [invoice, purchases, payments]
+                properties:
+                  invoice: { $ref: '#/components/schemas/CardInvoice' }
+                  purchases: { type: array, items: { $ref: '#/components/schemas/CardInvoicePurchase' } }
+                  payments: { type: array, items: { $ref: '#/components/schemas/CardInvoicePayment' } }
+            forecasts:
+              type: array
+              description: Predicted recurring purchases, separate from confirmed charges and excluded from limit
+              items:
+                type: object
+                required: [forecastId, seriesId, index, purchaseDate, amount, closingMonth, status]
+                properties:
+                  forecastId: { type: string }
+                  seriesId: { type: string, format: uuid }
+                  index: { type: integer, minimum: 1 }
+                  purchaseDate: { type: string, format: date }
+                  amount: { type: string }
+                  closingMonth: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+                  status: { type: string, enum: [PREDICTED] }
     CardPurchaseSeries:
       type: object
       required: [id, cardId, description, mode, amount, firstDate, intervalUnit, intervalCount, count, untilDate, goalCode, categoryId, subcategoryId, version, occurrences]
@@ -3959,10 +3989,11 @@ components:
         reversedEffectiveDate: { type: [string, 'null'], format: date }
     CardInvoice:
       type: object
-      required: [id, closingMonth, closingDate, dueDate, cycleStatus, paymentStatus, confirmedTotal, openBalance, overdue]
+      required: [id, closingMonth, dueMonth, closingDate, dueDate, cycleStatus, paymentStatus, confirmedTotal, openBalance, overdue]
       properties:
         id: { type: [string, 'null'], format: uuid, description: Null for a calculated empty cycle }
         closingMonth: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+        dueMonth: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$', description: Month used for monthly aggregation }
         closingDate: { type: string, format: date }
         dueDate: { type: string, format: date }
         cycleStatus: { type: string, enum: [OPEN, CLOSED] }

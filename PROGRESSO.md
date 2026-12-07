@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 07, S07-T06C: aceites integrados CARD-01–04.
-- Última verificação: `./mvnw -q verify` passou após S07-T06B; teste de duas realocações simultâneas e autorização cruzada passou de início pelos locks já implementados.
-- Próxima ação: testar fevereiro, ciclo, pagamento antecipado e projeções num cenário integrado; corrigir lacunas.
+- Spec 08, S08-T01: arredondamento determinístico de metas em centavos.
+- Última verificação: `./mvnw -q verify` passou no fechamento da Spec 07, incluindo fevereiro, parcelamento, pagamento antecipado, reabertura, projeções e concorrência.
+- Próxima ação: escrever teste de distribuição por maior sobra fracionária antes da visão mensal.
 
 ## Estado das specs
 
@@ -16,9 +16,9 @@
 | 04 | Concluída | ACC-01/02/03; `./mvnw -q verify` após baixa com conta sugerida arquivada; tag `spec-04` após commit S05-T02A |
 | 05 | Concluída | TX-01/02/03/04; `./mvnw -q verify` passou; tag `spec-05` após commit de fechamento |
 | 06 | Concluída | SER-01/02/03/04; `./mvnw -q verify` passou; tag `spec-06` após commit de fechamento |
-| 07 | Em andamento | Tarefas de calendário, cartão, compra, fatura, pagamento, realocação e recorrência planejadas |
-| 08 | Pendente | Visão mensal e cenário integrado |
-| 09 | Pendente | Docker, CI e deploy |
+| 07 | Concluída | CARD-01–04; `./mvnw -q verify` passou; tag `spec-07` após commit de fechamento |
+| 08 | Em andamento | Visão mensal e cenário integrado planejados abaixo |
+| 09 | Pendente | Docker, CI e deploy planejados abaixo |
 
 ## Tarefas por spec
 
@@ -98,7 +98,21 @@
 | S07-T05C2 | Editar/cancelar esta e futuras ocorrências | CARD-04 | S07-T05C1 | Concluída | Revisão futura, exceções e proteção de confirmadas; `./mvnw -q verify` passou |
 | S07-T06A | Escolha manual da primeira fatura no cadastro | CARD-03 | S07-T05C2 | Concluída | Data preservada, fatura escolhida e conflito com pagamento ativo; `./mvnw -q verify` passou |
 | S07-T06B | Concorrência e isolamento em operações de cartão | CARD-03 | S07-T06A | Concluída | Duas realocações: 200/409, histórico único e 404 cruzado; `./mvnw -q verify` passou |
-| S07-T06C | Aceites integrados CARD-01–04 | CARD-01–04 | S07-T06B | Em andamento | Fevereiro, ciclo, pagamentos e projeções |
+| S07-T06C | Aceites integrados CARD-01–04 | CARD-01–04 | S07-T06B | Concluída | Fevereiro, dueMonth, pagamento, reabertura e previsões; `./mvnw -q verify` passou |
+| S08-T01 | Distribuir orçamento por maior sobra em centavos | VIEW-02 | S07-T06C | Em andamento | Soma exata e desempate por ordem das metas |
+| S08-T02A | Agregar receitas/despesas previstas de caixa | VIEW-01 | S08-T01 | Pendente | Valores totais, abertos e cancelamentos |
+| S08-T02B | Agregar faturas por mês de vencimento | VIEW-01/02 | S08-T02A | Pendente | Confirmado, projeções e sem duplicar pagamentos |
+| S08-T02C | Agregar caixa realizado e saldos por conta | VIEW-01/02 | S08-T02B | Pendente | Efeito bancário, estornos, transferências e asOfDate |
+| S08-T02D | Consolidar seis metas e diferenças | VIEW-02 | S08-T02C | Pendente | Versão atual, confirmado, projeções e excesso permitido |
+| S08-T03 | Listar itens mensais paginados | VIEW-01 | S08-T02D | Pendente | Data/ID, uma linha por fatura e links de detalhe |
+| S08-T04 | Cenário integrado de duas carteiras | VIEW-01 | S08-T03 | Pendente | Login/CSRF, importação, lote, cartão e alerta |
+| S08-T05 | Aceites finais da visão mensal | VIEW-01/02 | S08-T04 | Pendente | Arredondamento, isolamento e suíte completa |
+| S09-T01 | Imagem multi-stage sem privilégios | OPS-01 | S08-T05 | Pendente | Java 21, wrapper, sinais e .dockerignore |
+| S09-T02 | Compose de desenvolvimento e healthchecks | OPS-01/02 | S09-T01 | Pendente | Postgres 17, volume e readiness |
+| S09-T03 | Produção com secrets e HTTPS | OPS-03 | S09-T02 | Pendente | Loopback, cookies Secure e configuração obrigatória |
+| S09-T04 | CI de verificação, imagem e smoke | OPS-01 | S09-T03 | Pendente | Maven verify, contrato, build e smoke |
+| S09-T05 | Guia de operação e recuperação | OPS-03 | S09-T04 | Pendente | Deploy, backup, restauração e rollback |
+| S09-T06 | Smoke Compose, persistência e backup | OPS-01–03 | S09-T05 | Pendente | API, volume, readiness e restauração isolada |
 
 ## Entregas verificadas
 

@@ -741,7 +741,7 @@ const futureEdit = await authenticatedFetch(
 if (!futureEdit.ok) throw await futureEdit.json();
 ```
 
-`createCard` permite a dono ou membro cadastrar um cartão financeiro na carteira ativa com `name`, `creditLimit` positivo em BRL, `closingDay` e `dueDay` de 1 a 31. Exige CSRF e `Idempotency-Key`; mesma chave/carga retorna o mesmo cartão. `listCards` e `getCard` exigem apenas cookies de acesso e retornam `creditLimit`, `usedLimit`, `availableLimit`, `overLimit` e `currentCycle` calculado na data local da carteira. O ciclo fica `OPEN` até o fim do fechamento inclusivo; `dueDate` é o primeiro dia configurado estritamente posterior ao fechamento, ajustado para meses curtos. Antes de compras, `paymentStatus` é `EMPTY` e `openBalance` é `"0.00"`. Erros de criação: `400 IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 INVALID_CARD`; leitura de cartão alheio retorna `404 CARD_NOT_FOUND` ou `WALLET_NOT_FOUND`.
+`createCard` permite a dono ou membro cadastrar um cartão financeiro na carteira ativa com `name`, `creditLimit` positivo em BRL, `closingDay` e `dueDay` de 1 a 31. Exige CSRF e `Idempotency-Key`; mesma chave/carga retorna o mesmo cartão. `listCards` e `getCard` exigem apenas cookies de acesso e retornam `creditLimit`, `usedLimit`, `availableLimit`, `overLimit` e `currentCycle` calculado na data local da carteira. A lista é resumida; `getCard` também devolve `invoices`, cada uma com resumo, compras/parcelas e pagamentos, e `forecasts` com previsões recorrentes separadas das cobranças e sem impacto no limite. O ciclo fica `OPEN` até o fim do fechamento inclusivo; `dueDate` é o primeiro dia configurado estritamente posterior ao fechamento, ajustado para meses curtos. Antes de compras, `paymentStatus` é `EMPTY` e `openBalance` é `"0.00"`. Erros de criação: `400 IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 INVALID_CARD`; leitura de cartão alheio retorna `404 CARD_NOT_FOUND` ou `WALLET_NOT_FOUND`.
 
 `updateCard` (`PATCH W/cards/{cardId}`) aceita `name` e/ou `creditLimit`, com CSRF e `If-Match` forte (`"0"`, `"1"`, etc.). Membro também pode editar. Nome e limite mudam imediatamente; `availableLimit` é recalculado na resposta e o novo `ETag` identifica a versão. Também aceita `closingDay` e `dueDay` juntos (1–31), após consultar `GET W/cards/{cardId}/configuration-preview?closingDay=20&dueDay=5`. A prévia retorna `effectiveFrom`, `firstClosingDate` e `firstDueDate`; a alteração preserva datas de faturas já persistidas e o cartão informa `configurationEffectiveFrom`. A prévia exige apenas cookie de acesso e permissão de membro; dias inválidos dão `400 INVALID_CARD_CYCLE`. Corpo vazio ou par incompleto retornam `422 INVALID_CARD`; versão antiga retorna `409 VERSION_CONFLICT`; cartão alheio retorna `404 CARD_NOT_FOUND`. Sem sessão, ambas as rotas retornam `401 UNAUTHENTICATED`; PATCH sem CSRF retorna `403 CSRF_INVALID`.
 
@@ -761,6 +761,13 @@ if (!cardsResponse.ok) throw await cardsResponse.json();
 const cards = await cardsResponse.json() as typeof card[];
 const cardDetail = await authenticatedFetch(`wallets/${walletId}/cards/${card.id}`);
 if (!cardDetail.ok) throw await cardDetail.json();
+const detailedCard = await cardDetail.json() as typeof card & {
+  invoices: Array<{ invoice: { closingMonth: string; openBalance: string };
+    purchases: Array<{ id: string; amount: string; installmentNumber: number }>;
+    payments: Array<{ id: string; amount: string; reversed: boolean }> }>;
+  forecasts: Array<{ forecastId: string; seriesId: string; index: number;
+    purchaseDate: string; amount: string; closingMonth: string;
+    status: 'PREDICTED' }> };
 const cardUpdate = await authenticatedFetch(`wallets/${walletId}/cards/${card.id}`, {
   method: 'PATCH',
   headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
@@ -825,14 +832,14 @@ const manualInvoice = await authenticatedFetch(
 if (!manualInvoice.ok) throw await manualInvoice.json();
 ```
 
-`listCardInvoices` (`GET W/cards/{cardId}/invoices`) e `getCardInvoice` (`GET W/cards/{cardId}/invoices/{closingMonth}`) exigem cookie de acesso e permissão de membro ou dono; não exigem CSRF. A lista traz totais por fatura (`confirmedTotal`, `openBalance`), `cycleStatus` (`OPEN`/`CLOSED`), `paymentStatus` (`EMPTY`/`UNPAID` nesta etapa) e `overdue` quando há saldo após o vencimento. O ciclo atual vazio é calculado sem gravar cobrança e tem `id: null`. O detalhe traz `invoice` e `purchases` com meta, categoria, subcategoria e metadados de parcelamento. `closingMonth` usa `YYYY-MM`; mês inválido retorna `400 INVALID_CLOSING_MONTH`, falta de sessão `401 UNAUTHENTICATED`, carteira/cartão alheio `404 WALLET_NOT_FOUND`/`CARD_NOT_FOUND`. O `currentCycle` de `getCard` e `listCards` reflete a cobrança confirmada do ciclo aberto.
+`listCardInvoices` (`GET W/cards/{cardId}/invoices`) e `getCardInvoice` (`GET W/cards/{cardId}/invoices/{closingMonth}`) exigem cookie de acesso e permissão de membro ou dono; não exigem CSRF. A lista traz totais por fatura (`confirmedTotal`, `openBalance`), `closingMonth`, `dueMonth`, `cycleStatus` (`OPEN`/`CLOSED`), `paymentStatus` (`EMPTY`/`UNPAID`/`PARTIAL`/`PAID`) e `overdue` quando há saldo após o vencimento. Use `dueMonth` na visão mensal; `closingMonth` identifica a fatura. O ciclo atual vazio é calculado sem gravar cobrança e tem `id: null`. O detalhe traz `invoice`, `purchases` e `payments` com meta, categoria, subcategoria e metadados de parcelamento. `closingMonth` usa `YYYY-MM`; mês inválido retorna `400 INVALID_CLOSING_MONTH`, falta de sessão `401 UNAUTHENTICATED`, carteira/cartão alheio `404 WALLET_NOT_FOUND`/`CARD_NOT_FOUND`. O `currentCycle` de `getCard` e `listCards` reflete a cobrança confirmada do ciclo aberto.
 
 ```ts
 const invoicesResponse = await authenticatedFetch(
   `wallets/${walletId}/cards/${card.id}/invoices`);
 if (!invoicesResponse.ok) throw await invoicesResponse.json();
 const invoices = await invoicesResponse.json() as Array<{
-  closingMonth: string; dueDate: string; confirmedTotal: string;
+  closingMonth: string; dueMonth: string; dueDate: string; confirmedTotal: string;
   openBalance: string; paymentStatus: 'EMPTY' | 'UNPAID' | 'PARTIAL' | 'PAID';
   overdue: boolean }>;
 const invoiceResponse = await authenticatedFetch(

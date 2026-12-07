@@ -584,6 +584,70 @@ class CardsIT {
         assertThat(first.get(route).body()).contains("\"usedLimit\":\"80.00\"");
     }
 
+    @Test
+    void cardDetailShowsFebruaryInstallmentsAndEarlyPaymentButListStaysAggregated()
+            throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"500.00\","
+                        + "\"confirmOpening\":true}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":31,\"dueDay\":30}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        assertThat(owner.post(route + "/purchases",
+                "{\"description\":\"Notebook\",\"amount\":\"200.00\","
+                        + "\"purchaseDate\":\"2027-02-28\","
+                        + "\"goalCode\":\"KNOWLEDGE\",\"installments\":2}")
+                .statusCode()).isEqualTo(201);
+        owner.csrf();
+        assertThat(owner.post(route + "/invoices/2027-02/payments",
+                "{\"accountId\":\"" + account + "\",\"amount\":\"40.00\","
+                        + "\"effectiveDate\":\""
+                        + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}")
+                .statusCode()).isEqualTo(201);
+        owner.csrf();
+        String series = id(owner.post(route + "/purchase-series",
+                "{\"mode\":\"RECURRING\",\"description\":\"Streaming\","
+                        + "\"amount\":\"30.00\",\"firstDate\":\"2027-04-02\","
+                        + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1,"
+                        + "\"count\":2,\"goalCode\":\"COMFORT\"}").body());
+        var detail = owner.get(route);
+        assertThat(detail.statusCode()).as(detail.body()).isEqualTo(200);
+        assertThat(detail.body()).contains("\"invoices\"", "\"purchases\"",
+                "\"closingDate\":\"2027-02-28\"",
+                "\"dueDate\":\"2027-03-30\"",
+                "\"dueMonth\":\"2027-03\"",
+                "\"closingDate\":\"2027-03-31\"",
+                "\"dueDate\":\"2027-04-30\"",
+                "\"openBalance\":\"60.00\"",
+                "\"usedLimit\":\"160.00\"", "\"forecasts\"",
+                series + ":1", "\"status\":\"PREDICTED\"");
+        assertThat(owner.get("wallets/" + wallet + "/cards").body())
+                .doesNotContain("\"purchases\"");
+        owner.csrf();
+        assertThat(owner.post(route + "/invoices/2027-02/payments",
+                "{\"accountId\":\"" + account + "\",\"amount\":\"60.00\","
+                        + "\"effectiveDate\":\""
+                        + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}")
+                .statusCode()).isEqualTo(201);
+        assertThat(owner.get(route + "/invoices/2027-02").body())
+                .contains("\"paymentStatus\":\"PAID\"");
+        owner.csrf();
+        assertThat(owner.post(route + "/purchases",
+                "{\"description\":\"Café\",\"amount\":\"10.00\","
+                        + "\"purchaseDate\":\"2027-02-28\","
+                        + "\"goalCode\":\"COMFORT\"}").statusCode()).isEqualTo(201);
+        assertThat(owner.get(route + "/invoices/2027-02").body())
+                .contains("\"paymentStatus\":\"PARTIAL\"",
+                        "\"openBalance\":\"10.00\"");
+        assertThat(owner.get(route).body()).contains("\"usedLimit\":\"110.00\"");
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",

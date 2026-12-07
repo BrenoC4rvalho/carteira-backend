@@ -8,6 +8,7 @@ import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -163,6 +164,36 @@ class CardSeriesService {
                 row.amount().setScale(2), row.firstDate(), row.intervalUnit(),
                 row.intervalCount(), row.count(), row.untilDate(), row.goalCode(),
                 row.categoryId(), row.subcategoryId(), row.version(), occurrences);
+    }
+
+    List<Forecast> forecasts(UUID actor, UUID walletId, UUID cardId) {
+        access.requireMember(actor, walletId);
+        requireCard(walletId, cardId);
+        List<UUID> ids = jdbc.query("select id from card_purchase_series where wallet_id = ? "
+                        + "and card_id = ? order by first_date, id",
+                (rs, number) -> (UUID) rs.getObject(1), walletId, cardId);
+        List<Forecast> forecasts = new ArrayList<>();
+        for (UUID seriesId : ids) {
+            View view = get(actor, walletId, cardId, seriesId, null, null);
+            for (Occurrence occurrence : view.occurrences()) {
+                if (!"PREDICTED".equals(occurrence.status())) {
+                    continue;
+                }
+                List<Integer> days = jdbc.query("select closing_day "
+                                + "from card_cycle_configuration where wallet_id = ? "
+                                + "and card_id = ? and effective_from <= ? "
+                                + "order by effective_from desc, card_version desc limit 1",
+                        (rs, number) -> rs.getInt(1), walletId, cardId,
+                        occurrence.purchaseDate());
+                LocalDate closing = CardCalendar.closingFor(occurrence.purchaseDate(),
+                        days.getFirst());
+                forecasts.add(new Forecast(occurrence.forecastId(), seriesId,
+                        occurrence.index(), occurrence.purchaseDate(),
+                        occurrence.amount(), YearMonth.from(closing).toString(),
+                        "PREDICTED"));
+            }
+        }
+        return forecasts;
     }
 
     @Transactional
@@ -385,6 +416,12 @@ class CardSeriesService {
     record Occurrence(int index, LocalDate purchaseDate,
                       @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
                       String status, UUID purchaseId, String forecastId) {
+    }
+
+    record Forecast(String forecastId, UUID seriesId, int index,
+                    LocalDate purchaseDate,
+                    @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
+                    String closingMonth, String status) {
     }
 
     record View(UUID id, UUID cardId, String description, String mode,
