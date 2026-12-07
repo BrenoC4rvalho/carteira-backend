@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 07, S07-T01: decompor cartões e faturas; começar por cadastro/versionamento do cartão.
-- Última verificação: `./mvnw -q verify` passou após S06-T06, incluindo processamento diário, alertas e todas as integrações anteriores.
-- Próxima ação: criar tag local `spec-06`, ler a Spec 07 e iniciar teste HTTP da primeira tarefa.
+- Spec 07, S07-T01B: criar/listar/ler cartão com limite e ciclo aberto.
+- Última verificação: `./mvnw -q verify` passou após S07-T01A, incluindo calendário de fevereiro e vencimento.
+- Próxima ação: escrever teste HTTP de criação autorizada, leitura e cartão de outra carteira invisível.
 
 ## Estado das specs
 
@@ -16,7 +16,7 @@
 | 04 | Concluída | ACC-01/02/03; `./mvnw -q verify` após baixa com conta sugerida arquivada; tag `spec-04` após commit S05-T02A |
 | 05 | Concluída | TX-01/02/03/04; `./mvnw -q verify` passou; tag `spec-05` após commit de fechamento |
 | 06 | Concluída | SER-01/02/03/04; `./mvnw -q verify` passou; tag `spec-06` após commit de fechamento |
-| 07 | Em andamento | Planejamento das fatias de cartões/faturas antes da primeira implementação |
+| 07 | Em andamento | Tarefas de calendário, cartão, compra, fatura, pagamento, realocação e recorrência planejadas |
 | 08 | Pendente | Visão mensal e cenário integrado |
 | 09 | Pendente | Docker, CI e deploy |
 
@@ -81,6 +81,18 @@
 | S06-T05C | Gerar/listar alertas ativos | SER-04 | S06-T05B | Concluída | Janela de próximo mês e permissão |
 | S06-T05D | Reavaliar revisão e disponibilidade | SER-04 | S06-T05C | Concluída | Cancelamento/substituição e histórico |
 | S06-T06 | Processamento diário idempotente | SER-03/04 | S06-T05D | Concluída | Retomada por carteira e blocos limitados |
+| S07-T01A | Calendário de fechamento e vencimento | CARD-01 | S06-T06 | Concluída | Teste puro de fronteiras, fevereiro e vencimento |
+| S07-T01B | Criar/listar/ler cartão | CARD-04 | S07-T01A | Em andamento | HTTP, permissão, limite e ciclo aberto |
+| S07-T01C | Alterar limite e configuração com vigência | CARD-01/02 | S07-T01B | Pendente | Versão, primeiro ciclo elegível e limite imediato |
+| S07-T02A | Compra avulsa confirmada e ciclo | CARD-01 | S07-T01C | Pendente | HTTP, fatura correta e classificação |
+| S07-T02B | Parcelar compra em faturas consecutivas | CARD-02 | S07-T02A | Pendente | Centavos, datas e limite total |
+| S07-T02C | Listar/detalhar faturas e limite | CARD-02/04 | S07-T02B | Pendente | Status, atrasos, compras e saldo |
+| S07-T03A | Pagar fatura parcial/integral | CARD-02 | S07-T02C | Pendente | Diário, saldo e limite atômicos |
+| S07-T03B | Estornar pagamento de fatura | CARD-02 | S07-T03A | Pendente | Compensação, limite e histórico |
+| S07-T04A | Mover compra entre faturas | CARD-03 | S07-T03B | Pendente | Origem/destino, motivo, versão e locks |
+| S07-T04B | Editar/cancelar compra confirmada | CARD-03 | S07-T04A | Pendente | Bloqueio de fatura paga e integridade |
+| S07-T05 | Série de compra recorrente e confirmação | CARD-04 | S07-T04B | Pendente | Previsão sem limite, confirmação e parcelas |
+| S07-T06 | Aceites integrados e concorrência | CARD-01–04 | S07-T05 | Pendente | Fronteiras, pagamentos e realocação simultânea |
 
 ## Entregas verificadas
 
@@ -140,6 +152,7 @@
 - S06-T05C/SER-04 parcial: `AlertsIT` com `Clock` fixo em 15/12/2026 falhou porque `/alerts` ainda não existia; passou após Flyway V19, geração atômica de alerta por série/revisão em aumento e GET autorizado de alertas ativos. Aumento 20,00→100,00 no índice 13 de 10/01/2027 gerou uma linha com diferença 80,00. `./mvnw -q verify` passou com OpenAPI e guia.
 - S06-T05D/SER-04 parcial: `AlertsIT` falhou porque duas revisões do mesmo índice deixavam dois alertas ativos; passou após retirada transacional dos anteriores. A revisão substituta mostra diferença 10,00 e retira a de 80,00; cancelamento futuro deixa GET vazio, mas preserva duas linhas históricas com `withdrawn_at`. `./mvnw -q verify` passou com OpenAPI e guia.
 - S06-T06/SER-03/04: `DailyProcessingIT` falhou na compilação pela ausência do processador; passou após Flyway V20 persistir mudanças agendadas/cursor e serviço transacional processar até 31 dias por bloco. Com relógio em 15/02/2027 e cursor 01/01, primeira execução avança até 01/02, segunda até 15/02 e cria um único alerta de março; repetição não duplica. Scheduler percorre carteiras ativas às 02:00 UTC com limite de blocos por rodada. `./mvnw -q verify` passou com guia/OpenAPI de alertas atualizados.
+- S07-T01A/CARD-01 parcial: `CardCalendarTest` falhou na compilação pela ausência do calendário; passou após fechamento inclusivo e vencimento no primeiro dia configurado estritamente posterior, com ajuste ao último dia de fevereiro comum/bissexto. `./mvnw -q verify` passou.
 
 ## Decisões e bloqueios
 
