@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 06, S06-T01: esquema e calendário de séries; integração da materialização com lote mensal pendente.
-- Última verificação: `./mvnw -q verify` passou após S05-T04D, incluindo AUTH-02 e BUD-03 com PostgreSQL real.
-- Próxima ação: registrar tags locais `spec-02`/`spec-03` e implementar S06-T01 com TDD.
+- Spec 06, S06-T01B: esquema e unicidade de ocorrência; integração da materialização com lote mensal pendente.
+- Última verificação: `./mvnw -q verify` passou após S06-T01A, incluindo calendário e regressão com PostgreSQL real.
+- Próxima ação: testar e criar esquema da série/ocorrência; depois API de séries.
 
 ## Estado das specs
 
@@ -62,8 +62,9 @@
 | S05-T04C | Concorrência e reenvio de lotes | TX-03/04 | S05-T04B | Concluída | HTTP paralelo, uma baixa e sem estouro de saldo |
 | S05-T04D | Aceites cruzados AUTH-02/BUD-03 | AUTH-02/BUD-03 | S05-T04C | Concluída | HTTP multiusuário, FK lógica de subcategoria |
 | S05-T04E | Integrar lote mensal à materialização de séries | TX-03/SER-03 | S06-T03 | Pendente | Lote encontra projeção e evita efeito antecipado |
-| S06-T01 | Esquema, índice e calendário de séries | SER-01 | S05-T04D | Em andamento | Centavos, datas âncora e restrição de unicidade |
-| S06-T02 | Criar e ler séries finitas e recorrentes | SER-01 | S06-T01 | Pendente | API, projeções e idempotência |
+| S06-T01A | Calendário ancorado e centavos | SER-01 | S05-T04D | Concluída | Teste unitário de parcelas e datas |
+| S06-T01B | Esquema e unicidade de ocorrência | SER-03 | S06-T01A | Em andamento | Flyway, FK e índice por série/índice |
+| S06-T02 | Criar e ler séries finitas e recorrentes | SER-01 | S06-T01B | Pendente | API, projeções e idempotência |
 | S06-T03 | Materialização finita/projetada e concorrência | SER-03 | S06-T02 | Pendente | Uma ocorrência por índice, sem caixa antecipado |
 | S06-T04 | Exceções e revisões por escopo | SER-02 | S06-T03 | Pendente | Versão, passadas e protegidas |
 | S06-T05 | Aumentos e alertas ativos | SER-04 | S06-T04 | Pendente | Vigência, relógio, revisão e histórico |
@@ -108,6 +109,7 @@
 - S05-T04B/TX-03 parcial: `TransactionsIT` falhou inicialmente com `422 INVALID_BATCH` no seletor mensal; passou após seleção pelo mês da data prevista com bloqueio de linhas ordenado. Item parcial de 40 com 10 já pagos quita apenas 30; mês com 30 pendentes totaliza 60; mês vazio responde zero sem conta. `./mvnw -q verify` passou com OpenAPI e guia.
 - S05-T04C/TX-03/04 parcial: `TransactionsIT` confirmou que duas requisições simultâneas com a mesma chave retornam a mesma resposta e criam só uma baixa. O teste falhou inicialmente com `401 UNAUTHENTICATED` para elemento `null` em `overrides`; depois da validação no controlador retorna `422 INVALID_BATCH` sem efeito bancário adicional. `./mvnw -q verify` passou com OpenAPI e guia.
 - S05-T04D/AUTH-02/BUD-03: `WalletAccessIT` confirma Alice dona de A e membro de B, criação de conta em B, 403 nas quatro operações de dono e 404 para estranho. `TransactionsIT` confirma 422 sem novo item quando subcategoria pertence a outra categoria da mesma carteira; o caso de outra carteira já existia. `./mvnw -q verify` passou com PostgreSQL real.
+- S06-T01A/SER-01 parcial: `SeriesCalendarTest` falhou na compilação pela ausência de `SeriesCalendar`; passou após calendário que preserva dia-âncora em meses curtos e anos bissextos, e divisão em centavos com sobras nos primeiros índices. `./mvnw -q verify` passou.
 
 ## Decisões e bloqueios
 
