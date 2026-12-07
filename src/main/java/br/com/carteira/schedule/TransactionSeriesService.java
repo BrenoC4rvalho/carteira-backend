@@ -8,7 +8,9 @@ import br.com.carteira.budget.ClassificationAccess;
 import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
@@ -26,15 +28,17 @@ class TransactionSeriesService {
     private final ClassificationAccess classifications;
     private final BankAccountAccess accounts;
     private final AuditService audit;
+    private final Clock clock;
 
     TransactionSeriesService(JdbcTemplate jdbc, WalletAccess access,
             ClassificationAccess classifications, BankAccountAccess accounts,
-            AuditService audit) {
+            AuditService audit, Clock clock) {
         this.jdbc = jdbc;
         this.access = access;
         this.classifications = classifications;
         this.accounts = accounts;
         this.audit = audit;
+        this.clock = clock;
     }
 
     @Transactional
@@ -134,14 +138,23 @@ class TransactionSeriesService {
         VersionGuard.check(ifMatch, row.version());
         if (!"RECURRING".equals(row.mode()) || index < 1
                 || row.count() != null && index > row.count()
-                || edit == null || !"THIS_ONLY".equals(edit.scope())
+                || edit == null || (!"THIS_ONLY".equals(edit.scope())
+                    && !"THIS_AND_FUTURE".equals(edit.scope()))
                 || !"EDIT".equals(edit.action()) && !"CANCEL".equals(edit.action())) {
             throw invalid();
         }
-        LocalDate originalDate = SeriesCalendar.occurrenceDate(row.firstDate(),
-                row.intervalUnit(), row.intervalCount(), index);
+        List<SeriesSchedule.Revision> revisions = revisions(walletId, seriesId);
+        LocalDate originalDate = SeriesSchedule.resolve(row.firstDate(), row.intervalUnit(),
+                row.intervalCount(), BigDecimal.ONE, index, revisions).date();
+        if (originalDate == null) {
+            throw invalid();
+        }
         if (row.untilDate() != null && originalDate.isAfter(row.untilDate())) {
             throw invalid();
+        }
+        if ("THIS_AND_FUTURE".equals(edit.scope())) {
+            return reviseFuture(actor, walletId, seriesId, index, row, edit,
+                    originalDate);
         }
         Integer persisted = jdbc.queryForObject("select count(*) from cash_transaction "
                         + "where wallet_id = ? and series_id = ? and occurrence_index = ?",
@@ -170,6 +183,40 @@ class TransactionSeriesService {
         return get(actor, walletId, seriesId);
     }
 
+    private View reviseFuture(UUID actor, UUID walletId, UUID seriesId, int index,
+            EditRow row, OccurrenceEdit edit, LocalDate pivotDate) {
+        if (!pivotDate.isAfter(LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))))
+                || "EDIT".equals(edit.action()) && (edit.plannedDate() == null
+                    || edit.plannedDate().isBefore(pivotDate)
+                    || edit.amount() == null || edit.amount().signum() <= 0
+                    || edit.amount().scale() > 2 || edit.intervalCount() == null
+                    || edit.intervalCount() < 1
+                    || (!"MONTH".equals(edit.intervalUnit())
+                        && !"YEAR".equals(edit.intervalUnit())))) {
+            throw invalid();
+        }
+        jdbc.update("insert into series_revision (id, wallet_id, series_id, "
+                        + "start_index, action, amount, anchor_date, interval_unit, "
+                        + "interval_count) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                UUID.randomUUID(), walletId, seriesId, index, edit.action(), edit.amount(),
+                edit.plannedDate(), edit.intervalUnit(), edit.intervalCount());
+        jdbc.update("update transaction_series set version = version + 1 "
+                        + "where wallet_id = ? and id = ?", walletId, seriesId);
+        audit.record(actor, walletId, "SERIES_REVISED", "transaction_series", seriesId, "{}");
+        return get(actor, walletId, seriesId);
+    }
+
+    private List<SeriesSchedule.Revision> revisions(UUID walletId, UUID seriesId) {
+        return jdbc.query("select start_index, action, amount, anchor_date, "
+                        + "interval_unit, interval_count from series_revision "
+                        + "where wallet_id = ? and series_id = ? "
+                        + "order by start_index, created_at, id",
+                (rs, number) -> new SeriesSchedule.Revision(rs.getInt(1),
+                        rs.getString(2), rs.getBigDecimal(3), rs.getDate(4) == null
+                                ? null : rs.getDate(4).toLocalDate(), rs.getString(5),
+                        rs.getInt(6)), walletId, seriesId);
+    }
+
     View get(UUID actor, UUID walletId, UUID id) {
         return get(actor, walletId, id, null, null);
     }
@@ -195,6 +242,7 @@ class TransactionSeriesService {
                     "Series not found");
         }
         SeriesRow row = rows.getFirst();
+        List<SeriesSchedule.Revision> revisions = revisions(walletId, id);
         Map<Integer, ExceptionRow> exceptions = new HashMap<>();
         jdbc.query("select occurrence_index, action, amount, planned_date "
                         + "from series_exception where wallet_id = ? and series_id = ?",
@@ -213,8 +261,12 @@ class TransactionSeriesService {
             var projections = new java.util.ArrayList<Occurrence>();
             int limit = row.count() == null ? (from == null ? 12 : 10000) : row.count();
             for (int index = 1; index <= limit; index++) {
-                LocalDate date = SeriesCalendar.occurrenceDate(row.firstDate(),
-                        row.intervalUnit(), row.intervalCount(), index);
+                SeriesSchedule.Plan plan = SeriesSchedule.resolve(row.firstDate(),
+                        row.intervalUnit(), row.intervalCount(), row.amount(), index, revisions);
+                if (plan.cancelled()) {
+                    continue;
+                }
+                LocalDate date = plan.date();
                 ExceptionRow exception = exceptions.get(index);
                 if (exception != null && "CANCEL".equals(exception.action())) {
                     continue;
@@ -235,7 +287,7 @@ class TransactionSeriesService {
                 if (occurrences.stream().noneMatch(item -> item.index() == occurrenceIndex)) {
                     projections.add(new Occurrence(null, index, date,
                             exception != null && exception.amount() != null
-                                    ? exception.amount() : row.amount(), true));
+                                    ? exception.amount() : plan.amount(), true));
                 }
             }
             projections.addAll(occurrences);
@@ -258,7 +310,8 @@ class TransactionSeriesService {
     }
 
     record OccurrenceEdit(String scope, String action, BigDecimal amount,
-                          LocalDate plannedDate) {
+                          LocalDate plannedDate, String intervalUnit,
+                          Integer intervalCount) {
     }
 
     record Occurrence(UUID id, int index, LocalDate plannedDate,

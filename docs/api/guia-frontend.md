@@ -674,6 +674,8 @@ const futureOccurrences = (await futureResponse.json()).occurrences;
 
 `changeTransactionSeriesOccurrence` permite ao membro ou dono editar (`EDIT`, com `amount` e/ou `plannedDate`) ou cancelar (`CANCEL`) somente uma projeção recorrente (`scope: "THIS_ONLY"`). Envie `If-Match` com a versão atual da série e CSRF; a resposta `200` retorna a visão atualizada e novo `ETag`. A exceção é persistida por índice: editar fevereiro não altera março, e uma ocorrência cancelada não entra no lote mensal. Uma ocorrência já materializada exige edição individual pela rota da movimentação; esta rota responde `409 OCCURRENCE_PROTECTED`. Erros adicionais: `400 INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 SERIES_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 VERSION_CONFLICT`/`WALLET_ARCHIVED`, `422 INVALID_SERIES`.
 
+Para alterar a agenda a partir de um índice, use a mesma operação com `scope: "THIS_AND_FUTURE"`, `action: "EDIT"`, `amount`, `plannedDate` (nova âncora), `intervalUnit` e `intervalCount`. Os índices anteriores não mudam; o índice pivô deve ter data futura e a nova âncora não pode anteceder sua data prevista. Uma revisão mantém os mesmos índices de ocorrência. Frequência bimestral usa `MONTH`/`2`; a versão da série aumenta uma vez por revisão.
+
 ```ts
 const exceptionResponse = await authenticatedFetch(
   `wallets/${walletId}/transaction-series/${recurring.id}/occurrences/2`, {
@@ -685,6 +687,17 @@ const exceptionResponse = await authenticatedFetch(
   });
 if (!exceptionResponse.ok) throw await exceptionResponse.json();
 const nextVersion = exceptionResponse.headers.get('ETag');
+
+const futureEdit = await authenticatedFetch(
+  `wallets/${walletId}/transaction-series/${recurring.id}/occurrences/3`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'If-Match': nextVersion ?? '"1"' },
+    body: JSON.stringify({ scope: 'THIS_AND_FUTURE', action: 'EDIT',
+      amount: '30.00', plannedDate: '2027-05-31',
+      intervalUnit: 'MONTH', intervalCount: 2 }),
+  });
+if (!futureEdit.ok) throw await futureEdit.json();
 ```
 
 Recorrências abertas, edição de séries, alertas, cartões e visão mensal serão descritos quando existirem no OpenAPI.

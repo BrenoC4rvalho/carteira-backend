@@ -2729,7 +2729,7 @@ paths:
   /api/v1/wallets/{walletId}/transaction-series/{seriesId}/occurrences/{index}:
     patch:
       operationId: changeTransactionSeriesOccurrence
-      summary: Edit or cancel one projected recurring occurrence; owner or member
+      summary: Edit or cancel one projected recurring occurrence or revise future occurrences; owner or member
       security: [{ accessCookie: [] }]
       parameters:
         - name: walletId
@@ -2760,14 +2760,16 @@ paths:
               type: object
               required: [scope, action]
               properties:
-                scope: { type: string, enum: [THIS_ONLY] }
+                scope: { type: string, enum: [THIS_ONLY, THIS_AND_FUTURE] }
                 action: { type: string, enum: [EDIT, CANCEL] }
-                amount: { type: string, description: Positive replacement amount on EDIT }
-                plannedDate: { type: string, format: date, description: Replacement date on EDIT }
+                amount: { type: string, description: Positive replacement amount on EDIT; required for future revision }
+                plannedDate: { type: string, format: date, description: Replacement date or new anchor on EDIT; future anchor cannot precede pivot }
+                intervalUnit: { type: string, enum: [MONTH, YEAR], description: Required for THIS_AND_FUTURE EDIT }
+                intervalCount: { type: integer, minimum: 1, description: Required for THIS_AND_FUTURE EDIT }
             example: { scope: THIS_ONLY, action: EDIT, amount: '25.00', plannedDate: '2027-02-15' }
       responses:
         '200':
-          description: Updated series view and new ETag; cancellation removes occurrence from active projections
+          description: Updated series view and new ETag; prior indices are preserved
           headers:
             ETag: { schema: { type: string, example: '"1"' } }
           content: { application/json: { schema: { $ref: '#/components/schemas/TransactionSeries' } } }

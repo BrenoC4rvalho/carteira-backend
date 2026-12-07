@@ -74,7 +74,8 @@ class TransactionSeriesController {
         var result = series.editOccurrence((UUID) authentication.getPrincipal(), walletId,
                 seriesId, index, ifMatch, new TransactionSeriesService.OccurrenceEdit(
                         request.scope(), request.action(), request.amount(),
-                        request.plannedDate()));
+                        request.plannedDate(), request.intervalUnit(),
+                        request.intervalCount()));
         return ResponseEntity.ok().eTag(VersionGuard.etag(result.version())).body(result);
     }
 
@@ -93,6 +94,7 @@ class TransactionSeriesController {
     }
 
     record OccurrenceRequest(String scope, String action, BigDecimal amount,
-                             LocalDate plannedDate) {
+                             LocalDate plannedDate, String intervalUnit,
+                             Integer intervalCount) {
     }
 }

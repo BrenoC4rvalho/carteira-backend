@@ -723,6 +723,36 @@ class TransactionsIT {
         assertThat(cancelledMonth.body()).contains("\"count\":0");
     }
 
+    @Test
+    void futureRevisionKeepsEarlierIndicesAndReanchorsLaterDates() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"RECURRING\","
+                + "\"type\":\"INCOME\",\"description\":\"Aluguel\","
+                + "\"amount\":\"20.00\",\"firstDate\":\"2027-01-31\","
+                + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":4}");
+        String series = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(created.body())
+                .results().findFirst().orElseThrow().group(1);
+        String detail = route + "/" + series;
+        owner.csrf();
+        var revised = owner.patch(detail + "/occurrences/3",
+                "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\","
+                        + "\"amount\":\"30.00\",\"plannedDate\":\"2027-05-31\","
+                        + "\"intervalUnit\":\"MONTH\",\"intervalCount\":2}", "\"0\"");
+        assertThat(revised.statusCode()).as(revised.body()).isEqualTo(200);
+        assertThat(owner.get(detail).body())
+                .contains("\"index\":1,\"plannedDate\":\"2027-01-31\","
+                        + "\"amount\":\"20.00\"")
+                .contains("\"index\":2,\"plannedDate\":\"2027-02-28\","
+                        + "\"amount\":\"20.00\"")
+                .contains("\"index\":3,\"plannedDate\":\"2027-05-31\","
+                        + "\"amount\":\"30.00\"")
+                .contains("\"index\":4,\"plannedDate\":\"2027-07-31\","
+                        + "\"amount\":\"30.00\"");
+    }
+
     private static HttpResponse<String> postUnchecked(Browser browser, String route,
             String body, String key) {
         try {

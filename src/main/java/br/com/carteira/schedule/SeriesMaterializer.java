@@ -34,6 +34,14 @@ public class SeriesMaterializer {
                         (UUID) rs.getObject(11), (UUID) rs.getObject(12),
                         (UUID) rs.getObject(13)), walletId, month.plusMonths(1).atDay(1));
         for (Series item : series) {
+            List<SeriesSchedule.Revision> revisions = jdbc.query(
+                    "select start_index, action, amount, anchor_date, interval_unit, "
+                            + "interval_count from series_revision where wallet_id = ? "
+                            + "and series_id = ? order by start_index, created_at, id",
+                    (rs, row) -> new SeriesSchedule.Revision(rs.getInt(1),
+                            rs.getString(2), rs.getBigDecimal(3), rs.getDate(4) == null
+                                    ? null : rs.getDate(4).toLocalDate(), rs.getString(5),
+                            rs.getInt(6)), walletId, item.id());
             Map<Integer, ExceptionRow> exceptions = new HashMap<>();
             jdbc.query("select occurrence_index, action, amount, planned_date "
                             + "from series_exception where wallet_id = ? and series_id = ?",
@@ -43,8 +51,13 @@ public class SeriesMaterializer {
                     .forEach(entry -> exceptions.put(entry.getKey(), entry.getValue()));
             int limit = item.count() == null ? 10000 : item.count();
             for (int index = 1; index <= limit; index++) {
-                LocalDate date = SeriesCalendar.occurrenceDate(item.firstDate(),
-                        item.intervalUnit(), item.intervalCount(), index);
+                SeriesSchedule.Plan plan = SeriesSchedule.resolve(item.firstDate(),
+                        item.intervalUnit(), item.intervalCount(), item.amount(), index,
+                        revisions);
+                if (plan.cancelled()) {
+                    break;
+                }
+                LocalDate date = plan.date();
                 if (date.isAfter(month.atEndOfMonth())
                         || item.untilDate() != null && date.isAfter(item.untilDate())) {
                     break;
@@ -52,15 +65,20 @@ public class SeriesMaterializer {
                 if (!YearMonth.from(date).equals(month) || exceptions.containsKey(index)) {
                     continue;
                 }
-                insert(walletId, item, index, date, item.amount());
+                insert(walletId, item, index, date, plan.amount());
             }
             for (var entry : exceptions.entrySet()) {
                 if (!"EDIT".equals(entry.getValue().action())
                         || entry.getKey() > limit) {
                     continue;
                 }
-                LocalDate original = SeriesCalendar.occurrenceDate(item.firstDate(),
-                        item.intervalUnit(), item.intervalCount(), entry.getKey());
+                SeriesSchedule.Plan plan = SeriesSchedule.resolve(item.firstDate(),
+                        item.intervalUnit(), item.intervalCount(), item.amount(),
+                        entry.getKey(), revisions);
+                if (plan.cancelled()) {
+                    continue;
+                }
+                LocalDate original = plan.date();
                 if (item.untilDate() != null && original.isAfter(item.untilDate())) {
                     continue;
                 }
@@ -69,7 +87,7 @@ public class SeriesMaterializer {
                 if (YearMonth.from(date).equals(month)) {
                     insert(walletId, item, entry.getKey(), date,
                             entry.getValue().amount() == null
-                                    ? item.amount() : entry.getValue().amount());
+                                    ? plan.amount() : entry.getValue().amount());
                 }
             }
         }
