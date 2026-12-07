@@ -297,6 +297,45 @@ class TransactionsIT {
                 .statusCode()).isEqualTo(409);
     }
 
+    @Test
+    void correctingAmountAndSettlementReplacesEffectAtomically() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"100.00\","
+                        + "\"confirmOpening\":true}").body());
+        String collection = "wallets/" + wallet + "/transactions";
+        owner.csrf();
+        String transaction = id(owner.post(collection,
+                "{\"description\":\"Compra\",\"type\":\"EXPENSE\","
+                        + "\"amount\":\"100.00\",\"plannedDate\":\"" + today + "\","
+                        + "\"goalCode\":\"COMFORT\"}").body());
+        String route = collection + "/" + transaction;
+        owner.csrf();
+        String settlement = id(owner.post(route + "/settlements",
+                "{\"accountId\":\"" + account + "\",\"amount\":\"60.00\","
+                        + "\"effectiveDate\":\"" + today + "\"}").body());
+        owner.csrf();
+        assertThat(owner.patch(route, "{\"amount\":\"50.00\"}", "\"1\"")
+                .statusCode()).isEqualTo(422);
+        assertThat(owner.get(route).body()).contains("\"amount\":\"100.00\"");
+        owner.csrf();
+        var corrected = owner.patch(route, "{\"amount\":\"70.00\","
+                + "\"settlementCorrection\":{\"settlementId\":\"" + settlement
+                + "\",\"accountId\":\"" + account + "\",\"amount\":\"40.00\","
+                + "\"effectiveDate\":\"" + today + "\"}}", "\"1\"");
+        assertThat(corrected.statusCode()).as(corrected.body()).isEqualTo(200);
+        assertThat(corrected.body()).contains("\"amount\":\"70.00\"",
+                "\"settledAmount\":\"40.00\"", "\"remainingAmount\":\"30.00\"");
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
+                .body()).contains("60.00");
+        assertThat(jdbc.queryForObject("select count(*) from cash_settlement "
+                + "where wallet_id = ? and transaction_id = ?", Integer.class,
+                UUID.fromString(wallet), UUID.fromString(transaction))).isEqualTo(2);
+    }
+
     private static String id(String json) {
         return json.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
     }

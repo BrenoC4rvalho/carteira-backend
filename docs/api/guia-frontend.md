@@ -548,7 +548,7 @@ if (!reversedSettlementResponse.ok) throw await reversedSettlementResponse.json(
 const reversedSettlement = await reversedSettlementResponse.json() as CashSettlement;
 ```
 
-`editTransactionClassification` aceita edição parcial de `description`, `plannedDate`, `suggestedAccountId`, `goalCode`, `categoryId` e `subcategoryId` em item pendente, parcial ou quitado. Exige participação, CSRF e o ETag atual em `If-Match`; devolve `200` com novo ETag. Campos omitidos permanecem, `null` remove classificação opcional. Não altera `amount`, tipo nem baixas já registradas. Se mudar categoria, envie também `subcategoryId: null` ou uma subcategoria pertencente à nova categoria. Erros: `400 INVALID_EDIT`/`INVALID_DESCRIPTION`/`INVALID_PLANNED_DATE`/`INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 TRANSACTION_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 VERSION_CONFLICT`/`WALLET_ARCHIVED`, `422 INVALID_CLASSIFICATION`/`ACCOUNT_UNAVAILABLE`/`GOAL_REQUIRED`.
+`editTransactionClassification` aceita edição parcial de `description`, `plannedDate`, `suggestedAccountId`, `goalCode`, `categoryId` e `subcategoryId` em item pendente, parcial ou quitado. Também aceita `amount` final e `settlementCorrection` com `settlementId`, `accountId`, `amount` e `effectiveDate`. Exige participação, CSRF e o ETag atual em `If-Match`; devolve `200` com novo ETag. Campos omitidos permanecem, `null` remove classificação opcional. O valor final não pode ficar abaixo das baixas ativas. Uma correção de baixa reverte o efeito antigo na data original e cria substituição na data informada, na mesma transação, preservando a linha antiga. Se mudar categoria, envie também `subcategoryId: null` ou uma subcategoria pertencente à nova categoria. Erros: `400 INVALID_EDIT`/`INVALID_DESCRIPTION`/`INVALID_PLANNED_DATE`/`INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 TRANSACTION_NOT_FOUND`/`SETTLEMENT_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 VERSION_CONFLICT`/`WALLET_ARCHIVED`, `422 SETTLEMENTS_EXCEED_AMOUNT`/`INVALID_SETTLEMENT_AMOUNT`/`INVALID_CLASSIFICATION`/`ACCOUNT_UNAVAILABLE`/`GOAL_REQUIRED`.
 
 ```ts
 const beforeEdit = await authenticatedFetch(
@@ -563,6 +563,19 @@ const editedTransaction = await authenticatedFetch(
     body: JSON.stringify({ description: 'Café atualizado', goalCode: 'FIXED_COSTS' }),
   });
 if (!editedTransaction.ok) throw await editedTransaction.json();
+
+const correctionEtag = editedTransaction.headers.get('ETag');
+if (!correctionEtag) throw new Error('ETag ausente');
+const corrected = await authenticatedFetch(
+  `wallets/${walletId}/transactions/${transaction.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'If-Match': correctionEtag },
+    body: JSON.stringify({ amount: '70.00', settlementCorrection: {
+      settlementId: settlement.id, accountId: account.id,
+      amount: '40.00', effectiveDate: '2026-12-06' } }),
+  });
+if (!corrected.ok) throw await corrected.json();
 ```
 
 `cancelTransaction` exige participação, CSRF, `If-Match` atual e `effectiveDate` não futura e igual ou posterior a cada baixa ativa. Retorna `204` sem corpo. O item fica `CANCELLED`, com saldo aberto lógico zero; cada baixa ativa é marcada como revertida e recebe uma entrada compensatória no diário na data informada. Histórico e auditoria permanecem. Se alguma conta da baixa estiver arquivada, reative-a antes de cancelar. Erros: `400 INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 TRANSACTION_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 TRANSACTION_CANCELLED`/`VERSION_CONFLICT`/`WALLET_ARCHIVED`, `422 INVALID_CANCELLATION_DATE`/`ACCOUNT_UNAVAILABLE`.

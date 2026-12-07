@@ -252,10 +252,11 @@ class CashTransactionService {
         access.requireMember(actor, walletId);
         access.requireActive(walletId);
         if (changes == null || changes.isEmpty() || !Set.of("description", "plannedDate",
-                "suggestedAccountId", "goalCode", "categoryId", "subcategoryId")
+                "suggestedAccountId", "goalCode", "categoryId", "subcategoryId",
+                "amount", "settlementCorrection")
                 .containsAll(changes.keySet())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EDIT",
-                    "Only descriptive and classification fields can be edited here");
+                    "Unsupported transaction edit fields");
         }
         List<Long> versions = jdbc.query("select version from cash_transaction "
                         + "where wallet_id = ? and id = ? and cancelled_at is null for update",
@@ -278,7 +279,11 @@ class CashTransactionService {
                 ? uuid(changes.get("categoryId")) : current.categoryId();
         UUID subcategory = changes.containsKey("subcategoryId")
                 ? uuid(changes.get("subcategoryId")) : current.subcategoryId();
-        validate(new Input(description, current.type(), current.amount(), planned,
+        BigDecimal amount = changes.containsKey("amount")
+                ? decimal(changes.get("amount")) : current.amount();
+        Correction correction = changes.containsKey("settlementCorrection")
+                ? correction(changes.get("settlementCorrection")) : null;
+        validate(new Input(description, current.type(), amount, planned,
                 suggested, goal, category, subcategory, null));
         if (changes.containsKey("goalCode") || changes.containsKey("categoryId")
                 || changes.containsKey("subcategoryId")) {
@@ -287,10 +292,55 @@ class CashTransactionService {
         if (changes.containsKey("suggestedAccountId") && suggested != null) {
             accounts.requireActive(walletId, suggested);
         }
-        jdbc.update("update cash_transaction set description = ?, planned_date = ?, "
+        BigDecimal activeTotal = current.settledAmount();
+        SettlementView original = null;
+        if (correction != null) {
+            List<SettlementView> found = jdbc.query("select id, transaction_id, account_id, "
+                            + "amount, effective_date, false, null::date "
+                            + "from cash_settlement where wallet_id = ? and transaction_id = ? "
+                            + "and id = ? and reversed_at is null for update",
+                    (rs, row) -> new SettlementView((UUID) rs.getObject(1),
+                            (UUID) rs.getObject(2), (UUID) rs.getObject(3),
+                            rs.getBigDecimal(4), rs.getObject(5, LocalDate.class), false, null),
+                    walletId, transactionId, correction.settlementId());
+            if (found.isEmpty()) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "SETTLEMENT_NOT_FOUND",
+                        "Active settlement not found");
+            }
+            original = found.getFirst();
+            if (correction.accountId() == null || correction.amount() == null
+                    || correction.amount().signum() <= 0
+                    || correction.amount().scale() > 2) {
+                throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "INVALID_SETTLEMENT_AMOUNT", "Corrected settlement must be positive");
+            }
+            activeTotal = activeTotal.subtract(original.amount()).add(correction.amount());
+        }
+        if (activeTotal.compareTo(amount) > 0) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "SETTLEMENTS_EXCEED_AMOUNT", "Active settlements exceed the final amount");
+        }
+        if (correction != null) {
+            journal.reverseSettlement(actor, walletId, original.accountId(), original.id(),
+                    original.amount(), original.effectiveDate(), original.effectiveDate(),
+                    current.type().equals("INCOME"));
+            UUID replacementId = UUID.randomUUID();
+            journal.postSettlement(actor, walletId, correction.accountId(), replacementId,
+                    correction.amount(), correction.effectiveDate(),
+                    current.type().equals("INCOME"));
+            jdbc.update("update cash_settlement set reversed_at = now(), reversal_date = ? "
+                    + "where wallet_id = ? and id = ?", original.effectiveDate(),
+                    walletId, original.id());
+            jdbc.update("insert into cash_settlement (id, wallet_id, transaction_id, "
+                            + "account_id, amount, effective_date, actor_user_id, "
+                            + "replacement_for_id) values (?, ?, ?, ?, ?, ?, ?, ?)",
+                    replacementId, walletId, transactionId, correction.accountId(),
+                    correction.amount(), correction.effectiveDate(), actor, original.id());
+        }
+        jdbc.update("update cash_transaction set description = ?, amount = ?, planned_date = ?, "
                         + "suggested_account_id = ?, goal_code = ?, category_id = ?, "
                         + "subcategory_id = ?, version = version + 1 "
-                        + "where wallet_id = ? and id = ?", description.trim(), planned,
+                        + "where wallet_id = ? and id = ?", description.trim(), amount, planned,
                 suggested, goal, category, subcategory, walletId, transactionId);
         audit.record(actor, walletId, "TRANSACTION_EDITED", "cash_transaction",
                 transactionId, "{}");
@@ -376,6 +426,27 @@ class CashTransactionService {
         }
     }
 
+    private BigDecimal decimal(Object value) {
+        try {
+            return value == null ? null : new BigDecimal(string(value));
+        } catch (NumberFormatException exception) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EDIT",
+                    "Invalid decimal amount in edit request");
+        }
+    }
+
+    private Correction correction(Object value) {
+        if (!(value instanceof Map<?, ?> fields)
+                || !fields.keySet().equals(Set.of("settlementId", "accountId",
+                        "amount", "effectiveDate"))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EDIT",
+                    "Settlement correction requires four fields");
+        }
+        return new Correction(uuid(fields.get("settlementId")),
+                uuid(fields.get("accountId")), decimal(fields.get("amount")),
+                date(fields.get("effectiveDate")));
+    }
+
     private View map(ResultSet rs, LocalDate today) throws SQLException {
         BigDecimal amount = rs.getBigDecimal(5);
         BigDecimal settled = rs.getBigDecimal(12);
@@ -451,5 +522,9 @@ class CashTransactionService {
     }
 
     private record CancellationState(long version, String type, boolean cancelled) {
+    }
+
+    private record Correction(UUID settlementId, UUID accountId,
+                              BigDecimal amount, LocalDate effectiveDate) {
     }
 }

@@ -2189,7 +2189,7 @@ paths:
               example: { status: 404, code: TRANSACTION_NOT_FOUND }
     patch:
       operationId: editTransactionClassification
-      summary: Edit description, planned date, suggested account or classification; owner or member
+      summary: Edit description/classification or atomically correct amount and one settlement
       security: [{ accessCookie: [] }]
       parameters:
         - name: walletId
@@ -2222,11 +2222,21 @@ paths:
                 goalCode: { type: string, enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM], nullable: true }
                 categoryId: { type: string, format: uuid, nullable: true }
                 subcategoryId: { type: string, format: uuid, nullable: true }
+                amount: { type: string, description: Final positive transaction amount }
+                settlementCorrection:
+                  type: object
+                  required: [settlementId, accountId, amount, effectiveDate]
+                  description: Reverse this active settlement on its original date and replace it
+                  properties:
+                    settlementId: { type: string, format: uuid }
+                    accountId: { type: string, format: uuid }
+                    amount: { type: string, example: '40.00' }
+                    effectiveDate: { type: string, format: date }
               additionalProperties: false
             example: { description: Renomeada, goalCode: FIXED_COSTS }
       responses:
         '200':
-          description: Updated transaction and incremented version; existing settlements unchanged
+          description: Updated transaction and version; correction preserves original settlement history
           headers:
             ETag:
               schema: { type: string, example: '"1"' }
@@ -2265,7 +2275,7 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 409, code: VERSION_CONFLICT }
         '422':
-          description: Invalid classification or unavailable suggested account
+          description: Active settlements exceed final amount, invalid correction or classification
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
