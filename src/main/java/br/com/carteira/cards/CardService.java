@@ -2,6 +2,7 @@ package br.com.carteira.cards;
 
 import br.com.carteira.ApiException;
 import br.com.carteira.AuditService;
+import br.com.carteira.VersionGuard;
 import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
@@ -53,6 +54,38 @@ class CardService {
         return get(actor, walletId, id);
     }
 
+    @Transactional
+    CardView change(UUID actor, UUID walletId, UUID cardId, String ifMatch,
+            Change input) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        List<CardRow> rows = jdbc.query("select name, credit_limit, closing_day, due_day, "
+                        + "version from payment_card where wallet_id = ? and id = ? for update",
+                (rs, row) -> new CardRow(rs.getString(1), rs.getBigDecimal(2),
+                        rs.getInt(3), rs.getInt(4), rs.getLong(5)), walletId, cardId);
+        if (rows.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "CARD_NOT_FOUND", "Card not found");
+        }
+        CardRow row = rows.getFirst();
+        VersionGuard.check(ifMatch, row.version());
+        if (input == null || input.name() == null && input.creditLimit() == null
+                || input.closingDay() != null || input.dueDay() != null
+                || input.name() != null && (input.name().isBlank()
+                    || input.name().length() > 100)
+                || input.creditLimit() != null && (input.creditLimit().signum() <= 0
+                    || input.creditLimit().scale() > 2)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_CARD",
+                    "Provide a valid card name or positive limit");
+        }
+        jdbc.update("update payment_card set name = ?, credit_limit = ?, "
+                        + "version = version + 1 where wallet_id = ? and id = ?",
+                input.name() == null ? row.name() : input.name().trim(),
+                input.creditLimit() == null ? row.limit() : input.creditLimit(),
+                walletId, cardId);
+        audit.record(actor, walletId, "CARD_UPDATED", "payment_card", cardId, "{}");
+        return get(actor, walletId, cardId);
+    }
+
     List<CardView> list(UUID actor, UUID walletId) {
         access.requireMember(actor, walletId);
         return jdbc.query("select id from payment_card where wallet_id = ? order by name, id",
@@ -89,6 +122,9 @@ class CardService {
     }
 
     record Input(String name, BigDecimal creditLimit, Integer closingDay, Integer dueDay) {
+    }
+
+    record Change(String name, BigDecimal creditLimit, Integer closingDay, Integer dueDay) {
     }
 
     record Cycle(String closingMonth, LocalDate closingDate, LocalDate dueDate,

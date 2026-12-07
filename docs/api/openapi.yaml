@@ -3003,6 +3003,62 @@ paths:
         '404':
           description: Wallet or card inaccessible
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_NOT_FOUND } } }
+    patch:
+      operationId: updateCard
+      summary: Change card name or limit immediately; owner or member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: cardId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string, example: '"0"' }
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Provide name and/or creditLimit; cycle-day changes use the configuration-preview flow
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                creditLimit: { type: string, description: Positive BRL decimal }
+            example: { name: Visa Gold, creditLimit: '1500.00' }
+      responses:
+        '200':
+          description: Updated card with recalculated available limit and new ETag
+          headers:
+            ETag: { schema: { type: string, example: '"1"' } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Card' } } }
+        '400':
+          description: Missing or malformed If-Match
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: INVALID_VERSION } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '403':
+          description: Invalid CSRF token
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 403, code: CSRF_INVALID } } }
+        '404':
+          description: Wallet or card inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_NOT_FOUND } } }
+        '409':
+          description: Version conflict or archived wallet
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: VERSION_CONFLICT } } }
+        '422':
+          description: Invalid name or limit
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_CARD } } }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets

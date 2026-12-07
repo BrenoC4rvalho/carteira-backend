@@ -64,6 +64,27 @@ class CardsIT {
         assertThat(stranger.get(route + "/" + card).statusCode()).isEqualTo(404);
     }
 
+    @Test
+    void cardLimitAndNameUpdateImmediatelyWithVersionGuard() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"1000.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        var changed = owner.patch(route,
+                "{\"name\":\"Visa Gold\",\"creditLimit\":\"1500.00\"}",
+                "\"0\"");
+        assertThat(changed.statusCode()).as(changed.body()).isEqualTo(200);
+        assertThat(changed.body()).contains("Visa Gold", "\"creditLimit\":\"1500.00\"",
+                "\"availableLimit\":\"1500.00\"", "\"version\":1");
+        owner.csrf();
+        assertThat(owner.patch(route, "{\"name\":\"Antigo\"}", "\"0\"")
+                .statusCode()).isEqualTo(409);
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",
@@ -115,6 +136,15 @@ class CardsIT {
                     .header("X-XSRF-TOKEN", csrf)
                     .header("Idempotency-Key", UUID.randomUUID().toString())
                     .POST(HttpRequest.BodyPublishers.ofString(json)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> patch(String path, String json, String version) throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("Content-Type", "application/json")
+                    .header("X-XSRF-TOKEN", csrf)
+                    .header("If-Match", version)
+                    .method("PATCH", HttpRequest.BodyPublishers.ofString(json)).build(),
                     HttpResponse.BodyHandlers.ofString());
         }
     }

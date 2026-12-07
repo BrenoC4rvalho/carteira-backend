@@ -1,6 +1,7 @@
 package br.com.carteira.cards;
 
 import br.com.carteira.IdempotencyService;
+import br.com.carteira.VersionGuard;
 import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -12,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -60,6 +62,16 @@ class CardController {
     CardService.CardView get(Authentication authentication, @PathVariable UUID walletId,
             @PathVariable UUID cardId) {
         return cards.get((UUID) authentication.getPrincipal(), walletId, cardId);
+    }
+
+    @PatchMapping("/{cardId}")
+    ResponseEntity<CardService.CardView> change(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID cardId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
+            @RequestBody CardService.Change input) {
+        var result = cards.change((UUID) authentication.getPrincipal(), walletId,
+                cardId, ifMatch, input);
+        return ResponseEntity.ok().eTag(VersionGuard.etag(result.version())).body(result);
     }
 
     private static String json(Object value) {
