@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 05, S05-T04A: lote explícito por IDs (TX-03 parcial).
-- Última verificação: `./mvnw -q verify` passou após S05-T03B2, incluindo correção atômica de valor/baixa e rejeição de total ativo maior que o valor final.
-- Próxima ação: escrever teste HTTP de lote explícito com validação integral e locks ordenados.
+- Spec 05, S05-T04B: lote por mês/tipo (TX-03).
+- Última verificação: `./mvnw -q verify` passou após S05-T04A, incluindo lote por IDs, rollback integral e replay idempotente.
+- Próxima ação: escrever teste HTTP de seleção mensal, item parcial e mês vazio; depois testar concorrência entre lotes.
 
 ## Estado das specs
 
@@ -57,8 +57,8 @@
 | S05-T03A | Editar ocorrência e classificação | TX-04 (edição) | S05-T02B | Concluída | HTTP versionado em pendente/quitado |
 | S05-T03B1 | Cancelar ocorrência e compensar baixas | TX-04 (cancelamento) | S05-T03A | Concluída | HTTP, compensação e rollback |
 | S05-T03B2 | Corrigir valor e baixa ativa | TX-04 (correção) | S05-T03B1 | Concluída | HTTP com reversão/substituição atômicas |
-| S05-T04A | Lote explícito por IDs | TX-03 (lote) | S05-T03B2 | Em andamento | HTTP, locks ordenados e idempotência |
-| S05-T04B | Lote por mês/tipo | TX-03 (mês) | S05-T04A | Pendente | HTTP, mês vazio, parcial e concorrência |
+| S05-T04A | Lote explícito por IDs | TX-03 (lote) | S05-T03B2 | Concluída | HTTP, locks ordenados e idempotência |
+| S05-T04B | Lote por mês/tipo | TX-03 (mês) | S05-T04A | Em andamento | HTTP, mês vazio, parcial e concorrência |
 
 ## Entregas verificadas
 
@@ -95,6 +95,7 @@
 - S05-T03A/TX-04 parcial: `TransactionsIT` falhou inicialmente no PATCH inexistente; passou após edição versionada de descrição, data e classificação. Item quitado aceita edição descritiva sem alterar seus efeitos; versão antiga recebe 409. `./mvnw -q verify` passou com OpenAPI e guia.
 - S05-T03B1/TX-04 parcial: `TransactionsIT` falhou inicialmente no DELETE inexistente; passou após Flyway V14 e cancelamento lógico com compensação de todas as baixas ativas na data informada. Saldo bancário é restaurado, histórico permanece e segunda tentativa recebe 409. `./mvnw -q verify` passou com OpenAPI e guia.
 - S05-T03B2/TX-04 parcial: `TransactionsIT` falhou inicialmente porque PATCH rejeitava correção; passou após validação de valor final e reversão/substituição atômica de uma baixa ativa. Redução abaixo do total ativo recebe 422; correção de 60 para 40 junto com valor 70 atualiza diário e mantém dois registros de baixa. `./mvnw -q verify` passou com OpenAPI e guia.
+- S05-T04A/TX-03 parcial: `TransactionsIT` falhou inicialmente na rota de lote inexistente; passou após seleção por IDs com lock ordenado e baixa integral de cada saldo aberto. Dois itens de 30/40 geram total 70, repetição da mesma chave não duplica e ID de receita em lote de despesa recebe 422 sem efeito novo. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
 

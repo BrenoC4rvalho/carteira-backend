@@ -593,4 +593,23 @@ const cancellation = await authenticatedFetch(
 if (cancellation.status !== 204) throw await cancellation.json();
 ```
 
+`settleTransactionBatch` exige participação, CSRF e `Idempotency-Key`; no modo por IDs, envie `type`, uma lista `ids` única e não vazia, `accountId`/`effectiveDate` padrão e `overrides` opcionais com `id`, `accountId` e/ou `effectiveDate`. O lote quita o saldo aberto de cada item, inclusive parcial. Todos os IDs devem ser do tipo solicitado, da carteira, não cancelados e ainda abertos; qualquer falha desfaz todas as baixas. O servidor bloqueia os IDs em ordem estável. Resposta `200` inclui `count`, IDs e `totalAmount`; a mesma chave/carga repete a resposta sem novo efeito. Erros: `400 IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 IDEMPOTENCY_KEY_CONFLICT`/`WALLET_ARCHIVED`, `422 INVALID_BATCH`/`ACCOUNT_UNAVAILABLE`/`INVALID_SETTLEMENT_DATE`.
+
+```ts
+const batchIds = [transaction.id, '64400000-0000-4000-8000-000000000001'];
+const batchKey = crypto.randomUUID();
+const batchBody = JSON.stringify({ type: 'EXPENSE', ids: batchIds,
+  accountId: account.id, effectiveDate: '2026-12-06' });
+const batchResponse = await authenticatedFetch(
+  `wallets/${walletId}/transactions/batch-settlements`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'Idempotency-Key': batchKey }, body: batchBody,
+  });
+if (!batchResponse.ok) throw await batchResponse.json();
+const batch = await batchResponse.json() as {
+  count: number; ids: string[]; totalAmount: string;
+};
+```
+
 As operações de correção de movimentações, séries, cartões e visão mensal serão descritas quando existirem no OpenAPI.

@@ -336,6 +336,52 @@ class TransactionsIT {
                 UUID.fromString(wallet), UUID.fromString(transaction))).isEqualTo(2);
     }
 
+    @Test
+    void explicitBatchSettlesAllOrNoneAndReplaysOnce() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"200.00\","
+                        + "\"confirmOpening\":true}").body());
+        String collection = "wallets/" + wallet + "/transactions";
+        owner.csrf();
+        String first = id(owner.post(collection,
+                "{\"description\":\"A\",\"type\":\"EXPENSE\","
+                        + "\"amount\":\"30.00\",\"plannedDate\":\"" + today + "\","
+                        + "\"goalCode\":\"COMFORT\"}").body());
+        owner.csrf();
+        String second = id(owner.post(collection,
+                "{\"description\":\"B\",\"type\":\"EXPENSE\","
+                        + "\"amount\":\"40.00\",\"plannedDate\":\"" + today + "\","
+                        + "\"goalCode\":\"COMFORT\"}").body());
+        owner.csrf();
+        String income = id(owner.post(collection,
+                "{\"description\":\"C\",\"type\":\"INCOME\","
+                        + "\"amount\":\"50.00\",\"plannedDate\":\"" + today + "\"}")
+                .body());
+        String route = "wallets/" + wallet + "/transactions/batch-settlements";
+        String body = "{\"type\":\"EXPENSE\",\"ids\":[\"" + first + "\",\""
+                + second + "\"],\"accountId\":\"" + account + "\","
+                + "\"effectiveDate\":\"" + today + "\"}";
+        String key = UUID.randomUUID().toString();
+        owner.csrf();
+        var batch = owner.post(route, body, key);
+        assertThat(batch.statusCode()).as(batch.body()).isEqualTo(200);
+        assertThat(batch.body()).contains("\"count\":2", "\"totalAmount\":\"70.00\"");
+        assertThat(owner.get(collection + "/" + first).body()).contains("SETTLED");
+        assertThat(owner.get(collection + "/" + second).body()).contains("SETTLED");
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
+                .body()).contains("130.00");
+        owner.csrf();
+        assertThat(owner.post(route, body, key).body()).isEqualTo(batch.body());
+        owner.csrf();
+        var invalid = owner.post(route, body.replace(first, income));
+        assertThat(invalid.statusCode()).isEqualTo(422);
+        assertThat(owner.get(collection + "/" + income).body()).contains("PENDING");
+    }
+
     private static String id(String json) {
         return json.replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
     }
@@ -380,10 +426,14 @@ class TransactionsIT {
         }
 
         HttpResponse<String> post(String path, String json) throws Exception {
+            return post(path, json, UUID.randomUUID().toString());
+        }
+
+        HttpResponse<String> post(String path, String json, String key) throws Exception {
             return client.send(HttpRequest.newBuilder(base.resolve(path))
-                    .header("Content-Type", "application/json")
-                    .header("X-XSRF-TOKEN", csrf)
-                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                .header("Content-Type", "application/json")
+                .header("X-XSRF-TOKEN", csrf)
+                    .header("Idempotency-Key", key)
                     .POST(HttpRequest.BodyPublishers.ofString(json)).build(),
                     HttpResponse.BodyHandlers.ofString());
         }
