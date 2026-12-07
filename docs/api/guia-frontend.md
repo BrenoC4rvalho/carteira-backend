@@ -866,4 +866,20 @@ const reversalResponse = await authenticatedFetch(
 if (!reversalResponse.ok) throw await reversalResponse.json();
 ```
 
-Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia. Realocação e visão mensal serão descritas quando existirem no OpenAPI.
+`moveCardPurchaseInvoice` (`POST W/cards/{cardId}/purchases/{purchaseId}/move-invoice`) aceita `targetClosingMonth` (`YYYY-MM`), `reason` (1–255 caracteres) e a `version` atual da compra. Requer membro ou dono, cookie de acesso, CSRF e `Idempotency-Key`. Origem e destino precisam estar sem pagamentos ativos; o servidor bloqueia cartão e faturas, cria a fatura de destino se necessário e registra a alocação. A resposta `200` é a compra atualizada com versão incrementada e datas efetivamente persistidas na fatura. A data original da compra, valor, classificação, limite e caixa não mudam. Para desfazer, envie outro destino e a nova versão. Erros: `400 INVALID_CLOSING_MONTH`/`IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 PURCHASE_NOT_FOUND`/`CARD_NOT_FOUND`, `409 INVOICE_HAS_PAYMENTS`/`VERSION_CONFLICT`/`WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 INVALID_ALLOCATION`.
+
+```ts
+const moveResponse = await authenticatedFetch(
+  `wallets/${walletId}/cards/${card.id}/purchases/${purchase.id}/move-invoice`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify({ targetClosingMonth: '2027-03',
+      reason: 'Operadora cobrou no ciclo seguinte', version: 0 }),
+  });
+if (!moveResponse.ok) throw await moveResponse.json();
+const moved = await moveResponse.json() as {
+  id: string; purchaseDate: string; closingMonth: string; version: number };
+```
+
+Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia. Edição/cancelamento de compras e visão mensal serão descritos quando existirem no OpenAPI.

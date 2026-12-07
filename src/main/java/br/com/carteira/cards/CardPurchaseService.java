@@ -2,6 +2,7 @@ package br.com.carteira.cards;
 
 import br.com.carteira.ApiException;
 import br.com.carteira.AuditService;
+import br.com.carteira.VersionGuard;
 import br.com.carteira.budget.ClassificationAccess;
 import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.annotation.JsonFormat;
@@ -102,9 +103,106 @@ class CardPurchaseService {
         return first;
     }
 
+    @Transactional
+    Purchase move(UUID actor, UUID walletId, UUID cardId, UUID purchaseId,
+            MoveInput input) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        List<UUID> cards = jdbc.query("select id from payment_card where wallet_id = ? "
+                        + "and id = ? for update", (rs, row) -> (UUID) rs.getObject(1),
+                walletId, cardId);
+        if (cards.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "CARD_NOT_FOUND", "Card not found");
+        }
+        if (input == null || input.version() == null || input.reason() == null
+                || input.reason().isBlank() || input.reason().length() > 255) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_ALLOCATION",
+                    "Target month, reason and version are required");
+        }
+        YearMonth targetMonth;
+        try {
+            targetMonth = YearMonth.parse(input.targetClosingMonth());
+        } catch (RuntimeException exception) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CLOSING_MONTH",
+                    "Expected YYYY-MM closing month");
+        }
+        List<PurchaseRow> rows = jdbc.query("select p.invoice_id, p.description, p.amount, "
+                        + "p.purchase_date, p.goal_code, p.category_id, p.subcategory_id, "
+                        + "p.version, p.purchase_group_id, p.installment_number, "
+                        + "p.installment_count, i.closing_month "
+                        + "from card_purchase p join invoice i on i.id = p.invoice_id "
+                        + "where p.wallet_id = ? and p.card_id = ? and p.id = ? for update of p",
+                (rs, row) -> new PurchaseRow((UUID) rs.getObject(1), rs.getString(2),
+                        rs.getBigDecimal(3), rs.getDate(4).toLocalDate(), rs.getString(5),
+                        (UUID) rs.getObject(6), (UUID) rs.getObject(7), rs.getLong(8),
+                        (UUID) rs.getObject(9), rs.getInt(10), rs.getInt(11),
+                        rs.getString(12)), walletId, cardId, purchaseId);
+        if (rows.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "PURCHASE_NOT_FOUND",
+                    "Purchase not found");
+        }
+        PurchaseRow row = rows.getFirst();
+        VersionGuard.check("\"" + input.version() + "\"", row.version());
+        String target = targetMonth.toString();
+        if (target.equals(row.closingMonth())) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_ALLOCATION",
+                    "Target invoice must differ from the current invoice");
+        }
+        List<Days> configs = jdbc.query("select closing_day, due_day "
+                        + "from card_cycle_configuration where wallet_id = ? and card_id = ? "
+                        + "and effective_from <= ? order by effective_from desc, "
+                        + "card_version desc limit 1",
+                (rs, number) -> new Days(rs.getInt(1), rs.getInt(2)),
+                walletId, cardId, targetMonth.atEndOfMonth());
+        Days days = configs.getFirst();
+        LocalDate close = targetMonth.atDay(Math.min(targetMonth.lengthOfMonth(),
+                days.closingDay()));
+        LocalDate due = CardCalendar.dueFor(close, days.dueDay());
+        jdbc.update("insert into invoice (id, wallet_id, card_id, closing_month, "
+                        + "closing_date, due_date) values (?, ?, ?, ?, ?, ?) "
+                        + "on conflict (wallet_id, card_id, closing_month) do nothing",
+                UUID.randomUUID(), walletId, cardId, target, close, due);
+        UUID targetId = jdbc.queryForObject("select id from invoice where wallet_id = ? "
+                        + "and card_id = ? and closing_month = ?", UUID.class,
+                walletId, cardId, target);
+        List<InvoiceDates> targetDates = jdbc.query("select closing_date, due_date "
+                        + "from invoice where wallet_id = ? and id = ?",
+                (rs, number) -> new InvoiceDates(rs.getDate(1).toLocalDate(),
+                        rs.getDate(2).toLocalDate()), walletId, targetId);
+        jdbc.query("select id from invoice where wallet_id = ? and id in (?, ?) "
+                        + "order by id for update", (rs, number) -> (UUID) rs.getObject(1),
+                walletId, row.invoiceId(), targetId);
+        Integer activePayments = jdbc.queryForObject("select count(*) from invoice_payment "
+                        + "where wallet_id = ? and invoice_id in (?, ?) "
+                        + "and reversed_at is null", Integer.class,
+                walletId, row.invoiceId(), targetId);
+        if (activePayments != null && activePayments > 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVOICE_HAS_PAYMENTS",
+                    "Source and target invoices must have no active payments");
+        }
+        jdbc.update("update card_purchase set invoice_id = ?, version = version + 1 "
+                        + "where wallet_id = ? and id = ?",
+                targetId, walletId, purchaseId);
+        jdbc.update("insert into card_purchase_allocation (id, wallet_id, purchase_id, "
+                        + "source_invoice_id, target_invoice_id, reason, actor_user_id) "
+                        + "values (?, ?, ?, ?, ?, ?, ?)", UUID.randomUUID(), walletId,
+                purchaseId, row.invoiceId(), targetId, input.reason().trim(), actor);
+        audit.record(actor, walletId, "CARD_PURCHASE_MOVED", "card_purchase",
+                purchaseId, "{}");
+        return new Purchase(purchaseId, cardId, targetId, row.description(),
+                row.amount(), row.purchaseDate(), target,
+                targetDates.getFirst().closingDate(), targetDates.getFirst().dueDate(),
+                row.goalCode(),
+                row.categoryId(), row.subcategoryId(), row.version() + 1,
+                row.groupId(), row.installmentNumber(), row.installments());
+    }
+
     record Input(String description, BigDecimal amount, LocalDate purchaseDate,
                  String goalCode, UUID categoryId, UUID subcategoryId,
                  Integer installments) {
+    }
+
+    record MoveInput(String targetClosingMonth, String reason, Long version) {
     }
 
     record Purchase(UUID id, UUID cardId, UUID invoiceId, String description,
@@ -116,6 +214,16 @@ class CardPurchaseService {
     }
 
     private record Days(int closingDay, int dueDay) {
+    }
+
+    private record PurchaseRow(UUID invoiceId, String description, BigDecimal amount,
+                               LocalDate purchaseDate, String goalCode, UUID categoryId,
+                               UUID subcategoryId, long version, UUID groupId,
+                               int installmentNumber, int installments,
+                               String closingMonth) {
+    }
+
+    private record InvoiceDates(LocalDate closingDate, LocalDate dueDate) {
     }
 
     private static List<BigDecimal> split(BigDecimal total, int count) {

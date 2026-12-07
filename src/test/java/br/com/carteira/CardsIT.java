@@ -267,6 +267,43 @@ class CardsIT {
                 + "reference_id = ?", Integer.class, UUID.fromString(payment))).isEqualTo(2);
     }
 
+    @Test
+    void movingPurchaseBetweenInvoicesPreservesDateLimitAndCash() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        String purchase = id(owner.post(route + "/purchases",
+                "{\"description\":\"Mercado\",\"amount\":\"80.00\","
+                        + "\"purchaseDate\":\"2027-02-02\","
+                        + "\"goalCode\":\"FIXED_COSTS\"}").body());
+        owner.csrf();
+        var forward = owner.post(route + "/purchases/" + purchase + "/move-invoice",
+                "{\"targetClosingMonth\":\"2027-03\",\"reason\":\"Operadora cobrou depois\","
+                        + "\"version\":0}");
+        assertThat(forward.statusCode()).as(forward.body()).isEqualTo(200);
+        assertThat(forward.body()).contains("\"closingMonth\":\"2027-03\"",
+                "\"purchaseDate\":\"2027-02-02\"", "\"version\":1");
+        assertThat(owner.get(route + "/invoices/2027-02").body())
+                .contains("\"confirmedTotal\":\"0.00\"");
+        assertThat(owner.get(route + "/invoices/2027-03").body())
+                .contains("\"confirmedTotal\":\"80.00\"");
+        assertThat(owner.get(route).body()).contains("\"usedLimit\":\"80.00\"");
+        owner.csrf();
+        var back = owner.post(route + "/purchases/" + purchase + "/move-invoice",
+                "{\"targetClosingMonth\":\"2027-02\",\"reason\":\"Correção\","
+                        + "\"version\":1}");
+        assertThat(back.statusCode()).as(back.body()).isEqualTo(200);
+        assertThat(back.body()).contains("\"closingMonth\":\"2027-02\"");
+        assertThat(jdbc.queryForObject("select count(*) from card_purchase_allocation "
+                + "where purchase_id = ?", Integer.class, UUID.fromString(purchase)))
+                .isEqualTo(2);
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",

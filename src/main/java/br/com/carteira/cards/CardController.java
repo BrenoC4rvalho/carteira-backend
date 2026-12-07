@@ -104,6 +104,23 @@ class CardController {
                 .body(result.body());
     }
 
+    @PostMapping("/{cardId}/purchases/{purchaseId}/move-invoice")
+    ResponseEntity<String> movePurchase(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID cardId,
+            @PathVariable UUID purchaseId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody CardPurchaseService.MoveInput input) {
+        UUID actor = (UUID) authentication.getPrincipal();
+        var result = idempotency.execute(actor, walletId, "MOVE_CARD_PURCHASE", key,
+                cardId + ":" + purchaseId + ":" + json(input), () -> {
+                    access.requireMember(actor, walletId);
+                    access.requireActive(walletId);
+                }, () -> new IdempotencyService.Result(200,
+                        json(purchases.move(actor, walletId, cardId, purchaseId, input))));
+        return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
+                .body(result.body());
+    }
+
     @GetMapping("/{cardId}/invoices")
     List<InvoiceService.InvoiceSummary> invoices(Authentication authentication,
             @PathVariable UUID walletId, @PathVariable UUID cardId) {
