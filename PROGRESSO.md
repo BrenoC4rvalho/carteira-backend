@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 08, S08-T04: cenário integrado de duas carteiras.
-- Última verificação: `./mvnw -q verify` passou após S08-T03; teste de itens ficou vermelho por rota ausente, depois verde com PostgreSQL real.
-- Próxima ação: executar o cenário obrigatório com duas carteiras, lote, cartão, alertas e falha atômica.
+- Spec 08, S08-T05: aceites finais da visão mensal.
+- Última verificação: `./mvnw -q -Dit.test=IntegratedScenarioIT verify` passou com PostgreSQL real; a primeira execução falhou por falta de renovação do CSRF no próprio teste, corrigida antes da validação.
+- Próxima ação: testar projeções recorrentes de caixa, arredondamento e isolamento; depois rodar `./mvnw verify` e criar `spec-08`.
 
 ## Estado das specs
 
@@ -105,8 +105,8 @@
 | S08-T02C | Agregar caixa realizado e saldos por conta | VIEW-01/02 | S08-T02B | Concluída | Diário, transferências, saldos e asOfDate; `./mvnw -q verify` passou |
 | S08-T02D | Consolidar seis metas e diferenças | VIEW-02 | S08-T02C | Concluída | Seis códigos, centavos, gasto/projeção e diferença negativa; `./mvnw -q verify` passou |
 | S08-T03 | Listar itens mensais paginados | VIEW-01 | S08-T02D | Concluída | Paginação, ordenação e fatura única com link; `./mvnw -q verify` passou |
-| S08-T04 | Cenário integrado de duas carteiras | VIEW-01 | S08-T03 | Em andamento | Login/CSRF, importação, lote, cartão e alerta |
-| S08-T05 | Aceites finais da visão mensal | VIEW-01/02 | S08-T04 | Pendente | Arredondamento, isolamento e suíte completa |
+| S08-T04 | Cenário integrado de duas carteiras | VIEW-01 | S08-T03 | Concluída | HTTP com duas carteiras, importação, lote, cartão, alerta e rollback; `IntegratedScenarioIT` passou |
+| S08-T05 | Aceites finais da visão mensal | VIEW-01/02 | S08-T04 | Em andamento | Arredondamento, projeção recorrente, isolamento e suíte completa |
 | S09-T01 | Imagem multi-stage sem privilégios | OPS-01 | S08-T05 | Pendente | Java 21, wrapper, sinais e .dockerignore |
 | S09-T02 | Compose de desenvolvimento e healthchecks | OPS-01/02 | S09-T01 | Pendente | Postgres 17, volume e readiness |
 | S09-T03 | Produção com secrets e HTTPS | OPS-03 | S09-T02 | Pendente | Loopback, cookies Secure e configuração obrigatória |
