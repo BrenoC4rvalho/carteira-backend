@@ -229,6 +229,53 @@ class MonthlyOverviewIT {
                         + "\"projectedAdditional\":\"0.01\",\"difference\":\"0.00\"");
     }
 
+    @Test
+    void monthlyItemsPageCashAndOneAggregatedInvoiceLine() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String transactions = "wallets/" + wallet + "/transactions";
+        owner.csrf();
+        String income = id(owner.post(transactions, "{\"description\":\"Salário\","
+                + "\"type\":\"INCOME\",\"amount\":\"500.00\","
+                + "\"plannedDate\":\"2027-02-01\"}").body());
+        owner.csrf();
+        String expense = id(owner.post(transactions, "{\"description\":\"Fixo\","
+                + "\"type\":\"EXPENSE\",\"amount\":\"20.00\","
+                + "\"plannedDate\":\"2027-02-02\","
+                + "\"goalCode\":\"FIXED_COSTS\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        assertThat(owner.post(route + "/purchases", "{\"description\":\"Livro\","
+                + "\"amount\":\"40.00\",\"purchaseDate\":\"2027-02-03\","
+                + "\"goalCode\":\"KNOWLEDGE\"}").statusCode()).isEqualTo(201);
+        owner.csrf();
+        assertThat(owner.post(route + "/purchase-series",
+                "{\"mode\":\"RECURRING\",\"description\":\"Streaming\","
+                        + "\"amount\":\"10.00\",\"firstDate\":\"2027-02-02\","
+                        + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1,"
+                        + "\"count\":1,\"goalCode\":\"COMFORT\"}").statusCode())
+                .isEqualTo(201);
+        String itemsRoute = "wallets/" + wallet
+                + "/monthly-overview/items?month=2027-02&size=2&page=";
+        var first = owner.get(itemsRoute + "0");
+        assertThat(first.statusCode()).as(first.body()).isEqualTo(200);
+        assertThat(first.body()).contains("\"total\":3", income, expense,
+                "\"page\":0", "\"size\":2");
+        assertThat(first.body()).doesNotContain("CARD_INVOICE");
+        var second = owner.get(itemsRoute + "1");
+        assertThat(second.statusCode()).as(second.body()).isEqualTo(200);
+        assertThat(second.body()).contains("\"total\":3", "\"kind\":\"CARD_INVOICE\"",
+                "\"confirmedAmount\":\"40.00\"",
+                "\"projectedAdditional\":\"10.00\"",
+                "/cards/" + card + "/invoices/2027-02");
+        assertThat(Pattern.compile("\"kind\":\"CARD_INVOICE\"")
+                .matcher(second.body()).results().count()).isEqualTo(1);
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",

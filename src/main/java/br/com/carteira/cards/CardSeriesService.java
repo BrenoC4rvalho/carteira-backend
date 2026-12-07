@@ -197,7 +197,8 @@ class CardSeriesService {
                 forecasts.add(new Forecast(occurrence.forecastId(), seriesId,
                         occurrence.index(), occurrence.purchaseDate(),
                         occurrence.amount(), YearMonth.from(closing).toString(),
-                        YearMonth.from(due).toString(), view.goalCode(), "PREDICTED"));
+                        due, YearMonth.from(due).toString(), view.goalCode(),
+                        "PREDICTED"));
             }
         }
         return forecasts;
@@ -428,7 +429,7 @@ class CardSeriesService {
     record Forecast(String forecastId, UUID seriesId, int index,
                     LocalDate purchaseDate,
                     @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
-                    String closingMonth, String dueMonth, String goalCode,
+                    String closingMonth, LocalDate dueDate, String dueMonth, String goalCode,
                     String status) {
     }
 

@@ -1,9 +1,13 @@
 package br.com.carteira.cards;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -68,11 +72,83 @@ public class MonthlyCardProjection {
         return new GoalTotals(confirmed, projected);
     }
 
+    public List<InvoiceItem> items(UUID actor, UUID walletId, YearMonth month) {
+        Map<String, InvoiceBuilder> lines = new LinkedHashMap<>();
+        List<InvoiceBuilder> stored = jdbc.query("select i.id, i.card_id, i.closing_month, "
+                        + "i.due_date, coalesce((select sum(p.amount) "
+                        + "from card_purchase p where p.invoice_id = i.id "
+                        + "and p.cancelled_at is null), 0), "
+                        + "coalesce((select sum(p.amount) from invoice_payment p "
+                        + "where p.invoice_id = i.id and p.reversed_at is null), 0) "
+                        + "from invoice i where i.wallet_id = ? and i.due_date >= ? "
+                        + "and i.due_date < ? order by i.due_date, i.id",
+                (rs, row) -> new InvoiceBuilder((UUID) rs.getObject(1),
+                        (UUID) rs.getObject(2), rs.getString(3),
+                        rs.getDate(4).toLocalDate(), rs.getBigDecimal(5),
+                        rs.getBigDecimal(6)), walletId, month.atDay(1),
+                month.plusMonths(1).atDay(1));
+        stored.forEach(item -> lines.put(item.cardId + ":" + item.closingMonth, item));
+        List<UUID> cards = jdbc.query("select id from payment_card where wallet_id = ?",
+                (rs, row) -> (UUID) rs.getObject(1), walletId);
+        for (UUID cardId : cards) {
+            for (CardSeriesService.Forecast forecast : series.forecasts(actor, walletId,
+                    cardId, month.minusMonths(2).atDay(1), month.atEndOfMonth())) {
+                if (!forecast.dueMonth().equals(month.toString())) {
+                    continue;
+                }
+                String key = cardId + ":" + forecast.closingMonth();
+                InvoiceBuilder line = lines.get(key);
+                if (line == null) {
+                    UUID id = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
+                    line = new InvoiceBuilder(id, cardId, forecast.closingMonth(),
+                            forecast.dueDate(), BigDecimal.ZERO, BigDecimal.ZERO);
+                    lines.put(key, line);
+                }
+                line.projected = line.projected.add(forecast.amount());
+            }
+        }
+        List<InvoiceItem> items = new ArrayList<>();
+        for (InvoiceBuilder line : lines.values()) {
+            if (line.confirmed.signum() > 0 || line.projected.signum() > 0) {
+                items.add(new InvoiceItem(line.id, line.cardId, line.closingMonth,
+                        line.dueDate, line.confirmed.setScale(2),
+                        line.projected.setScale(2),
+                        line.confirmed.subtract(line.paid).setScale(2)));
+            }
+        }
+        return items;
+    }
+
     public record Totals(BigDecimal confirmed, BigDecimal projected,
                          BigDecimal open) {
     }
 
     public record GoalTotals(Map<String, BigDecimal> confirmed,
                              Map<String, BigDecimal> projected) {
+    }
+
+    public record InvoiceItem(UUID id, UUID cardId, String closingMonth,
+                              LocalDate dueDate, BigDecimal confirmedAmount,
+                              BigDecimal projectedAdditional, BigDecimal openAmount) {
+    }
+
+    private static final class InvoiceBuilder {
+        private final UUID id;
+        private final UUID cardId;
+        private final String closingMonth;
+        private final LocalDate dueDate;
+        private final BigDecimal confirmed;
+        private final BigDecimal paid;
+        private BigDecimal projected = BigDecimal.ZERO;
+
+        private InvoiceBuilder(UUID id, UUID cardId, String closingMonth,
+                LocalDate dueDate, BigDecimal confirmed, BigDecimal paid) {
+            this.id = id;
+            this.cardId = cardId;
+            this.closingMonth = closingMonth;
+            this.dueDate = dueDate;
+            this.confirmed = confirmed;
+            this.paid = paid;
+        }
     }
 }

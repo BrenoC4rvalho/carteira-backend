@@ -766,7 +766,8 @@ const detailedCard = await cardDetail.json() as typeof card & {
     purchases: Array<{ id: string; amount: string; installmentNumber: number }>;
     payments: Array<{ id: string; amount: string; reversed: boolean }> }>;
   forecasts: Array<{ forecastId: string; seriesId: string; index: number;
-    purchaseDate: string; amount: string; closingMonth: string; dueMonth: string;
+    purchaseDate: string; amount: string; closingMonth: string;
+    dueDate: string; dueMonth: string;
     goalCode: string;
     status: 'PREDICTED' }> };
 const cardUpdate = await authenticatedFetch(`wallets/${walletId}/cards/${card.id}`, {
@@ -1012,3 +1013,21 @@ const overview = await overviewResponse.json() as {
 ```
 
 Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia.
+
+`listMonthlyOverviewItems` (`GET W/monthly-overview/items?month=YYYY-MM&page=0&size=20`) exige cookie de acesso e permissão de dono ou membro, sem CSRF. Retorna `items`, `total`, `page` e `size` (1–100). A ordenação é por `date` e depois `id`. Cada movimentação de caixa não cancelada aparece uma vez com `kind: "CASH_TRANSACTION"`; compras de crédito aparecem em uma única linha `CARD_INVOICE` por cartão/fatura no mês do vencimento, com `confirmedAmount`, `projectedAdditional` e `openAmount` separados. `detailPath` aponta ao detalhe da movimentação ou fatura. Uma fatura só prevista recebe ID estável calculado para a listagem; use `detailPath` para abrir o ciclo, não trate esse ID como o ID de uma fatura persistida. Mês inválido retorna `400 INVALID_MONTH`, paginação inválida `400 INVALID_PAGE`, sem sessão `401 UNAUTHENTICATED` e carteira alheia `404 WALLET_NOT_FOUND`.
+
+```ts
+const itemsResponse = await authenticatedFetch(
+  `wallets/${walletId}/monthly-overview/items?month=2027-02&page=0&size=20`);
+if (!itemsResponse.ok) throw await itemsResponse.json();
+const monthlyPage = await itemsResponse.json() as {
+  items: Array<{ id: string; kind: 'CASH_TRANSACTION' | 'CARD_INVOICE';
+    date: string; type: 'INCOME' | 'EXPENSE'; confirmedAmount: string;
+    projectedAdditional: string; openAmount: string; detailPath: string }>;
+  total: number; page: number; size: number };
+const invoiceLine = monthlyPage.items.find(item => item.kind === 'CARD_INVOICE');
+if (invoiceLine) {
+  const invoiceDetail = await fetch(invoiceLine.detailPath, { credentials: 'include' });
+  if (!invoiceDetail.ok) throw await invoiceDetail.json();
+}
+```

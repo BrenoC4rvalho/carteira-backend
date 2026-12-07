@@ -12,6 +12,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -38,13 +39,7 @@ class MonthlyOverviewService {
 
     View get(UUID actor, UUID walletId, String monthText) {
         access.requireMember(actor, walletId);
-        YearMonth month;
-        try {
-            month = YearMonth.parse(monthText);
-        } catch (RuntimeException exception) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_MONTH",
-                    "Expected month in YYYY-MM format");
-        }
+        YearMonth month = parseMonth(monthText);
         MonthlyCashProjection.Totals totals = cash.totals(walletId, month);
         MonthlyCardProjection.Totals invoices = cards.totals(actor, walletId, month);
         MonthlyBankReconciliation.Totals reconciliation = bank.totals(walletId, month);
@@ -77,6 +72,46 @@ class MonthlyOverviewService {
                 reconciliation.accounts(), target.version(), goals);
     }
 
+    Page items(UUID actor, UUID walletId, String monthText, int page, int size) {
+        access.requireMember(actor, walletId);
+        YearMonth month = parseMonth(monthText);
+        if (page < 0 || size < 1 || size > 100) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PAGE",
+                    "Page must be nonnegative and size must be 1 to 100");
+        }
+        List<Item> combined = new ArrayList<>();
+        for (MonthlyCashProjection.CashItem cashItem : cash.items(walletId, month)) {
+            combined.add(new Item(cashItem.id(), "CASH_TRANSACTION",
+                    cashItem.plannedDate(), cashItem.description(), cashItem.type(),
+                    cashItem.amount(), BigDecimal.ZERO.setScale(2),
+                    cashItem.openAmount(), "/api/v1/wallets/" + walletId
+                            + "/transactions/" + cashItem.id()));
+        }
+        for (MonthlyCardProjection.InvoiceItem invoice : cards.items(actor, walletId, month)) {
+            combined.add(new Item(invoice.id(), "CARD_INVOICE", invoice.dueDate(),
+                    "Fatura " + invoice.closingMonth(), "EXPENSE",
+                    invoice.confirmedAmount(), invoice.projectedAdditional(),
+                    invoice.openAmount(), "/api/v1/wallets/" + walletId
+                            + "/cards/" + invoice.cardId() + "/invoices/"
+                            + invoice.closingMonth()));
+        }
+        combined.sort(Comparator.comparing(Item::date).thenComparing(Item::id));
+        long start = (long) page * size;
+        List<Item> selected = start >= combined.size() ? List.of()
+                : combined.subList((int) start, (int) Math.min(start + size,
+                        combined.size()));
+        return new Page(selected, combined.size(), page, size);
+    }
+
+    private static YearMonth parseMonth(String text) {
+        try {
+            return YearMonth.parse(text);
+        } catch (RuntimeException exception) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_MONTH",
+                    "Expected month in YYYY-MM format");
+        }
+    }
+
     record View(String month,
                 @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal plannedIncome,
                 @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal plannedCashExpense,
@@ -104,5 +139,15 @@ class MonthlyOverviewService {
                     @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal confirmedSpending,
                     @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal projectedAdditional,
                     @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal difference) {
+    }
+
+    record Item(UUID id, String kind, LocalDate date, String description, String type,
+                @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal confirmedAmount,
+                @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal projectedAdditional,
+                @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal openAmount,
+                String detailPath) {
+    }
+
+    record Page(List<Item> items, long total, int page, int size) {
     }
 }

@@ -2,7 +2,9 @@ package br.com.carteira.transactions;
 
 import java.math.BigDecimal;
 import java.time.YearMonth;
+import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -50,7 +52,27 @@ public class MonthlyCashProjection {
         return values;
     }
 
+    public List<CashItem> items(UUID walletId, YearMonth month) {
+        return jdbc.query("select t.id, t.description, t.kind, t.planned_date, t.amount, "
+                        + "coalesce((select sum(s.amount) from cash_settlement s "
+                        + "where s.wallet_id = t.wallet_id and s.transaction_id = t.id "
+                        + "and s.reversed_at is null), 0) "
+                        + "from cash_transaction t where t.wallet_id = ? "
+                        + "and t.cancelled_at is null and t.planned_date >= ? "
+                        + "and t.planned_date < ? order by t.planned_date, t.id",
+                (rs, row) -> new CashItem((UUID) rs.getObject(1), rs.getString(2),
+                        rs.getString(3), rs.getDate(4).toLocalDate(),
+                        rs.getBigDecimal(5).setScale(2),
+                        rs.getBigDecimal(5).subtract(rs.getBigDecimal(6)).setScale(2)),
+                walletId, month.atDay(1), month.plusMonths(1).atDay(1));
+    }
+
     public record Totals(BigDecimal plannedIncome, BigDecimal plannedCashExpense,
                          BigDecimal openCashExpense) {
+    }
+
+    public record CashItem(UUID id, String description, String type,
+                           LocalDate plannedDate, BigDecimal amount,
+                           BigDecimal openAmount) {
     }
 }

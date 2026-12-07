@@ -3936,6 +3936,39 @@ paths:
         '404':
           description: Wallet inaccessible
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: WALLET_NOT_FOUND } } }
+  /api/v1/wallets/{walletId}/monthly-overview/items:
+    get:
+      operationId: listMonthlyOverviewItems
+      summary: Page planned cash transactions and one aggregate line per card invoice due in month
+      security: [{ accessCookie: [] }]
+      parameters:
+        - name: walletId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: month
+          in: query
+          required: true
+          schema: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Items ordered by date then ID, with total and pagination metadata
+          content: { application/json: { schema: { $ref: '#/components/schemas/MonthlyOverviewPage' } } }
+        '400':
+          description: Invalid month or pagination
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: INVALID_PAGE } } }
+        '401':
+          description: Unauthenticated
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 401, code: UNAUTHENTICATED } } }
+        '404':
+          description: Wallet inaccessible
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: WALLET_NOT_FOUND } } }
 components:
   securitySchemes:
     accessCookie:
@@ -3943,6 +3976,28 @@ components:
       in: cookie
       name: ACCESS_TOKEN
   schemas:
+    MonthlyOverviewPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, kind, date, description, type, confirmedAmount, projectedAdditional, openAmount, detailPath]
+            properties:
+              id: { type: string, format: uuid }
+              kind: { type: string, enum: [CASH_TRANSACTION, CARD_INVOICE] }
+              date: { type: string, format: date, description: Planned date for cash or due date for card invoice }
+              description: { type: string }
+              type: { type: string, enum: [INCOME, EXPENSE] }
+              confirmedAmount: { type: string, description: Full cash amount or confirmed invoice charges }
+              projectedAdditional: { type: string, description: Unconfirmed recurring card purchases for invoice line }
+              openAmount: { type: string, description: Amount not yet settled or paid }
+              detailPath: { type: string, description: Relative API path to transaction or card invoice detail }
+        total: { type: integer, format: int64 }
+        page: { type: integer }
+        size: { type: integer }
     MonthlyOverview:
       type: object
       required: [month, plannedIncome, plannedCashExpense, openCashExpense, plannedInvoicesConfirmed, plannedInvoicesProjected, openInvoices, plannedExpenseConfirmed, plannedExpenseWithProjections, asOfDate, cashReceived, cashPaid, transfersIn, transfersOut, openingFlows, balanceTotal, accounts, targetVersion, goals]
@@ -4010,7 +4065,7 @@ components:
               description: Predicted recurring purchases, separate from confirmed charges and excluded from limit
               items:
                 type: object
-                required: [forecastId, seriesId, index, purchaseDate, amount, closingMonth, dueMonth, goalCode, status]
+                required: [forecastId, seriesId, index, purchaseDate, amount, closingMonth, dueDate, dueMonth, goalCode, status]
                 properties:
                   forecastId: { type: string }
                   seriesId: { type: string, format: uuid }
@@ -4018,6 +4073,7 @@ components:
                   purchaseDate: { type: string, format: date }
                   amount: { type: string }
                   closingMonth: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+                  dueDate: { type: string, format: date }
                   dueMonth: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
                   goalCode: { type: string }
                   status: { type: string, enum: [PREDICTED] }

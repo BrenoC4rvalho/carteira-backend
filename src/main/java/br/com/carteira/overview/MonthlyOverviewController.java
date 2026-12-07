@@ -23,4 +23,13 @@ class MonthlyOverviewController {
             @PathVariable UUID walletId, @RequestParam String month) {
         return overview.get((UUID) authentication.getPrincipal(), walletId, month);
     }
+
+    @GetMapping("/items")
+    MonthlyOverviewService.Page items(Authentication authentication,
+            @PathVariable UUID walletId, @RequestParam String month,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return overview.items((UUID) authentication.getPrincipal(), walletId,
+                month, page, size);
+    }
 }
