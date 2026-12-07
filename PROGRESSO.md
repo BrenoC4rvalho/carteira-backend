@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 07, S07-T02B: parcelar compra em faturas consecutivas.
-- Última verificação: `./mvnw -q verify` passou após S07-T02A; teste de compra antes/no dia/após fechamento ficou vermelho por rota ausente, depois verde em PostgreSQL real.
-- Próxima ação: escrever teste de integração para três parcelas, centavos, datas de fatura e limite total comprometido.
+- Spec 07, S07-T02C: listar e detalhar faturas com saldos e compras.
+- Última verificação: `./mvnw -q verify` passou após S07-T02B; teste de três parcelas ficou vermelho por compra não parcelada, depois verde com PostgreSQL real.
+- Próxima ação: testar fatura aberta/fechada, valores agregados, atraso e compras no detalhe.
 
 ## Estado das specs
 
@@ -86,8 +86,8 @@
 | S07-T01C1 | Alterar nome/limite imediatamente | CARD-02 | S07-T01B | Concluída | If-Match e disponível recalculado |
 | S07-T01C2 | Alterar ciclo com prévia de vigência | CARD-01 | S07-T01C1 | Concluída | Teste específico vermelho por rota ausente, verde; `./mvnw -q verify` passou |
 | S07-T02A | Compra avulsa confirmada e ciclo | CARD-01 | S07-T01C2 | Concluída | Três datas em torno do fechamento; limite acima do máximo; `./mvnw -q verify` passou |
-| S07-T02B | Parcelar compra em faturas consecutivas | CARD-02 | S07-T02A | Em andamento | Centavos, datas e limite total |
-| S07-T02C | Listar/detalhar faturas e limite | CARD-02/04 | S07-T02B | Pendente | Status, atrasos, compras e saldo |
+| S07-T02B | Parcelar compra em faturas consecutivas | CARD-02 | S07-T02A | Concluída | Três faturas e centavos, limite total; `./mvnw -q verify` passou |
+| S07-T02C | Listar/detalhar faturas e limite | CARD-02/04 | S07-T02B | Em andamento | Status, atrasos, compras e saldo |
 | S07-T03A | Pagar fatura parcial/integral | CARD-02 | S07-T02C | Pendente | Diário, saldo e limite atômicos |
 | S07-T03B | Estornar pagamento de fatura | CARD-02 | S07-T03A | Pendente | Compensação, limite e histórico |
 | S07-T04A | Mover compra entre faturas | CARD-03 | S07-T03B | Pendente | Origem/destino, motivo, versão e locks |

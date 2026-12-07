@@ -145,6 +145,31 @@ class CardsIT {
                 UUID.fromString(card))).isEqualTo(2);
     }
 
+    @Test
+    void installmentsCommitFullAmountAcrossConsecutiveInvoices() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        var response = owner.post(route + "/purchases", "{\"description\":\"Notebook\","
+                + "\"amount\":\"300.01\",\"purchaseDate\":\"2027-02-03\","
+                + "\"goalCode\":\"KNOWLEDGE\",\"installments\":3}");
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(201);
+        assertThat(response.body()).contains("\"installments\":3");
+        assertThat(jdbc.queryForList("select i.closing_month, p.amount "
+                + "from card_purchase p join invoice i on i.id = p.invoice_id "
+                + "where p.wallet_id = ? and p.card_id = ? order by i.closing_date",
+                UUID.fromString(wallet), UUID.fromString(card)))
+                .extracting(row -> row.get("closing_month") + ":" + row.get("amount"))
+                .containsExactly("2027-02:100.01", "2027-03:100.00", "2027-04:100.00");
+        assertThat(owner.get(route).body()).contains("\"usedLimit\":\"300.01\"",
+                "\"availableLimit\":\"199.99\"");
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",

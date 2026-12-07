@@ -788,7 +788,7 @@ if (updatedCycle.configurationEffectiveFrom !== cyclePreview.effectiveFrom) {
 }
 ```
 
-`createCardPurchase` (`POST W/cards/{cardId}/purchases`) cria uma compra avulsa já confirmada, sem lançar saída bancária. Requer membro ou dono, cookie de acesso, CSRF, `Idempotency-Key`, descrição, valor BRL positivo, `purchaseDate` local e `goalCode`; `categoryId` e `subcategoryId` são opcionais, mas precisam pertencer à carteira e a subcategoria à categoria. A resposta `201` contém `id`, `invoiceId`, `closingMonth`, `closingDate`, `dueDate`, classificação e versão. O fechamento é inclusivo: cartão que fecha dia 3 aloca compras de 2 e 3 de fevereiro à fatura `2027-02`, mas a de 4 de fevereiro à `2027-03`. O valor compromete o limite imediatamente, inclusive acima do limite configurado (`overLimit: true`). Falhas: `400 IDEMPOTENCY_KEY_REQUIRED`/`INVALID_GOAL_CODE`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 CARD_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 INVALID_PURCHASE`/`GOAL_REQUIRED`/`INVALID_CLASSIFICATION`.
+`createCardPurchase` (`POST W/cards/{cardId}/purchases`) cria uma compra avulsa já confirmada, sem lançar saída bancária. Requer membro ou dono, cookie de acesso, CSRF, `Idempotency-Key`, descrição, valor BRL positivo, `purchaseDate` local e `goalCode`; `categoryId` e `subcategoryId` são opcionais, mas precisam pertencer à carteira e a subcategoria à categoria. `installments` opcional (1–120) reparte o valor total em faturas consecutivas; centavos excedentes ficam nas primeiras parcelas. A resposta `201` representa a primeira parcela e contém `id`, `purchaseGroupId`, `installmentNumber`, `installments`, `invoiceId`, `closingMonth`, `closingDate`, `dueDate`, classificação e versão. O fechamento é inclusivo: cartão que fecha dia 3 aloca compras de 2 e 3 de fevereiro à fatura `2027-02`, mas a de 4 de fevereiro à `2027-03`. O valor total compromete o limite imediatamente, inclusive acima do limite configurado (`overLimit: true`). Falhas: `400 IDEMPOTENCY_KEY_REQUIRED`/`INVALID_GOAL_CODE`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 CARD_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 INVALID_PURCHASE`/`GOAL_REQUIRED`/`INVALID_CLASSIFICATION`.
 
 ```ts
 const purchaseResponse = await authenticatedFetch(
@@ -801,7 +801,18 @@ const purchaseResponse = await authenticatedFetch(
   });
 if (!purchaseResponse.ok) throw await purchaseResponse.json();
 const purchase = await purchaseResponse.json() as {
-  id: string; invoiceId: string; closingMonth: string; dueDate: string };
+  id: string; purchaseGroupId: string; installmentNumber: number;
+  installments: number; invoiceId: string; closingMonth: string; dueDate: string };
+const installmentsResponse = await authenticatedFetch(
+  `wallets/${walletId}/cards/${card.id}/purchases`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify({ description: 'Notebook', amount: '300.01',
+      purchaseDate: '2027-02-03', goalCode: 'KNOWLEDGE', installments: 3 }),
+  });
+if (!installmentsResponse.ok) throw await installmentsResponse.json();
+// Faturas 2027-02, 2027-03 e 2027-04 recebem 100.01, 100.00 e 100.00.
 ```
 
 Leitura de compras e faturas, pagamentos, realocação e visão mensal serão descritos quando existirem no OpenAPI.

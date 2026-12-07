@@ -3141,10 +3141,11 @@ paths:
                 goalCode: { type: string, enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM] }
                 categoryId: { type: [string, 'null'], format: uuid }
                 subcategoryId: { type: [string, 'null'], format: uuid }
-            example: { description: Mercado, amount: '100.00', purchaseDate: '2027-02-03', goalCode: FIXED_COSTS }
+                installments: { type: integer, minimum: 1, maximum: 120, default: 1, description: Split total amount across consecutive invoice cycles; remainder cents go to earliest installments }
+            example: { description: Notebook, amount: '300.01', purchaseDate: '2027-02-03', goalCode: KNOWLEDGE, installments: 3 }
       responses:
         '201':
-          description: Confirmed purchase; invoice dates are persisted and limit is immediately committed
+          description: First confirmed installment; all installments are persisted and the total immediately commits limit
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CardPurchase' }
@@ -3301,7 +3302,7 @@ components:
   schemas:
     CardPurchase:
       type: object
-      required: [id, cardId, invoiceId, description, amount, purchaseDate, closingMonth, closingDate, dueDate, goalCode, categoryId, subcategoryId, version]
+      required: [id, cardId, invoiceId, description, amount, purchaseDate, closingMonth, closingDate, dueDate, goalCode, categoryId, subcategoryId, version, purchaseGroupId, installmentNumber, installments]
       properties:
         id: { type: string, format: uuid }
         cardId: { type: string, format: uuid }
@@ -3316,6 +3317,9 @@ components:
         categoryId: { type: [string, 'null'], format: uuid }
         subcategoryId: { type: [string, 'null'], format: uuid }
         version: { type: integer, format: int64 }
+        purchaseGroupId: { type: string, format: uuid }
+        installmentNumber: { type: integer, minimum: 1 }
+        installments: { type: integer, minimum: 1 }
     Card:
       type: object
       required: [id, walletId, name, creditLimit, closingDay, dueDay, version, usedLimit, availableLimit, overLimit, currentCycle, configurationEffectiveFrom]
