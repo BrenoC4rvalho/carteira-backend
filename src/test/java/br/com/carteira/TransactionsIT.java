@@ -753,6 +753,41 @@ class TransactionsIT {
                         + "\"amount\":\"30.00\"");
     }
 
+    @Test
+    void futureCancellationCanBeReplacedWithoutLosingLaterException() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"RECURRING\","
+                + "\"type\":\"INCOME\",\"description\":\"Aluguel\","
+                + "\"amount\":\"20.00\",\"firstDate\":\"2027-01-31\","
+                + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":4}");
+        String series = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(created.body())
+                .results().findFirst().orElseThrow().group(1);
+        String detail = route + "/" + series;
+        owner.csrf();
+        assertThat(owner.patch(detail + "/occurrences/4",
+                "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\","
+                        + "\"amount\":\"25.00\"}", "\"0\"").statusCode()).isEqualTo(200);
+        owner.csrf();
+        assertThat(owner.patch(detail + "/occurrences/3",
+                "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"CANCEL\"}",
+                "\"1\"").statusCode()).isEqualTo(200);
+        assertThat(owner.get(detail).body()).doesNotContain("\"index\":3,", "\"index\":4,");
+        owner.csrf();
+        var restored = owner.patch(detail + "/occurrences/3",
+                "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\","
+                        + "\"amount\":\"30.00\",\"plannedDate\":\"2027-03-31\","
+                        + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1}", "\"2\"");
+        assertThat(restored.statusCode()).as(restored.body()).isEqualTo(200);
+        assertThat(owner.get(detail).body())
+                .contains("\"index\":3,\"plannedDate\":\"2027-03-31\","
+                        + "\"amount\":\"30.00\"")
+                .contains("\"index\":4,\"plannedDate\":\"2027-04-30\","
+                        + "\"amount\":\"25.00\"");
+    }
+
     private static HttpResponse<String> postUnchecked(Browser browser, String route,
             String body, String key) {
         try {

@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 06, S06-T04B2: cancelar revisões e preservar exceções posteriores.
-- Última verificação: `./mvnw -q verify` passou após S06-T04B1, incluindo revisão futura e Flyway V17.
-- Próxima ação: testar cancelamento em diante e exceção individual após revisão.
+- Spec 06, S06-T04B3: proteger ocorrências passadas e liquidadas em revisão futura.
+- Última verificação: `./mvnw -q verify` passou após S06-T04B2, incluindo revisão substituta e Flyway V18.
+- Próxima ação: testar revisão com ocorrência liquidada e informar IDs protegidos sem alterar efeitos financeiros.
 
 ## Estado das specs
 
@@ -71,8 +71,8 @@
 | S06-T03B | Concorrência e leitura por intervalo | SER-03 | S06-T03A | Concluída | Uma linha por índice, projeção arbitrária |
 | S06-T04A | Editar/cancelar ocorrência individual | SER-02 | S06-T03B | Concluída | Exceção por índice, projeção e versão |
 | S06-T04B1 | Editar agenda recorrente em diante | SER-02 | S06-T04A | Concluída | Âncora, intervalo e índices anteriores |
-| S06-T04B2 | Cancelar revisões e preservar exceções | SER-02 | S06-T04B1 | Em andamento | Cancelamento e exceções posteriores |
-| S06-T04B3 | Proteger ocorrências passadas/liquidadas | SER-02 | S06-T04B2 | Pendente | IDs protegidos e edição futura segura |
+| S06-T04B2 | Cancelar revisões e preservar exceções | SER-02 | S06-T04B1 | Concluída | Cancelamento e exceções posteriores |
+| S06-T04B3 | Proteger ocorrências passadas/liquidadas | SER-02 | S06-T04B2 | Em andamento | IDs protegidos e edição futura segura |
 | S06-T04C | Corrigir/cancelar parcelas sem perder histórico | SER-02 | S06-T04B3 | Pendente | Total elegível, preservação de baixas |
 | S06-T05 | Aumentos e alertas ativos | SER-04 | S06-T04C | Pendente | Vigência, relógio, revisão e histórico |
 | S06-T06 | Processamento diário idempotente | SER-03/04 | S06-T05 | Pendente | Retomada por carteira e blocos limitados |
@@ -125,6 +125,7 @@
 - S05-T04F/TX-03/04: `TransactionsIT` recebeu em lote duas receitas do mês (70,00) e confirmou saldo bancário; dois pagamentos concorrentes de 70,00 contra despesa de 100,00 retornaram 201/422, com uma baixa de 70,00 e 30,00 ainda abertos. `./mvnw -q verify` passou, fechando os aceites da Spec 05.
 - S06-T04A/SER-02 parcial: `TransactionsIT` falhou porque PATCH da ocorrência não existia; passou após Flyway V16, exceção por índice e versão da série. Um segundo vermelho mostrou que o lote ignorava cancelamento; após integrar exceções ao materializador, janeiro cancelado retorna lote vazio sem criar `cash_transaction`. `./mvnw -q verify` passou com OpenAPI e guia.
 - S06-T04B1/SER-02 parcial: `TransactionsIT` falhou com 422 ao pedir THIS_AND_FUTURE; passou após Flyway V17 e resolução de revisão por índice, preservando janeiro/fevereiro e recalculando maio/julho com nova âncora e intervalo. O materializador usa a mesma resolução. `./mvnw -q verify` passou com OpenAPI e guia.
+- S06-T04B2/SER-02 parcial: `TransactionsIT` falhou ao tentar reativar pivô cancelado; passou após admitir substituição e ordenar revisões pela versão da série, com Flyway V18. Exceção individual no índice 4 manteve valor 25,00 após cancelar e reativar a revisão a partir do índice 3. `./mvnw -q verify` passou com OpenAPI e guia.
 
 ## Decisões e bloqueios
 

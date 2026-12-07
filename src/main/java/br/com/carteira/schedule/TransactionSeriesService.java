@@ -147,7 +147,12 @@ class TransactionSeriesService {
         LocalDate originalDate = SeriesSchedule.resolve(row.firstDate(), row.intervalUnit(),
                 row.intervalCount(), BigDecimal.ONE, index, revisions).date();
         if (originalDate == null) {
-            throw invalid();
+            if (!"THIS_AND_FUTURE".equals(edit.scope())
+                    || !"EDIT".equals(edit.action())) {
+                throw invalid();
+            }
+            originalDate = SeriesCalendar.occurrenceDate(row.firstDate(),
+                    row.intervalUnit(), row.intervalCount(), index);
         }
         if (row.untilDate() != null && originalDate.isAfter(row.untilDate())) {
             throw invalid();
@@ -197,9 +202,11 @@ class TransactionSeriesService {
         }
         jdbc.update("insert into series_revision (id, wallet_id, series_id, "
                         + "start_index, action, amount, anchor_date, interval_unit, "
-                        + "interval_count) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "interval_count, revision_number) "
+                        + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 UUID.randomUUID(), walletId, seriesId, index, edit.action(), edit.amount(),
-                edit.plannedDate(), edit.intervalUnit(), edit.intervalCount());
+                edit.plannedDate(), edit.intervalUnit(), edit.intervalCount(),
+                row.version() + 1);
         jdbc.update("update transaction_series set version = version + 1 "
                         + "where wallet_id = ? and id = ?", walletId, seriesId);
         audit.record(actor, walletId, "SERIES_REVISED", "transaction_series", seriesId, "{}");
@@ -210,7 +217,7 @@ class TransactionSeriesService {
         return jdbc.query("select start_index, action, amount, anchor_date, "
                         + "interval_unit, interval_count from series_revision "
                         + "where wallet_id = ? and series_id = ? "
-                        + "order by start_index, created_at, id",
+                        + "order by start_index, revision_number, id",
                 (rs, number) -> new SeriesSchedule.Revision(rs.getInt(1),
                         rs.getString(2), rs.getBigDecimal(3), rs.getDate(4) == null
                                 ? null : rs.getDate(4).toLocalDate(), rs.getString(5),

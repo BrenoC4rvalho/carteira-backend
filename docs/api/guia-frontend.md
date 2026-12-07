@@ -676,6 +676,8 @@ const futureOccurrences = (await futureResponse.json()).occurrences;
 
 Para alterar a agenda a partir de um índice, use a mesma operação com `scope: "THIS_AND_FUTURE"`, `action: "EDIT"`, `amount`, `plannedDate` (nova âncora), `intervalUnit` e `intervalCount`. Os índices anteriores não mudam; o índice pivô deve ter data futura e a nova âncora não pode anteceder sua data prevista. Uma revisão mantém os mesmos índices de ocorrência. Frequência bimestral usa `MONTH`/`2`; a versão da série aumenta uma vez por revisão.
 
+Com `scope: "THIS_AND_FUTURE"` e `action: "CANCEL"`, as projeções a partir do índice pivô deixam a lista ativa. Uma revisão `EDIT` posterior no mesmo pivô pode reativar a agenda; exceções `THIS_ONLY` posteriores permanecem salvas e voltam a ser aplicadas. A ordenação das revisões é pela versão da série, evitando depender do relógio para resolver duas alterações do mesmo índice.
+
 ```ts
 const exceptionResponse = await authenticatedFetch(
   `wallets/${walletId}/transaction-series/${recurring.id}/occurrences/2`, {

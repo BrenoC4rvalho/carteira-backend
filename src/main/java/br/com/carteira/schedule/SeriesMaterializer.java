@@ -37,7 +37,7 @@ public class SeriesMaterializer {
             List<SeriesSchedule.Revision> revisions = jdbc.query(
                     "select start_index, action, amount, anchor_date, interval_unit, "
                             + "interval_count from series_revision where wallet_id = ? "
-                            + "and series_id = ? order by start_index, created_at, id",
+                            + "and series_id = ? order by start_index, revision_number, id",
                     (rs, row) -> new SeriesSchedule.Revision(rs.getInt(1),
                             rs.getString(2), rs.getBigDecimal(3), rs.getDate(4) == null
                                     ? null : rs.getDate(4).toLocalDate(), rs.getString(5),
