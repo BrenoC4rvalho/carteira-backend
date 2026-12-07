@@ -858,6 +858,36 @@ class TransactionsIT {
                 UUID.fromString(series))).isEqualTo(2);
     }
 
+    @Test
+    void installmentFutureTotalIsRedistributedOnlyAcrossEligibleIndices() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"INSTALLMENTS\","
+                + "\"type\":\"EXPENSE\",\"description\":\"Curso\","
+                + "\"totalAmount\":\"100.00\",\"count\":3,"
+                + "\"firstDate\":\"2027-01-31\",\"goalCode\":\"KNOWLEDGE\"}");
+        String series = Pattern.compile("\"id\":\"([^\"]+)\"").matcher(created.body())
+                .results().findFirst().orElseThrow().group(1);
+        String detail = route + "/" + series;
+        owner.csrf();
+        var edited = owner.patch(detail + "/occurrences/2",
+                "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\","
+                        + "\"futureTotalAmount\":\"70.01\"}", "\"0\"");
+        assertThat(edited.statusCode()).as(edited.body()).isEqualTo(200);
+        assertThat(edited.body()).contains("\"totalAmount\":\"100.00\"",
+                "\"index\":1,\"plannedDate\":\"2027-01-31\","
+                        + "\"amount\":\"33.34\"")
+                .contains("\"index\":2,\"plannedDate\":\"2027-02-28\","
+                        + "\"amount\":\"35.01\"")
+                .contains("\"index\":3,\"plannedDate\":\"2027-03-31\","
+                        + "\"amount\":\"35.00\"");
+        assertThat(jdbc.queryForObject("select sum(amount) from cash_transaction "
+                + "where series_id = ? and occurrence_index >= 2", java.math.BigDecimal.class,
+                UUID.fromString(series))).isEqualByComparingTo("70.01");
+    }
+
     private static HttpResponse<String> postUnchecked(Browser browser, String route,
             String body, String key) {
         try {

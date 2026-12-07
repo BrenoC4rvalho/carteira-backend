@@ -75,7 +75,7 @@ class TransactionSeriesController {
                 seriesId, index, ifMatch, new TransactionSeriesService.OccurrenceEdit(
                         request.scope(), request.action(), request.amount(),
                         request.plannedDate(), request.intervalUnit(),
-                        request.intervalCount()));
+                        request.intervalCount(), request.futureTotalAmount()));
         return ResponseEntity.ok().eTag(VersionGuard.etag(result.version())).body(result);
     }
 
@@ -95,6 +95,6 @@ class TransactionSeriesController {
 
     record OccurrenceRequest(String scope, String action, BigDecimal amount,
                              LocalDate plannedDate, String intervalUnit,
-                             Integer intervalCount) {
+                             Integer intervalCount, BigDecimal futureTotalAmount) {
     }
 }

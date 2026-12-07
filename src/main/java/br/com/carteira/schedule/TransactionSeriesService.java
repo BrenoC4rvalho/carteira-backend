@@ -193,9 +193,13 @@ class TransactionSeriesService {
 
     private View changeInstallment(UUID actor, UUID walletId, UUID seriesId,
             int index, OccurrenceEdit edit) {
+        if (edit != null && "THIS_AND_FUTURE".equals(edit.scope())
+                && "EDIT".equals(edit.action())) {
+            return redistributeInstallments(actor, walletId, seriesId, index, edit);
+        }
         if (index < 1 || edit == null || !"THIS_ONLY".equals(edit.scope())
                 || !"CANCEL".equals(edit.action()) || edit.amount() != null
-                || edit.plannedDate() != null) {
+                || edit.plannedDate() != null || edit.futureTotalAmount() != null) {
             throw invalid();
         }
         List<UUID> occurrences = jdbc.query("select id from cash_transaction "
@@ -222,6 +226,46 @@ class TransactionSeriesService {
                         + "where wallet_id = ? and id = ?", walletId, seriesId);
         audit.record(actor, walletId, "INSTALLMENT_CANCELLED", "cash_transaction",
                 occurrences.getFirst(), "{}");
+        return get(actor, walletId, seriesId);
+    }
+
+    private View redistributeInstallments(UUID actor, UUID walletId, UUID seriesId,
+            int index, OccurrenceEdit edit) {
+        if (index < 1 || edit.futureTotalAmount() == null || edit.amount() != null
+                || edit.plannedDate() != null || edit.intervalUnit() != null
+                || edit.intervalCount() != null) {
+            throw invalid();
+        }
+        List<LocalDate> pivotDates = jdbc.query("select planned_date from cash_transaction "
+                        + "where wallet_id = ? and series_id = ? and occurrence_index = ?",
+                (rs, row) -> rs.getDate(1).toLocalDate(), walletId, seriesId, index);
+        if (pivotDates.isEmpty() || !pivotDates.getFirst().isAfter(LocalDate.now(
+                clock.withZone(ZoneId.of("America/Sao_Paulo"))))) {
+            throw invalid();
+        }
+        List<UUID> eligible = jdbc.query("select t.id from cash_transaction t "
+                        + "where t.wallet_id = ? and t.series_id = ? "
+                        + "and t.occurrence_index >= ? and t.cancelled_at is null "
+                        + "and not exists (select 1 from cash_settlement s "
+                        + "where s.wallet_id = t.wallet_id and s.transaction_id = t.id "
+                        + "and s.reversed_at is null) order by t.occurrence_index for update of t",
+                (rs, row) -> (UUID) rs.getObject(1), walletId, seriesId, index);
+        List<BigDecimal> amounts;
+        try {
+            amounts = SeriesCalendar.installmentAmounts(edit.futureTotalAmount(),
+                    eligible.size());
+        } catch (IllegalArgumentException exception) {
+            throw invalid();
+        }
+        for (int position = 0; position < eligible.size(); position++) {
+            jdbc.update("update cash_transaction set amount = ?, version = version + 1 "
+                            + "where wallet_id = ? and id = ?",
+                    amounts.get(position), walletId, eligible.get(position));
+        }
+        jdbc.update("update transaction_series set version = version + 1 "
+                        + "where wallet_id = ? and id = ?", walletId, seriesId);
+        audit.record(actor, walletId, "INSTALLMENTS_REDISTRIBUTED", "transaction_series",
+                seriesId, "{}");
         return get(actor, walletId, seriesId);
     }
 
@@ -369,7 +413,7 @@ class TransactionSeriesService {
 
     record OccurrenceEdit(String scope, String action, BigDecimal amount,
                           LocalDate plannedDate, String intervalUnit,
-                          Integer intervalCount) {
+                          Integer intervalCount, BigDecimal futureTotalAmount) {
     }
 
     record Occurrence(UUID id, int index, LocalDate plannedDate,

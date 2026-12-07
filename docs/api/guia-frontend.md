@@ -682,6 +682,8 @@ Ao revisar em diante, as ocorrências já materializadas e liquidadas (ou passad
 
 Para parcelamento, `changeTransactionSeriesOccurrence` aceita `scope: "THIS_ONLY"` e `action: "CANCEL"` em parcela ainda não liquidada. A resposta mantém `totalAmount` histórico, todos os índices/números e marca apenas a parcela cancelada com `cancelled: true`; ela deixa de compor a previsão ativa. Use o `ETag` atualizado para a próxima edição. Parcela já liquidada retorna `409 OCCURRENCE_PROTECTED`, e repetição com nova versão de parcela já cancelada retorna `409 OCCURRENCE_UNAVAILABLE`.
 
+Para recalcular parcelas futuras, envie `scope: "THIS_AND_FUTURE"`, `action: "EDIT"` e `futureTotalAmount` (novo total explícito das parcelas não canceladas e não liquidadas a partir do índice). O backend reparte em centavos, dando sobras aos primeiros índices elegíveis. Exemplo: 70,01 entre duas parcelas vira 35,01 e 35,00. Parcelas anteriores ou já pagas não mudam, e `totalAmount` da série continua representando o valor contratado original. Um índice pivô já passado ou total insuficiente retorna `422 INVALID_SERIES`.
+
 ```ts
 const exceptionResponse = await authenticatedFetch(
   `wallets/${walletId}/transaction-series/${recurring.id}/occurrences/2`, {
