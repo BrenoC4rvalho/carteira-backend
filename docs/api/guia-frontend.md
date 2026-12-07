@@ -766,7 +766,7 @@ const detailedCard = await cardDetail.json() as typeof card & {
     purchases: Array<{ id: string; amount: string; installmentNumber: number }>;
     payments: Array<{ id: string; amount: string; reversed: boolean }> }>;
   forecasts: Array<{ forecastId: string; seriesId: string; index: number;
-    purchaseDate: string; amount: string; closingMonth: string;
+    purchaseDate: string; amount: string; closingMonth: string; dueMonth: string;
     status: 'PREDICTED' }> };
 const cardUpdate = await authenticatedFetch(`wallets/${walletId}/cards/${card.id}`, {
   method: 'PATCH',
@@ -990,7 +990,7 @@ const reviseFuture = await authenticatedFetch(
 if (!reviseFuture.ok) throw await reviseFuture.json();
 ```
 
-`getMonthlyOverview` (`GET W/monthly-overview?month=YYYY-MM`) exige cookie de acesso e permissão de dono ou membro, sem CSRF. O contrato inicial retorna `plannedIncome` (receitas não canceladas pela data prevista), `plannedCashExpense` (valor total das despesas não canceladas pela data prevista) e `openCashExpense` (parte dessas despesas ainda não liquidada). Uma despesa de R$ 120,00 parcialmente paga em R$ 50,00 continua prevista em R$ 120,00 e tem R$ 70,00 em aberto. Mês inválido ou ausente retorna `400 INVALID_MONTH`, sem sessão `401 UNAUTHENTICATED`, carteira alheia `404 WALLET_NOT_FOUND`. A rota ganhará faturas, realizado, saldos e metas nas próximas tarefas.
+`getMonthlyOverview` (`GET W/monthly-overview?month=YYYY-MM`) exige cookie de acesso e permissão de dono ou membro, sem CSRF. Retorna `plannedIncome` (receitas não canceladas pela data prevista), `plannedCashExpense` (valor total das despesas não canceladas pela data prevista) e `openCashExpense` (parte dessas despesas ainda não liquidada). Uma despesa de R$ 120,00 parcialmente paga em R$ 50,00 continua prevista em R$ 120,00 e tem R$ 70,00 em aberto. As faturas são agrupadas por `dueMonth`: `plannedInvoicesConfirmed` soma compras confirmadas, `plannedInvoicesProjected` soma previsões recorrentes não confirmadas e `openInvoices` desconta pagamentos ativos. `plannedExpenseConfirmed` é despesa de caixa mais compras confirmadas; `plannedExpenseWithProjections` acrescenta apenas as previsões. Pagar uma fatura não acrescenta outra despesa prevista. Mês inválido ou ausente retorna `400 INVALID_MONTH`, sem sessão `401 UNAUTHENTICATED`, carteira alheia `404 WALLET_NOT_FOUND`. A rota ganhará realizado, saldos e metas nas próximas tarefas.
 
 ```ts
 const overviewResponse = await authenticatedFetch(
@@ -998,7 +998,9 @@ const overviewResponse = await authenticatedFetch(
 if (!overviewResponse.ok) throw await overviewResponse.json();
 const overview = await overviewResponse.json() as {
   month: string; plannedIncome: string; plannedCashExpense: string;
-  openCashExpense: string };
+  openCashExpense: string; plannedInvoicesConfirmed: string;
+  plannedInvoicesProjected: string; openInvoices: string;
+  plannedExpenseConfirmed: string; plannedExpenseWithProjections: string };
 ```
 
 Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia.

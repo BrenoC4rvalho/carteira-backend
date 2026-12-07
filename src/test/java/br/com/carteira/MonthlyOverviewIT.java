@@ -68,6 +68,46 @@ class MonthlyOverviewIT {
                 "\"openCashExpense\":\"70.00\"");
     }
 
+    @Test
+    void invoiceDueMonthSeparatesConfirmedOpenAndProjectedAmounts() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"openingBalance\":\"500.00\","
+                        + "\"confirmOpening\":true}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":3,\"dueDay\":10}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        assertThat(owner.post(route + "/purchases",
+                "{\"description\":\"Livro\",\"amount\":\"100.00\","
+                        + "\"purchaseDate\":\"2027-02-03\","
+                        + "\"goalCode\":\"KNOWLEDGE\"}").statusCode()).isEqualTo(201);
+        owner.csrf();
+        assertThat(owner.post(route + "/invoices/2027-02/payments",
+                "{\"accountId\":\"" + account + "\",\"amount\":\"40.00\","
+                        + "\"effectiveDate\":\""
+                        + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}")
+                .statusCode()).isEqualTo(201);
+        owner.csrf();
+        assertThat(owner.post(route + "/purchase-series",
+                "{\"mode\":\"RECURRING\",\"description\":\"Streaming\","
+                        + "\"amount\":\"30.00\",\"firstDate\":\"2027-02-02\","
+                        + "\"intervalUnit\":\"MONTH\",\"intervalCount\":1,"
+                        + "\"count\":2,\"goalCode\":\"COMFORT\"}").statusCode())
+                .isEqualTo(201);
+        var overview = owner.get("wallets/" + wallet + "/monthly-overview?month=2027-02");
+        assertThat(overview.statusCode()).as(overview.body()).isEqualTo(200);
+        assertThat(overview.body()).contains("\"plannedInvoicesConfirmed\":\"100.00\"",
+                "\"plannedInvoicesProjected\":\"30.00\"",
+                "\"openInvoices\":\"60.00\"",
+                "\"plannedExpenseConfirmed\":\"100.00\"",
+                "\"plannedExpenseWithProjections\":\"130.00\"");
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",

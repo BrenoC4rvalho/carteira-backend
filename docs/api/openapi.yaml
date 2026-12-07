@@ -3925,7 +3925,7 @@ paths:
           schema: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$', example: '2027-11' }
       responses:
         '200':
-          description: Planned income, full cash expenses and still-open cash expense balance
+          description: Planned income and cash expenses plus confirmed, projected and open card invoices by due month
           content: { application/json: { schema: { $ref: '#/components/schemas/MonthlyOverview' } } }
         '400':
           description: Invalid or missing month
@@ -3945,12 +3945,17 @@ components:
   schemas:
     MonthlyOverview:
       type: object
-      required: [month, plannedIncome, plannedCashExpense, openCashExpense]
+      required: [month, plannedIncome, plannedCashExpense, openCashExpense, plannedInvoicesConfirmed, plannedInvoicesProjected, openInvoices, plannedExpenseConfirmed, plannedExpenseWithProjections]
       properties:
         month: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
         plannedIncome: { type: string, description: Non-cancelled income by planned date }
         plannedCashExpense: { type: string, description: Full non-cancelled expense by planned date }
         openCashExpense: { type: string, description: Planned cash expense less active settlements, regardless of settlement month }
+        plannedInvoicesConfirmed: { type: string, description: Confirmed card charges in invoices due this month }
+        plannedInvoicesProjected: { type: string, description: Unconfirmed recurring card forecasts in invoices due this month }
+        openInvoices: { type: string, description: Confirmed charges less active invoice payments }
+        plannedExpenseConfirmed: { type: string, description: Full cash expenses plus confirmed card charges; excludes invoice payments }
+        plannedExpenseWithProjections: { type: string, description: Confirmed planned expense plus unconfirmed card projections }
     CardDetail:
       allOf:
         - { $ref: '#/components/schemas/Card' }
@@ -3972,7 +3977,7 @@ components:
               description: Predicted recurring purchases, separate from confirmed charges and excluded from limit
               items:
                 type: object
-                required: [forecastId, seriesId, index, purchaseDate, amount, closingMonth, status]
+                required: [forecastId, seriesId, index, purchaseDate, amount, closingMonth, dueMonth, status]
                 properties:
                   forecastId: { type: string }
                   seriesId: { type: string, format: uuid }
@@ -3980,6 +3985,7 @@ components:
                   purchaseDate: { type: string, format: date }
                   amount: { type: string }
                   closingMonth: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+                  dueMonth: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
                   status: { type: string, enum: [PREDICTED] }
     CardPurchaseSeries:
       type: object
