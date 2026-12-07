@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 09, S09-T01: imagem Docker multi-stage sem privilégios.
-- Última verificação: `./mvnw -q verify` passou após S08-T05, incluindo `IntegratedScenarioIT`, contrato OpenAPI, Checkstyle e PostgreSQL real.
-- Próxima ação: implementar a imagem e validar build/runtime antes de seguir para Compose.
+- Spec 09, S09-T02: Compose de desenvolvimento com healthchecks.
+- Última verificação: `docker build -t carteira-api:spec09 .` passou após S09-T01; primeiro build falhou por Dockerfile ausente, conforme TDD.
+- Próxima ação: integrar Actuator e Compose, validar `docker compose config --quiet` e readiness.
 
 ## Estado das specs
 
@@ -107,8 +107,8 @@
 | S08-T03 | Listar itens mensais paginados | VIEW-01 | S08-T02D | Concluída | Paginação, ordenação e fatura única com link; `./mvnw -q verify` passou |
 | S08-T04 | Cenário integrado de duas carteiras | VIEW-01 | S08-T03 | Concluída | HTTP com duas carteiras, importação, lote, cartão, alerta e rollback; `IntegratedScenarioIT` passou |
 | S08-T05 | Aceites finais da visão mensal | VIEW-01/02 | S08-T04 | Concluída | Teste vermelho sem recorrências de caixa, verde após projeção; `./mvnw -q verify` passou |
-| S09-T01 | Imagem multi-stage sem privilégios | OPS-01 | S08-T05 | Em andamento | Java 21, wrapper, sinais e .dockerignore |
-| S09-T02 | Compose de desenvolvimento e healthchecks | OPS-01/02 | S09-T01 | Pendente | Postgres 17, volume e readiness |
+| S09-T01 | Imagem multi-stage sem privilégios | OPS-01 | S08-T05 | Concluída | `docker build -t carteira-api:spec09 .` passou; Java 21, usuário 10001, sinal TERM |
+| S09-T02 | Compose de desenvolvimento e healthchecks | OPS-01/02 | S09-T01 | Em andamento | Postgres 17, volume e readiness |
 | S09-T03 | Produção com secrets e HTTPS | OPS-03 | S09-T02 | Pendente | Loopback, cookies Secure e configuração obrigatória |
 | S09-T04 | CI de verificação, imagem e smoke | OPS-01 | S09-T03 | Pendente | Maven verify, contrato, build e smoke |
 | S09-T05 | Guia de operação e recuperação | OPS-03 | S09-T04 | Pendente | Deploy, backup, restauração e rollback |
