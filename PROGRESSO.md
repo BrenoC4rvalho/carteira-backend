@@ -2,9 +2,9 @@
 
 ## Em andamento
 
-- Spec 07, S07-T03A: pagar fatura parcial ou integral com saída bancária.
-- Última verificação: `./mvnw -q verify` passou após S07-T02C; teste de lista/detalhe ficou vermelho por rotas ausentes, depois verde com PostgreSQL real.
-- Próxima ação: testar pagamento antecipado parcial, saldo bancário, limite usado e status da fatura na mesma transação.
+- Spec 07, S07-T03B: estornar pagamento com compensação bancária.
+- Última verificação: `./mvnw -q verify` passou após S07-T03A; teste de pagamento parcial ficou vermelho por rota ausente, depois verde com PostgreSQL real.
+- Próxima ação: testar estorno com data posterior, recomposição do saldo/limite e histórico de compensação.
 
 ## Estado das specs
 
@@ -88,8 +88,8 @@
 | S07-T02A | Compra avulsa confirmada e ciclo | CARD-01 | S07-T01C2 | Concluída | Três datas em torno do fechamento; limite acima do máximo; `./mvnw -q verify` passou |
 | S07-T02B | Parcelar compra em faturas consecutivas | CARD-02 | S07-T02A | Concluída | Três faturas e centavos, limite total; `./mvnw -q verify` passou |
 | S07-T02C | Listar/detalhar faturas e limite | CARD-02/04 | S07-T02B | Concluída | Lista agregada, detalhe de compra, atraso; `./mvnw -q verify` passou |
-| S07-T03A | Pagar fatura parcial/integral | CARD-02 | S07-T02C | Em andamento | Diário, saldo e limite atômicos |
-| S07-T03B | Estornar pagamento de fatura | CARD-02 | S07-T03A | Pendente | Compensação, limite e histórico |
+| S07-T03A | Pagar fatura parcial/integral | CARD-02 | S07-T02C | Concluída | Pagamento parcial: caixa -40, saldo 60, limite usado 260; `./mvnw -q verify` passou |
+| S07-T03B | Estornar pagamento de fatura | CARD-02 | S07-T03A | Em andamento | Compensação, limite e histórico |
 | S07-T04A | Mover compra entre faturas | CARD-03 | S07-T03B | Pendente | Origem/destino, motivo, versão e locks |
 | S07-T04B | Editar/cancelar compra confirmada | CARD-03 | S07-T04A | Pendente | Bloqueio de fatura paga e integridade |
 | S07-T05 | Série de compra recorrente e confirmação | CARD-04 | S07-T04B | Pendente | Previsão sem limite, confirmação e parcelas |

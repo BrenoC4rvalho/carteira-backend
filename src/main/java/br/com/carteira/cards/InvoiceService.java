@@ -1,6 +1,8 @@
 package br.com.carteira.cards;
 
 import br.com.carteira.ApiException;
+import br.com.carteira.AuditService;
+import br.com.carteira.accounts.BankJournal;
 import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
@@ -14,6 +16,7 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class InvoiceService {
@@ -21,11 +24,16 @@ class InvoiceService {
     private final JdbcTemplate jdbc;
     private final WalletAccess access;
     private final Clock clock;
+    private final BankJournal journal;
+    private final AuditService audit;
 
-    InvoiceService(JdbcTemplate jdbc, WalletAccess access, Clock clock) {
+    InvoiceService(JdbcTemplate jdbc, WalletAccess access, Clock clock,
+            BankJournal journal, AuditService audit) {
         this.jdbc = jdbc;
         this.access = access;
         this.clock = clock;
+        this.journal = journal;
+        this.audit = audit;
     }
 
     List<InvoiceSummary> list(UUID actor, UUID walletId, UUID cardId) {
@@ -95,6 +103,54 @@ class InvoiceService {
         return new InvoiceDetail(summary, purchases);
     }
 
+    @Transactional
+    Payment pay(UUID actor, UUID walletId, UUID cardId, String closingMonth,
+            PaymentInput input) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        List<UUID> cards = jdbc.query("select id from payment_card where wallet_id = ? "
+                        + "and id = ? for update", (rs, row) -> (UUID) rs.getObject(1),
+                walletId, cardId);
+        if (cards.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "CARD_NOT_FOUND", "Card not found");
+        }
+        if (input == null || input.accountId() == null || input.amount() == null
+                || input.amount().signum() <= 0 || input.amount().scale() > 2
+                || input.effectiveDate() == null) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_PAYMENT",
+                    "Active account, positive amount and effective date are required");
+        }
+        List<UUID> ids = jdbc.query("select id from invoice where wallet_id = ? "
+                        + "and card_id = ? and closing_month = ? for update",
+                (rs, row) -> (UUID) rs.getObject(1), walletId, cardId, closingMonth);
+        if (ids.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "INVOICE_NOT_FOUND",
+                    "Invoice has no confirmed charges");
+        }
+        UUID invoiceId = ids.getFirst();
+        BigDecimal confirmed = jdbc.queryForObject("select coalesce(sum(amount), 0) "
+                        + "from card_purchase where wallet_id = ? and invoice_id = ?",
+                BigDecimal.class, walletId, invoiceId);
+        BigDecimal paid = jdbc.queryForObject("select coalesce(sum(amount), 0) "
+                        + "from invoice_payment where wallet_id = ? and invoice_id = ? "
+                        + "and reversed_at is null", BigDecimal.class, walletId, invoiceId);
+        if (confirmed.subtract(paid).compareTo(input.amount()) < 0) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "PAYMENT_EXCEEDS_BALANCE",
+                    "Payment cannot exceed open invoice balance");
+        }
+        UUID paymentId = UUID.randomUUID();
+        journal.postCardPayment(actor, walletId, input.accountId(), paymentId,
+                input.amount(), input.effectiveDate());
+        jdbc.update("insert into invoice_payment (id, wallet_id, invoice_id, account_id, "
+                        + "amount, effective_date) values (?, ?, ?, ?, ?, ?)",
+                paymentId, walletId, invoiceId, input.accountId(), input.amount(),
+                input.effectiveDate());
+        audit.record(actor, walletId, "INVOICE_PAYMENT_CREATED", "invoice_payment",
+                paymentId, "{}");
+        return new Payment(paymentId, invoiceId, input.accountId(),
+                input.amount().setScale(2), input.effectiveDate(), false);
+    }
+
     InvoiceSummary current(UUID walletId, UUID cardId, LocalDate closing,
             LocalDate due, LocalDate today) {
         String month = YearMonth.from(closing).toString();
@@ -113,10 +169,17 @@ class InvoiceService {
     private InvoiceSummary summary(UUID id, String month, LocalDate closing,
             LocalDate due, BigDecimal total, LocalDate today) {
         BigDecimal amount = total.setScale(2);
+        BigDecimal paid = id == null ? BigDecimal.ZERO : jdbc.queryForObject(
+                "select coalesce(sum(amount), 0) from invoice_payment "
+                        + "where invoice_id = ? and reversed_at is null",
+                BigDecimal.class, id);
+        BigDecimal open = amount.subtract(paid).setScale(2);
+        String paymentStatus = amount.signum() == 0 ? "EMPTY"
+                : open.signum() == 0 ? "PAID" : paid.signum() > 0 ? "PARTIAL" : "UNPAID";
         return new InvoiceSummary(id, month, closing, due,
                 today.isAfter(closing) ? "CLOSED" : "OPEN",
-                amount.signum() == 0 ? "EMPTY" : "UNPAID", amount, amount,
-                amount.signum() > 0 && today.isAfter(due));
+                paymentStatus, amount, open,
+                open.signum() > 0 && today.isAfter(due));
     }
 
     private void requireCard(UUID walletId, UUID cardId) {
@@ -158,6 +221,14 @@ class InvoiceService {
     }
 
     record InvoiceDetail(InvoiceSummary invoice, List<InvoicePurchase> purchases) {
+    }
+
+    record PaymentInput(UUID accountId, BigDecimal amount, LocalDate effectiveDate) {
+    }
+
+    record Payment(UUID id, UUID invoiceId, UUID accountId,
+                   @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
+                   LocalDate effectiveDate, boolean reversed) {
     }
 
     private record Days(int closingDay, int dueDay) {

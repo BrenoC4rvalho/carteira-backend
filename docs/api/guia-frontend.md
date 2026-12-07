@@ -834,4 +834,20 @@ const invoiceDetail = await invoiceResponse.json() as {
     installmentNumber: number; installments: number }> };
 ```
 
-Pagamentos, realocação e visão mensal serão descritos quando existirem no OpenAPI.
+`payCardInvoice` (`POST W/cards/{cardId}/invoices/{closingMonth}/payments`) paga fatura aberta ou fechada com `accountId` ativo da mesma carteira, `amount` BRL positivo até o saldo em aberto e `effectiveDate` entre a abertura da conta e hoje na data local da carteira. Requer dono ou membro, cookie de acesso, CSRF e `Idempotency-Key`. Retorna `201` com ID do pagamento; o lançamento bancário negativo, o saldo da fatura e o limite usado mudam juntos. O pagamento não gera uma segunda despesa de orçamento. Consulte novamente fatura, cartão e conta para refletir o novo estado (`UNPAID`, `PARTIAL` ou `PAID`). Erros: `400 IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 INVOICE_NOT_FOUND`/`CARD_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 INVALID_PAYMENT`/`ACCOUNT_UNAVAILABLE`/`INVALID_PAYMENT_DATE`/`PAYMENT_EXCEEDS_BALANCE`.
+
+```ts
+const paymentResponse = await authenticatedFetch(
+  `wallets/${walletId}/cards/${card.id}/invoices/${purchase.closingMonth}/payments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
+      'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify({ accountId, amount: '40.00',
+      effectiveDate: new Date().toISOString().slice(0, 10) }),
+  });
+if (!paymentResponse.ok) throw await paymentResponse.json();
+const payment = await paymentResponse.json() as {
+  id: string; invoiceId: string; amount: string; effectiveDate: string };
+```
+
+Use a data local da carteira para `effectiveDate`, não UTC quando a diferença de fuso puder mudar o dia. Estorno, realocação e visão mensal serão descritos quando existirem no OpenAPI.

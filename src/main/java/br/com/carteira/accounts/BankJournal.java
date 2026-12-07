@@ -46,6 +46,29 @@ public class BankJournal {
                 income ? amount : amount.negate(), date, settlementId, actor);
     }
 
+    public void postCardPayment(UUID actor, UUID walletId, UUID accountId,
+            UUID paymentId, BigDecimal amount, LocalDate date) {
+        List<LocalDate> openingDates = jdbc.query("select opening_date from bank_account "
+                        + "where wallet_id = ? and id = ? and status = 'ACTIVE' for update",
+                (rs, row) -> rs.getObject(1, LocalDate.class), walletId, accountId);
+        if (openingDates.isEmpty()) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "ACCOUNT_UNAVAILABLE",
+                    "Choose an active account in this wallet");
+        }
+        String zone = jdbc.queryForObject("select zone_id from wallet where id = ?",
+                String.class, walletId);
+        LocalDate today = LocalDate.now(clock.withZone(ZoneId.of(zone)));
+        if (date == null || date.isBefore(openingDates.getFirst()) || date.isAfter(today)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "INVALID_PAYMENT_DATE", "Payment date must be between opening and today");
+        }
+        jdbc.update("insert into bank_entry (id, wallet_id, account_id, entry_type, delta, "
+                        + "effective_date, reference_type, reference_id, actor_user_id) "
+                        + "values (?, ?, ?, 'CARD_PAYMENT_OUT', ?, ?, 'CARD_PAYMENT', ?, ?)",
+                UUID.randomUUID(), walletId, accountId, amount.negate(), date,
+                paymentId, actor);
+    }
+
     public void reverseSettlement(UUID actor, UUID walletId, UUID accountId,
             UUID settlementId, BigDecimal amount, LocalDate originalDate,
             LocalDate reversalDate, boolean originalIncome) {

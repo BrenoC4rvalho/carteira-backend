@@ -118,6 +118,23 @@ class CardController {
                 closingMonth);
     }
 
+    @PostMapping("/{cardId}/invoices/{closingMonth}/payments")
+    ResponseEntity<String> payInvoice(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID cardId,
+            @PathVariable String closingMonth,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody InvoiceService.PaymentInput input) {
+        UUID actor = (UUID) authentication.getPrincipal();
+        var result = idempotency.execute(actor, walletId, "PAY_CARD_INVOICE", key,
+                cardId + ":" + closingMonth + ":" + json(input), () -> {
+                    access.requireMember(actor, walletId);
+                    access.requireActive(walletId);
+                }, () -> new IdempotencyService.Result(201,
+                        json(invoices.pay(actor, walletId, cardId, closingMonth, input))));
+        return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
+                .body(result.body());
+    }
+
     private static String json(Object value) {
         try {
             return JSON.writeValueAsString(value);
