@@ -93,7 +93,7 @@ class InvoiceService {
         List<InvoicePurchase> purchases = summary.id() == null ? List.of()
                 : jdbc.query("select id, description, amount, purchase_date, goal_code, "
                                 + "category_id, subcategory_id, version, purchase_group_id, "
-                                + "installment_number, installment_count "
+                                + "installment_number, installment_count, series_id, occurrence_index "
                                 + "from card_purchase where wallet_id = ? and invoice_id = ? "
                                 + "and cancelled_at is null "
                                 + "order by purchase_date, id",
@@ -102,7 +102,7 @@ class InvoiceService {
                                 rs.getDate(4).toLocalDate(), rs.getString(5),
                                 (UUID) rs.getObject(6), (UUID) rs.getObject(7),
                                 rs.getLong(8), (UUID) rs.getObject(9), rs.getInt(10),
-                                rs.getInt(11)), walletId, summary.id());
+                                rs.getInt(11), (UUID) rs.getObject(12), (Integer) rs.getObject(13)), walletId, summary.id());
         List<Payment> payments = summary.id() == null ? List.of()
                 : jdbc.query("select id, invoice_id, account_id, amount, effective_date, "
                                 + "reversed_at, reversed_effective_date "
@@ -279,7 +279,7 @@ class InvoiceService {
                            @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
                            LocalDate purchaseDate, String goalCode, UUID categoryId,
                            UUID subcategoryId, long version, UUID purchaseGroupId,
-                           int installmentNumber, int installments) {
+                           int installmentNumber, int installments, UUID seriesId, Integer occurrenceIndex) {
     }
 
     record InvoiceDetail(InvoiceSummary invoice, List<InvoicePurchase> purchases,

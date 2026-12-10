@@ -4381,6 +4381,8 @@ components:
       type: object
       required: [id, description, amount, purchaseDate, goalCode, categoryId, subcategoryId, version, purchaseGroupId, installmentNumber, installments]
       properties:
+        seriesId: { type: [string, "null"], format: uuid }
+        occurrenceIndex: { type: [integer, "null"] }
         id: { type: string, format: uuid }
         description: { type: string }
         amount: { type: string }

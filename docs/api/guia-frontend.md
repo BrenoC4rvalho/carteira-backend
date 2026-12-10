@@ -1074,3 +1074,5 @@ Movimentações materializadas de uma série incluem `seriesId` e `occurrenceInd
 `POST W/recurring-occurrences/confirmations` recebe `month`, `origin`, lista explícita `items` com `seriesId` e `occurrenceIndex`, e `Idempotency-Key`. Para cartão cada item informa `cardId`; para caixa informe `accountId` e `effectiveDate` no lote ou por item. A resposta informa IDs, contagem e total. A seleção é atômica.
 
 Na edição `THIS_ONLY` de uma recorrência de cartão, `targetClosingMonth` escolhe manualmente a fatura; a confirmação preserva essa escolha. Sem escolha manual, o ciclo é calculado a partir da data da cobrança.
+
+Compras recorrentes retornadas na fatura incluem `seriesId` e `occurrenceIndex`; compras parceladas preservam `purchaseGroupId`, `installmentNumber` e `installments`.
