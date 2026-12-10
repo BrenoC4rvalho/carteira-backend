@@ -32,8 +32,15 @@ public class MonthlySeriesProjection {
                     month.atEndOfMonth());
             for (var occurrence : view.occurrences()) {
                 if (occurrence.projected() && !occurrence.cancelled()) {
+                    List<ForecastMetadata> revisions = jdbc.query("select description, goal_code "
+                                    + "from cash_series_metadata_revision where wallet_id = ? and series_id = ? "
+                                    + "and start_index <= ? order by revision_number desc limit 1",
+                            (rs, row) -> new ForecastMetadata(rs.getString(1), rs.getString(2)),
+                            walletId, info.id(), occurrence.index());
+                    ForecastMetadata metadata = revisions.isEmpty()
+                            ? new ForecastMetadata(view.description(), info.goalCode()) : revisions.getFirst();
                     forecasts.add(new Forecast(info.id(), occurrence.index(),
-                            view.description(), view.type(), info.goalCode(),
+                            metadata.description(), view.type(), metadata.goalCode(),
                             occurrence.plannedDate(), occurrence.amount()));
                 }
             }
@@ -80,6 +87,9 @@ public class MonthlySeriesProjection {
     public record Occurrence(String origin, UUID seriesId, int occurrenceIndex, String description, String type,
                              LocalDate plannedDate, BigDecimal amount, String state,
                              UUID transactionId, UUID suggestedAccountId) {
+    }
+
+    private record ForecastMetadata(String description, String goalCode) {
     }
 
     private record SeriesInfo(UUID id, String goalCode) {

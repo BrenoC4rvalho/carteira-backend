@@ -653,6 +653,8 @@ class TransactionsIT {
         assertThat(future.statusCode()).as(future.body()).isEqualTo(200);
         assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-06&origin=CASH").body())
                 .contains("Plano futuro", "TO_CONFIRM");
+        assertThat(owner.get("wallets/" + wallet + "/monthly-overview/items?month=2027-06").body())
+                .contains("Plano futuro");
         assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-05&origin=CASH").body())
                 .contains("Plano corrigido");
         materializer.materializeMonth(UUID.fromString(wallet), YearMonth.parse("2027-06"));
