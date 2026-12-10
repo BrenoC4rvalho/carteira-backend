@@ -81,6 +81,35 @@ class CardsIT {
     }
 
     @Test
+    void defaultAccountMustBeActiveAndInCardWallet() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String other = id(owner.post("wallets", "{\"name\":\"Outra\"}").body());
+        owner.csrf();
+        String foreign = id(owner.post("wallets/" + other + "/bank-accounts",
+                "{\"name\":\"Fora\",\"confirmOpening\":true}").body());
+        owner.csrf();
+        String archived = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Antiga\",\"confirmOpening\":true}").body());
+        owner.csrf();
+        assertThat(owner.delete("wallets/" + wallet + "/bank-accounts/" + archived, "\"0\"")
+                .statusCode()).isEqualTo(204);
+        String route = "wallets/" + wallet + "/cards";
+        String prefix = "{\"name\":\"Visa\",\"creditLimit\":\"500.00\",\"closingDay\":3,"
+                + "\"dueDay\":10,\"defaultAccountId\":\"";
+        owner.csrf();
+        assertThat(owner.post(route, prefix + foreign + "\"}").statusCode()).isEqualTo(422);
+        owner.csrf();
+        assertThat(owner.post(route, prefix + archived + "\"}").statusCode()).isEqualTo(422);
+        owner.csrf();
+        var legacy = owner.post(route, "{\"name\":\"Antigo\",\"creditLimit\":\"100.00\","
+                + "\"closingDay\":3,\"dueDay\":10}");
+        assertThat(legacy.statusCode()).as(legacy.body()).isEqualTo(201);
+        assertThat(owner.get(route + "/" + id(legacy.body())).body()).contains("\"brand\":null", "\"lastFourDigits\":null");
+    }
+
+    @Test
     void cardLimitAndNameUpdateImmediatelyWithVersionGuard() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
