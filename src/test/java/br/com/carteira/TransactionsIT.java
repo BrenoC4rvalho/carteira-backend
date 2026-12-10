@@ -677,12 +677,14 @@ class TransactionsIT {
                 + "\"type\":\"INCOME\",\"description\":\"Aluguel\",\"amount\":\"20.00\","
                 + "\"firstDate\":\"2027-06-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1}").body());
         owner.csrf();
-        var changed = owner.patch("wallets/" + wallet + "/transaction-series/" + series + "/occurrences/1",
+        var changed = owner.patch("wallets/" + wallet + "/transaction-series/" + series + "/occurrences/2",
                 "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"plannedDate\":\"2027-05-10\"}", "\"0\"");
         assertThat(changed.statusCode()).as(changed.body()).isEqualTo(200);
+        assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-05&origin=CASH").body())
+                .contains(series, "\"occurrenceIndex\":2", "2027-05-10");
         materializer.materializeMonth(UUID.fromString(wallet), YearMonth.parse("2027-05"));
         assertThat(jdbc.queryForObject("select planned_date::text from cash_transaction where wallet_id = ? "
-                + "and series_id = ? and occurrence_index = 1", String.class,
+                + "and series_id = ? and occurrence_index = 2", String.class,
                 UUID.fromString(wallet), UUID.fromString(series))).isEqualTo("2027-05-10");
     }
 

@@ -548,6 +548,8 @@ class TransactionSeriesService {
         if ("RECURRING".equals(row.mode())) {
             var projections = new java.util.ArrayList<Occurrence>();
             int limit = row.count() == null ? (from == null ? 12 : 10000) : row.count();
+            int lastChangedIndex = Math.max(exceptions.keySet().stream().mapToInt(Integer::intValue).max().orElse(0),
+                    revisions.stream().mapToInt(SeriesSchedule.Revision::startIndex).max().orElse(0));
             for (int index = 1; index <= limit; index++) {
                 SeriesSchedule.Plan plan = SeriesSchedule.resolve(row.firstDate(),
                         row.intervalUnit(), row.intervalCount(), row.amount(), index, revisions);
@@ -563,13 +565,19 @@ class TransactionSeriesService {
                     date = exception.plannedDate();
                 }
                 if (to != null && date.isAfter(to)) {
-                    break;
+                    if (index >= lastChangedIndex) {
+                        break;
+                    }
+                    continue;
                 }
                 if (from != null && date.isBefore(from)) {
                     continue;
                 }
                 if (row.untilDate() != null && date.isAfter(row.untilDate())) {
-                    break;
+                    if (index >= lastChangedIndex) {
+                        break;
+                    }
+                    continue;
                 }
                 final int occurrenceIndex = index;
                 if (occurrences.stream().noneMatch(item -> item.index() == occurrenceIndex)) {
