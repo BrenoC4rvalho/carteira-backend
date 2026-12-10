@@ -131,6 +131,8 @@
 
 ## Entregas verificadas
 
+- S10-T07 adicional: proteções de data da série usam agora o fuso configurado na carteira; `TransactionsIT` passou com Docker.
+
 - S10-T07 adicional: revisão futura atualiza data e valor de ocorrências materializadas elegíveis; cancelamento e reativação preservam baixas e exceções. `TransactionsIT` passou com Docker.
 
 - S10-T07 adicional: `TransactionsIT` confirmou duas ocorrências selecionadas atomicamente, total correto e ausência de materialização de uma terceira não selecionada.

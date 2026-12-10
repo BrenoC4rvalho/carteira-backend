@@ -408,7 +408,7 @@ class TransactionSeriesService {
         jdbc.update("update cash_transaction set cancelled_at = now(), "
                         + "cancellation_date = ?, version = version + 1 "
                         + "where wallet_id = ? and id = ?",
-                LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))),
+                today(walletId),
                 walletId, occurrences.getFirst());
         jdbc.update("update transaction_series set version = version + 1 "
                         + "where wallet_id = ? and id = ?", walletId, seriesId);
@@ -427,8 +427,7 @@ class TransactionSeriesService {
         List<LocalDate> pivotDates = jdbc.query("select planned_date from cash_transaction "
                         + "where wallet_id = ? and series_id = ? and occurrence_index = ?",
                 (rs, row) -> rs.getDate(1).toLocalDate(), walletId, seriesId, index);
-        if (pivotDates.isEmpty() || !pivotDates.getFirst().isAfter(LocalDate.now(
-                clock.withZone(ZoneId.of("America/Sao_Paulo"))))) {
+        if (pivotDates.isEmpty() || !pivotDates.getFirst().isAfter(today(walletId))) {
             throw invalid();
         }
         List<UUID> eligible = jdbc.query("select t.id from cash_transaction t "
@@ -466,7 +465,7 @@ class TransactionSeriesService {
 
     private View reviseFuture(UUID actor, UUID walletId, UUID seriesId, int index,
             EditRow row, OccurrenceEdit edit, LocalDate pivotDate) {
-        if (!pivotDate.isAfter(LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))))
+        if (!pivotDate.isAfter(today(walletId))
                 || "EDIT".equals(edit.action()) && (edit.plannedDate() == null
                     || edit.plannedDate().isBefore(pivotDate)
                     || edit.amount() == null || edit.amount().signum() <= 0
@@ -532,7 +531,7 @@ class TransactionSeriesService {
                         + "where s.wallet_id = t.wallet_id and s.transaction_id = t.id "
                         + "and s.reversed_at is null)) order by t.occurrence_index",
                 (rs, number) -> (UUID) rs.getObject(1), walletId, seriesId, index,
-                LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))));
+                today(walletId));
         return get(actor, walletId, seriesId).withProtected(protectedIds);
     }
 
@@ -637,6 +636,11 @@ class TransactionSeriesService {
         return new View(id, walletId, row.description(), row.type(), row.mode(),
                 row.amount(), row.firstDate(), row.count(), row.version(), occurrences,
                 List.of());
+    }
+
+    private LocalDate today(UUID walletId) {
+        String zone = jdbc.queryForObject("select zone_id from wallet where id = ?", String.class, walletId);
+        return LocalDate.now(clock.withZone(ZoneId.of(zone)));
     }
 
     private ApiException invalid() {
