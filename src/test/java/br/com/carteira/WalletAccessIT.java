@@ -9,6 +9,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -114,6 +115,43 @@ class WalletAccessIT {
         alice.csrf();
         assertThat(alice.deleteWithVersion("wallets/" + wallet + "/members/" + bobId, "\"2\"")
                 .statusCode()).isEqualTo(403);
+    }
+
+    @Test
+    void ownershipTransferRacingMemberRemovalKeepsOneValidOwner() throws Exception {
+        UUID alice = createUser();
+        UUID bob = createUser();
+        Browser owner = login(alice);
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        assertThat(owner.postWithVersion("wallets/" + wallet + "/members",
+                "{\"email\":\"" + bob + "@example.test\"}", "\"0\"").statusCode()).isEqualTo(201);
+        owner.csrf();
+        var transfer = CompletableFuture.supplyAsync(() -> {
+            try {
+                return owner.postWithVersion("wallets/" + wallet + "/ownership-transfers",
+                        "{\"userId\":\"" + bob + "\"}", "\"1\"").statusCode();
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
+        });
+        var removal = CompletableFuture.supplyAsync(() -> {
+            try {
+                return owner.deleteWithVersion("wallets/" + wallet + "/members/" + bob, "\"1\"").statusCode();
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
+        });
+        int transferred = transfer.join();
+        int removed = removal.join();
+        assertThat((transferred == 200 ? 1 : 0) + (removed == 204 ? 1 : 0)).isEqualTo(1);
+        assertThat(transferred).isIn(200, 403, 409);
+        assertThat(removed).isIn(204, 403, 409);
+        UUID actualOwner = jdbc.queryForObject("select owner_user_id from wallet where id = ?", UUID.class,
+                UUID.fromString(wallet));
+        assertThat(actualOwner).isIn(alice, bob);
+        assertThat(jdbc.queryForObject("select count(*) from wallet_member where wallet_id = ? and user_id = ?",
+                Integer.class, UUID.fromString(wallet), actualOwner)).isZero();
     }
 
     @Test
