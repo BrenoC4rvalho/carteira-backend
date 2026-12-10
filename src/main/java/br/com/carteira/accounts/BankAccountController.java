@@ -106,6 +106,22 @@ class BankAccountController {
         return ResponseEntity.ok().eTag(Long.toString(account.version())).body(account);
     }
 
+    @PostMapping("/{accountId}/balance-adjustments")
+    ResponseEntity<String> adjustBalance(Authentication authentication, @PathVariable UUID walletId,
+            @PathVariable UUID accountId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
+            @RequestBody AdjustmentRequest request) {
+        UUID actor = (UUID) authentication.getPrincipal();
+        String canonical = json(new Object[]{accountId, request.desiredBalance(), request.reason(), ifMatch});
+        var result = idempotency.execute(actor, walletId, "ACCOUNT_ADJUST", key, canonical, () -> {
+            access.requireMember(actor, walletId);
+            access.requireActive(walletId);
+        }, () -> new IdempotencyService.Result(200, json(accounts.adjustBalance(actor, walletId,
+                accountId, request.desiredBalance(), request.reason(), ifMatch))));
+        return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON).body(result.body());
+    }
+
     @DeleteMapping("/{accountId}")
     ResponseEntity<Void> archive(Authentication authentication, @PathVariable UUID walletId,
             @PathVariable UUID accountId,
@@ -125,6 +141,9 @@ class BankAccountController {
 
     record CreateRequest(String name, BigDecimal openingBalance,
                          LocalDate openingDate, boolean confirmOpening, String accountType) {
+    }
+
+    record AdjustmentRequest(BigDecimal desiredBalance, String reason) {
     }
 
     record RenameRequest(String name, String accountType) {

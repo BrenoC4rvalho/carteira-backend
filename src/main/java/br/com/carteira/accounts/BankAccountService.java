@@ -172,6 +172,41 @@ class BankAccountService {
     }
 
     @Transactional
+    AdjustmentView adjustBalance(UUID actor, UUID walletId, UUID accountId,
+            BigDecimal desired, String rawReason, String ifMatch) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        AccountState state = lockState(walletId, accountId);
+        if (!state.status().equals("ACTIVE")) {
+            throw new ApiException(HttpStatus.CONFLICT, "ACCOUNT_ARCHIVED", "Bank account is archived");
+        }
+        VersionGuard.check(ifMatch, state.version());
+        if (desired == null || desired.scale() > 2 || desired.precision() - desired.scale() > 17) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_AMOUNT", "Invalid desired balance");
+        }
+        if (rawReason == null || rawReason.isBlank() || rawReason.trim().length() > 500) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REASON", "Reason must have 1 to 500 characters");
+        }
+        LocalDate date = today(walletId);
+        BigDecimal current = jdbc.queryForObject("select coalesce(sum(delta), 0) from bank_entry "
+                + "where wallet_id = ? and account_id = ? and effective_date <= ?", BigDecimal.class,
+                walletId, accountId, date);
+        BigDecimal delta = desired.subtract(current);
+        if (delta.signum() != 0) {
+            UUID id = UUID.randomUUID();
+            jdbc.update("insert into bank_balance_adjustment (id, wallet_id, account_id, reason) values (?, ?, ?, ?)",
+                    id, walletId, accountId, rawReason.trim());
+            jdbc.update("insert into bank_entry (id, wallet_id, account_id, entry_type, delta, effective_date, "
+                    + "reference_type, reference_id, actor_user_id) values (?, ?, ?, 'ADJUSTMENT', ?, ?, "
+                    + "'BALANCE_ADJUSTMENT', ?, ?)", UUID.randomUUID(), walletId, accountId, delta, date, id, actor);
+            jdbc.update("update bank_account set version = version + 1 where wallet_id = ? and id = ?",
+                    walletId, accountId);
+            audit.record(actor, walletId, "ACCOUNT_BALANCE_ADJUSTED", "bank_account", accountId, "{}");
+        }
+        return new AdjustmentView(delta, desired, state.version() + (delta.signum() == 0 ? 0 : 1));
+    }
+
+    @Transactional
     void archive(UUID actor, UUID walletId, UUID accountId, String ifMatch) {
         access.requireOwner(actor, walletId);
         access.requireActive(walletId);
@@ -248,6 +283,10 @@ class BankAccountService {
                        LocalDate openingDate,
                        @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal currentBalance,
                        boolean negativeBalance, long version, String accountType) {
+    }
+
+    record AdjustmentView(@JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal adjustment,
+                          @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal currentBalance, long version) {
     }
 
     record AccountPage(List<AccountView> items, long total, int page, int size,

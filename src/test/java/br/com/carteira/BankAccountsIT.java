@@ -105,6 +105,32 @@ class BankAccountsIT {
     }
 
     @Test
+    void adjustsBalanceWithIdempotencyAndJournalHistory() throws Exception {
+        Browser owner = login(user());
+        String walletId = owner.post("wallets", "{\"name\":\"Casa\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        String path = "wallets/" + walletId + "/bank-accounts";
+        var opened = owner.post(path, "{\"name\":\"Banco\",\"openingBalance\":\"970.00\","
+                + "\"confirmOpening\":true}");
+        String accountId = opened.body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String route = path + "/" + accountId + "/balance-adjustments";
+        String key = UUID.randomUUID().toString();
+        String body = "{\"desiredBalance\":\"1000.00\",\"reason\":\"Conferência\"}";
+        owner.csrf();
+        var adjustment = owner.post(route, body, "\"0\"", key);
+        assertThat(adjustment.statusCode()).as(adjustment.body()).isEqualTo(200);
+        assertThat(adjustment.body()).contains("30.00", "1000.00");
+        owner.csrf();
+        assertThat(owner.post(route, body, "\"0\"", key).body()).isEqualTo(adjustment.body());
+        owner.csrf();
+        var negative = owner.post(route, "{\"desiredBalance\":\"900.00\",\"reason\":\"Correção\"}", "\"1\"");
+        assertThat(negative.statusCode()).as(negative.body()).isEqualTo(200);
+        assertThat(negative.body()).contains("-100.00", "900.00");
+        assertThat(owner.get(path + "/" + accountId + "/entries").body()).contains("ADJUSTMENT");
+    }
+
+    @Test
     void onlyOwnerArchivesZeroBalanceAccountAndHistoryRemainsReadable() throws Exception {
         UUID memberId = user();
         Browser owner = login(user());

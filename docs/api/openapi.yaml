@@ -1773,6 +1773,40 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 409, code: ACCOUNT_ACTIVE }
+  /api/v1/wallets/{walletId}/bank-accounts/{accountId}/balance-adjustments:
+    post:
+      operationId: adjustBankAccountBalance
+      summary: Adjust the current balance in the wallet's local date
+      security: [{ accessCookie: [] }]
+      parameters:
+        - { name: walletId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: accountId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: X-XSRF-TOKEN, in: header, required: true, schema: { type: string } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+        - { name: If-Match, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [desiredBalance, reason]
+              properties:
+                desiredBalance: { type: string }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Signed adjustment, current balance and account version
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  adjustment: { type: string }
+                  currentBalance: { type: string }
+                  version: { type: integer }
+        '400': { description: Invalid amount or reason }
+        '409': { description: 'Archived account, version or idempotency conflict' }
   /api/v1/wallets/{walletId}/bank-accounts/{accountId}/entries:
     get:
       operationId: listBankEntries

@@ -131,6 +131,8 @@
 
 ## Entregas verificadas
 
+- S10-T03 parcial (ajuste de saldo): comando versionado e idempotente registra diferença assinada no diário; `BankAccountsIT` cobre ajuste positivo, negativo e replay; `ApiContractIT` valida a rota. `./mvnw -q -Dit.test=BankAccountsIT,ApiContractIT verify` passou com Docker. Ainda faltam testes de concorrência, ajuste zero, conta arquivada e total mensal.
+
 - S10-T03 parcial (tipo de conta): migração define `CHECKING` para contas existentes; criação, consulta e edição aceitam os três tipos. `./mvnw -q -Dit.test=BankAccountsIT,ApiContractIT verify` passou com Docker. Permanecem ajuste de saldo e transferências.
 
 - S10-T01–T02: cadastro com nome, edição de perfil de conta antiga, conflito de e-mail com rollback, troca de senha e revogação de sessão; `./mvnw -q -Dit.test=AuthLoginIT,AuthRegistrationIT,ApiContractIT verify` passou com Docker. OpenAPI e guia atualizados.
