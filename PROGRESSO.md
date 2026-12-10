@@ -131,6 +131,8 @@
 
 ## Entregas verificadas
 
+- S10-T05 parcial: cartão aceita e retorna bandeira, quatro dígitos como texto e conta padrão ativa da mesma carteira; `CardsIT`, `IntegratedScenarioIT` e `ApiContractIT` passaram com Docker. Ainda faltam testes específicos de conta alheia/arquivada e pagamento com escolha alternativa. A suíte completa anterior falhou no cenário integrado por data antiga de transferência; cenário atualizado para data do servidor e teste específico passou.
+
 - S10-T06 parcial (hierarquia): exportação inclui subcategorias ativas e importação cria ou identifica subcategorias por categoria, aceitando snapshots antigos de nomes. `./mvnw -q -Dit.test=CategoryIT,ApiContractIT verify` passou com Docker, incluindo importação e repetição. Ainda faltam testes específicos de categoria existente, coincidência arquivada e link antigo.
 
 - S10-T06 parcial (membros e propriedade): listagem inclui dono e participantes com nome e papel; troca versionada sob lock preserva antigo dono como membro. `./mvnw -q -Dit.test=ApiContractIT,WalletAccessIT verify` passou com Docker. Ainda faltam teste de corrida, atualização de perfil na listagem e snapshot hierárquico.

@@ -49,12 +49,17 @@ class CardsIT {
         Browser owner = login(user());
         Browser stranger = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"confirmOpening\":true}").body());
         String route = "wallets/" + wallet + "/cards";
         owner.csrf();
         var created = owner.post(route,
                 "{\"name\":\"Visa\",\"creditLimit\":\"1000.00\","
-                        + "\"closingDay\":3,\"dueDay\":10}");
+                        + "\"closingDay\":3,\"dueDay\":10,\"brand\":\"Visa\","
+                        + "\"lastFourDigits\":\"0042\",\"defaultAccountId\":\"" + account + "\"}");
         assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        assertThat(created.body()).contains("0042", account);
         String card = id(created.body());
         LocalDate today = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
         LocalDate closing = today.getDayOfMonth() <= 3 ? today.withDayOfMonth(3)
@@ -64,7 +69,14 @@ class CardsIT {
                 "\"usedLimit\":\"0.00\"", "\"closingDate\":\"" + closing + "\"",
                 "\"dueDate\":\"" + due + "\"", "\"cycleStatus\":\"OPEN\"");
         assertThat(owner.get(route).body()).contains(card, "Visa");
-        assertThat(owner.get(route + "/" + card).statusCode()).isEqualTo(200);
+        assertThat(owner.get(route + "/" + card).body()).contains("0042", account);
+        owner.csrf();
+        assertThat(owner.patch(route + "/" + card, "{\"lastFourDigits\":\"12\"}", "\"0\"")
+                .statusCode()).isEqualTo(422);
+        owner.csrf();
+        var updated = owner.patch(route + "/" + card, "{\"lastFourDigits\":\"0007\"}", "\"0\"");
+        assertThat(updated.statusCode()).as(updated.body()).isEqualTo(200);
+        assertThat(updated.body()).contains("0007");
         assertThat(stranger.get(route + "/" + card).statusCode()).isEqualTo(404);
     }
 

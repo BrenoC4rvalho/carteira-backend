@@ -90,7 +90,7 @@ class IntegratedScenarioIT {
         assertThat(owner.post("wallets/" + walletA + "/transfers",
                 "{\"sourceAccountId\":\"" + account1 + "\","
                         + "\"destinationAccountId\":\"" + account2 + "\","
-                        + "\"amount\":\"200.00\",\"effectiveDate\":\"2026-11-05\"}")
+                        + "\"amount\":\"200.00\"}")
                 .statusCode()).isEqualTo(201);
 
         String transactions = "wallets/" + walletA + "/transactions";

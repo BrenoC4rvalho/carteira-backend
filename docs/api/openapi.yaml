@@ -3079,6 +3079,9 @@ paths:
               properties:
                 name: { type: string, minLength: 1, maxLength: 100 }
                 creditLimit: { type: string, description: Positive BRL decimal }
+                brand: { type: string, maxLength: 100 }
+                lastFourDigits: { type: string, pattern: '^[0-9]{4}$' }
+                defaultAccountId: { type: string, format: uuid, description: Active account in the wallet }
                 closingDay: { type: integer, minimum: 1, maximum: 31 }
                 dueDay: { type: integer, minimum: 1, maximum: 31 }
             example: { name: Visa, creditLimit: '1000.00', closingDay: 3, dueDay: 10 }
@@ -3157,6 +3160,9 @@ paths:
               type: object
               description: Provide name and/or creditLimit; closingDay and dueDay must be provided together. Preview the effective cycle first.
               properties:
+                brand: { type: string, maxLength: 100 }
+                lastFourDigits: { type: string, pattern: '^[0-9]{4}$' }
+                defaultAccountId: { type: string, format: uuid, description: Active account in the wallet }
                 name: { type: string, minLength: 1, maxLength: 100 }
                 creditLimit: { type: string, description: Positive BRL decimal }
                 closingDay: { type: integer, minimum: 1, maximum: 31 }
@@ -4296,6 +4302,9 @@ components:
       type: object
       required: [id, walletId, name, creditLimit, closingDay, dueDay, version, usedLimit, availableLimit, overLimit, currentCycle, configurationEffectiveFrom]
       properties:
+        brand: { type: [string, "null"] }
+        lastFourDigits: { type: [string, "null"], pattern: '^[0-9]{4}$' }
+        defaultAccountId: { type: [string, "null"], format: uuid }
         id: { type: string, format: uuid }
         walletId: { type: string, format: uuid }
         name: { type: string }

@@ -49,11 +49,15 @@ class CardService {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_CARD",
                     "Card name, positive limit and cycle days are required");
         }
+        validateMetadata(walletId, input.brand(), input.lastFourDigits(), input.defaultAccountId());
         UUID id = UUID.randomUUID();
         jdbc.update("insert into payment_card(id, wallet_id, name, credit_limit, "
                         + "closing_day, due_day) values (?, ?, ?, ?, ?, ?)",
                 id, walletId, input.name().trim(), input.creditLimit(),
                 input.closingDay(), input.dueDay());
+        jdbc.update("update payment_card set brand = ?, last_four_digits = ?, default_account_id = ? "
+                        + "where wallet_id = ? and id = ?",
+                input.brand(), input.lastFourDigits(), input.defaultAccountId(), walletId, id);
         jdbc.update("insert into card_cycle_configuration (wallet_id, card_id, "
                         + "card_version, effective_from, closing_day, due_day) "
                         + "values (?, ?, 0, '0001-01-01', ?, ?)",
@@ -78,6 +82,7 @@ class CardService {
         VersionGuard.check(ifMatch, row.version());
         if (input == null || input.name() == null && input.creditLimit() == null
                     && input.closingDay() == null && input.dueDay() == null
+                    && input.brand() == null && input.lastFourDigits() == null && input.defaultAccountId() == null
                 || input.name() != null && (input.name().isBlank()
                     || input.name().length() > 100)
                 || input.creditLimit() != null && (input.creditLimit().signum() <= 0
@@ -86,6 +91,7 @@ class CardService {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_CARD",
                     "Provide a valid card name or positive limit");
         }
+        validateMetadata(walletId, input.brand(), input.lastFourDigits(), input.defaultAccountId());
         ConfigurationPreview preview = input.closingDay() == null ? null
                 : preview(actor, walletId, cardId, input.closingDay(), input.dueDay());
         jdbc.update("update payment_card set name = ?, credit_limit = ?, "
@@ -96,6 +102,10 @@ class CardService {
                 preview == null ? row.closingDay() : input.closingDay(),
                 preview == null ? row.dueDay() : input.dueDay(),
                 walletId, cardId);
+        jdbc.update("update payment_card set brand = coalesce(?, brand), "
+                        + "last_four_digits = coalesce(?, last_four_digits), "
+                        + "default_account_id = coalesce(?, default_account_id) where wallet_id = ? and id = ?",
+                input.brand(), input.lastFourDigits(), input.defaultAccountId(), walletId, cardId);
         if (preview != null) {
             jdbc.update("insert into card_cycle_configuration (wallet_id, card_id, "
                             + "card_version, effective_from, closing_day, due_day) "
@@ -182,13 +192,18 @@ class CardService {
         BigDecimal available = row.limit().subtract(used);
         InvoiceService.InvoiceSummary current = invoices.current(walletId, cardId,
                 closing, due, today);
+        CardMetadata metadata = jdbc.queryForObject("select brand, last_four_digits, default_account_id "
+                        + "from payment_card where wallet_id = ? and id = ?",
+                (rs, number) -> new CardMetadata(rs.getString(1), rs.getString(2), (UUID) rs.getObject(3)),
+                walletId, cardId);
         return new CardView(cardId, walletId, row.name(), row.limit(),
                 config.closingDay(), config.dueDay(), row.version(), used, available,
                 available.signum() < 0,
                 new Cycle(current.closingMonth(), current.closingDate(),
                         current.dueDate(), current.cycleStatus(), current.paymentStatus(),
                         current.openBalance()),
-                latestConfig.isEmpty() ? null : latestConfig.getFirst());
+                latestConfig.isEmpty() ? null : latestConfig.getFirst(), metadata.brand(),
+                metadata.lastFourDigits(), metadata.defaultAccountId());
     }
 
     CardDetail getDetail(UUID actor, UUID walletId, UUID cardId) {
@@ -200,13 +215,31 @@ class CardService {
                 card.creditLimit(), card.closingDay(), card.dueDay(), card.version(),
                 card.usedLimit(), card.availableLimit(), card.overLimit(),
                 card.currentCycle(), card.configurationEffectiveFrom(), details,
-                series.forecasts(actor, walletId, cardId));
+                series.forecasts(actor, walletId, cardId), card.brand(), card.lastFourDigits(),
+                card.defaultAccountId());
     }
 
-    record Input(String name, BigDecimal creditLimit, Integer closingDay, Integer dueDay) {
+    private void validateMetadata(UUID walletId, String brand, String digits, UUID accountId) {
+        if (brand != null && (brand.isBlank() || brand.length() > 100)
+                || digits != null && !digits.matches("[0-9]{4}")) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_CARD_METADATA", "Invalid card metadata");
+        }
+        if (accountId != null) {
+            List<UUID> accounts = jdbc.query("select id from bank_account where wallet_id = ? "
+                    + "and id = ? and status = 'ACTIVE' for update",
+                    (rs, row) -> (UUID) rs.getObject(1), walletId, accountId);
+            if (accounts.isEmpty()) {
+                throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "ACCOUNT_UNAVAILABLE", "Choose an active account");
+            }
+        }
     }
 
-    record Change(String name, BigDecimal creditLimit, Integer closingDay, Integer dueDay) {
+    record Input(String name, BigDecimal creditLimit, Integer closingDay, Integer dueDay,
+                 String brand, String lastFourDigits, UUID defaultAccountId) {
+    }
+
+    record Change(String name, BigDecimal creditLimit, Integer closingDay, Integer dueDay,
+                  String brand, String lastFourDigits, UUID defaultAccountId) {
     }
 
     record ConfigurationPreview(LocalDate effectiveFrom, LocalDate firstClosingDate,
@@ -224,7 +257,8 @@ class CardService {
                     @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal usedLimit,
                     @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal availableLimit,
                     boolean overLimit, Cycle currentCycle,
-                    LocalDate configurationEffectiveFrom) {
+                    LocalDate configurationEffectiveFrom, String brand, String lastFourDigits,
+                    UUID defaultAccountId) {
     }
 
     record CardDetail(UUID id, UUID walletId, String name,
@@ -235,7 +269,11 @@ class CardService {
                       boolean overLimit, Cycle currentCycle,
                       LocalDate configurationEffectiveFrom,
                       List<InvoiceService.InvoiceDetail> invoices,
-                      List<CardSeriesService.Forecast> forecasts) {
+                      List<CardSeriesService.Forecast> forecasts, String brand, String lastFourDigits,
+                      UUID defaultAccountId) {
+    }
+
+    private record CardMetadata(String brand, String lastFourDigits, UUID defaultAccountId) {
     }
 
     private record Configuration(int closingDay, int dueDay) {

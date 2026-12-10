@@ -1060,3 +1060,5 @@ O tipo de uma movimentação de caixa é fixo após a criação; o `PATCH` rejei
 Transferências são imediatas: a data é definida pelo servidor no fuso da carteira. Durante a transição, `effectiveDate` é opcional e, se enviada, deve ser hoje. `description` é opcional e assume “Transferência” quando vazia.
 
 O dono transfere a propriedade por `POST W/ownership-transfers` com `userId` de um membro existente e `If-Match` da carteira. O antigo dono torna-se membro; a versão aumenta.
+
+O cadastro e a edição de cartão aceitam `brand`, `lastFourDigits` (texto com exatamente quatro dígitos) e `defaultAccountId` (conta ativa da carteira). Os campos podem estar vazios em cartões antigos. Na seleção de pagamento, use a conta padrão se ainda estiver ativa e permita escolher outra conta ativa.
