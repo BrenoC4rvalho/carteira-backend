@@ -466,6 +466,13 @@ class CardsIT {
         assertThat(owner.get("wallets/" + wallet + "/cards/" + card).body()).contains("\"usedLimit\":\"30.00\"");
         assertThat(jdbc.queryForObject("select count(*) from bank_entry where wallet_id = ?", Integer.class,
                 UUID.fromString(wallet))).isZero();
+        UUID purchase = jdbc.queryForObject("select id from card_purchase where wallet_id = ? and series_id = ?",
+                UUID.class, UUID.fromString(wallet), UUID.fromString(series));
+        owner.csrf();
+        assertThat(owner.delete("wallets/" + wallet + "/cards/" + card + "/purchases/" + purchase, "\"0\"")
+                .statusCode()).isEqualTo(204);
+        assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-02&origin=CARD").body())
+                .contains(series, "CANCELLED");
     }
 
     @Test

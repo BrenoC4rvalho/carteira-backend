@@ -94,13 +94,12 @@ class CardSeriesService {
                     "Card purchase series not found");
         }
         Row row = rows.getFirst();
-        Map<Integer, UUID> confirmed = new HashMap<>();
-        List<Confirmed> charges = jdbc.query("select occurrence_index, id "
-                        + "from card_purchase where wallet_id = ? and series_id = ? "
-                        + "and cancelled_at is null",
-                (rs, number) -> new Confirmed(rs.getInt(1), (UUID) rs.getObject(2)),
+        Map<Integer, Confirmed> confirmed = new HashMap<>();
+        List<Confirmed> charges = jdbc.query("select occurrence_index, id, cancelled_at is not null "
+                        + "from card_purchase where wallet_id = ? and series_id = ?",
+                (rs, number) -> new Confirmed(rs.getInt(1), (UUID) rs.getObject(2), rs.getBoolean(3)),
                 walletId, seriesId);
-        charges.forEach(charge -> confirmed.put(charge.index(), charge.purchaseId()));
+        charges.forEach(charge -> confirmed.put(charge.index(), charge));
         Map<Integer, ExceptionRow> exceptions = new HashMap<>();
         List<ExceptionRow> edits = jdbc.query("select occurrence_index, amount, "
                         + "purchase_date, cancelled, target_closing_month from card_series_exception "
@@ -150,10 +149,11 @@ class CardSeriesService {
             if (to != null && date.isAfter(to)) {
                 continue;
             }
-            UUID purchaseId = confirmed.get(index);
+            Confirmed charge = confirmed.get(index);
+            UUID purchaseId = charge == null ? null : charge.purchaseId();
             BigDecimal amount = edit == null || edit.amount() == null
                     ? revision == null ? row.amount() : revision.amount() : edit.amount();
-            String status = purchaseId != null ? "CONFIRMED"
+            String status = charge != null ? charge.cancelled() ? "CANCELLED" : "CONFIRMED"
                     : edit != null ? edit.cancelled() ? "CANCELLED" : "PREDICTED"
                     : revision != null && revision.cancelled() ? "CANCELLED" : "PREDICTED";
             SeriesMetadata metadata = metadata(walletId, seriesId, index, row);
@@ -474,7 +474,7 @@ class CardSeriesService {
                        UUID categoryId, UUID subcategoryId, long version) {
     }
 
-    private record Confirmed(int index, UUID purchaseId) {
+    private record Confirmed(int index, UUID purchaseId, boolean cancelled) {
     }
 
     private SeriesMetadata metadata(UUID walletId, UUID seriesId, int index, Row row) {

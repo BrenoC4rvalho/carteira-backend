@@ -4630,7 +4630,7 @@ components:
         role: { type: string, enum: [OWNER, MEMBER] }
         userId: { type: string, format: uuid }
         email: { type: string, format: email }
-        joinedAt: { type: string, format: date-time }
+        joinedAt: { type: [string, "null"], format: date-time, description: Null for the owner }
     UserProfile:
       type: object
       required: [id, name, email]

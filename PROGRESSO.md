@@ -131,6 +131,8 @@
 
 ## Entregas verificadas
 
+- S10-T07 parcial: compra recorrente cancelada aparece como `CANCELLED` na consulta, em vez de voltar a parecer elegível; `CardsIT` passou com Docker.
+
 - S10-T07 parcial: projeção mensal encontra também índice posterior antecipado para antes do primeiro vencimento; `TransactionsIT` passou com Docker e a consulta para após as últimas exceções/revisões.
 
 - S10-T07 parcial: materializador passou a localizar ocorrências antecipadas para mês anterior ao início original da série; `TransactionsIT` passou com Docker.
