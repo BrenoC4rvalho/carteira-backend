@@ -638,6 +638,8 @@ class TransactionsIT {
         owner.csrf();
         assertThat(owner.post(route, body, key).body()).isEqualTo(confirmed.body());
         assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account).body()).contains("80.00");
+        assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month="
+                + today.substring(0, 7) + "&origin=CASH").body()).contains(series, "CONFIRMED");
     }
 
     @Test

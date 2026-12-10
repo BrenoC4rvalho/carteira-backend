@@ -277,6 +277,48 @@ class CategoryIT {
                 .statusCode()).isEqualTo(403);
     }
 
+    @Test
+    void hierarchyMergesExistingCategoryAndAcceptsLegacySnapshot() throws Exception {
+        Browser owner = login(user());
+        String source = owner.post("wallets", "{\"name\":\"Origem\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        String destination = owner.post("wallets", "{\"name\":\"Destino\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        String sourceId = owner.post("wallets/" + source + "/categories", "{\"name\":\"Mercado\"}")
+                .body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String sourceChildren = "wallets/" + source + "/categories/" + sourceId + "/subcategories";
+        owner.csrf();
+        assertThat(owner.post(sourceChildren, "{\"name\":\"Frutas\"}").statusCode()).isEqualTo(201);
+        owner.csrf();
+        assertThat(owner.post(sourceChildren, "{\"name\":\"Bebidas\"}").statusCode()).isEqualTo(201);
+        owner.csrf();
+        var export = owner.post("wallets/" + source + "/category-exports", "{\"categoryIds\":[\"" + sourceId + "\"]}");
+        String token = export.body().replaceAll(".*\"token\":\"([^\"]+)\".*", "$1");
+        String exportId = export.body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        String targetId = owner.post("wallets/" + destination + "/categories", "{\"name\":\"mercado\"}")
+                .body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String targetChildren = "wallets/" + destination + "/categories/" + targetId + "/subcategories";
+        owner.csrf();
+        String archived = owner.post(targetChildren, "{\"name\":\"Frutas\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        assertThat(owner.delete(targetChildren + "/" + archived, "\"0\"").statusCode()).isEqualTo(204);
+        owner.csrf();
+        var imported = owner.post("wallets/" + destination + "/category-imports", "{\"token\":\"" + token + "\"}");
+        assertThat(imported.statusCode()).as(imported.body()).isEqualTo(200);
+        assertThat(imported.body()).contains("existing", "archived", "Bebidas", targetId);
+        assertThat(owner.get(targetChildren).body()).contains("Bebidas").doesNotContain("Frutas");
+        jdbc.update("update category_export set snapshot = cast(? as jsonb) where id = ?",
+                "[\"Legado\"]", UUID.fromString(exportId));
+        owner.csrf();
+        var legacy = owner.post("wallets/" + destination + "/category-imports", "{\"token\":\"" + token + "\"}");
+        assertThat(legacy.statusCode()).as(legacy.body()).isEqualTo(200);
+        assertThat(legacy.body()).contains("Legado", "created");
+    }
+
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into app_user(id, email, password_hash) values (?, ?, ?)",

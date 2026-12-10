@@ -131,7 +131,7 @@
 
 ## Entregas verificadas
 
-- S10-T07 parcial (confirmação): POST selecionado com chave idempotente, validação da seleção sob locks e transação por origem; teste confirma caixa, replay, seleção inválida sem materialização e cartão sem saída bancária. `./mvnw -q -Dit.test=TransactionsIT,CardsIT,ApiContractIT verify` passou com Docker. `TransactionsIT` também confirmou reenvios simultâneos da mesma chave com um único efeito bancário. Faltam corrida com outras rotas, estados históricos e validação de alocação manual de cartão.
+- S10-T07 parcial (confirmação): POST selecionado com chave idempotente, validação da seleção sob locks e transação por origem; teste confirma caixa, replay, seleção inválida sem materialização e cartão sem saída bancária. `./mvnw -q -Dit.test=TransactionsIT,CardsIT,ApiContractIT verify` passou com Docker. `TransactionsIT` também confirmou reenvios simultâneos da mesma chave com um único efeito bancário. Consulta após confirmação de caixa foi validada; faltam corrida com outras rotas, estados históricos e validação de alocação manual de cartão.
 
 - S10-T07 parcial (consulta mensal): rota GET consulta projeções e ocorrências de caixa e cartão por mês previsto; `TransactionsIT`, `CardsIT` e `ApiContractIT` passaram com Docker. Ainda faltam testes de estados persistidos/cancelados, isolamento e a confirmação selecionada atômica.
 
@@ -145,7 +145,7 @@
 
 - S10-T05 parcial: cartão aceita e retorna bandeira, quatro dígitos como texto e conta padrão ativa da mesma carteira; `CardsIT`, `IntegratedScenarioIT` e `ApiContractIT` passaram com Docker. `CardsIT` também rejeitou conta padrão alheia ou arquivada e confirmou leitura com metadados nulos. Falta testar pagamento com escolha alternativa. A suíte completa anterior falhou no cenário integrado por data antiga de transferência; cenário atualizado para data do servidor e teste específico passou.
 
-- S10-T06 parcial (hierarquia): exportação inclui subcategorias ativas e importação cria ou identifica subcategorias por categoria, aceitando snapshots antigos de nomes. `./mvnw -q -Dit.test=CategoryIT,ApiContractIT verify` passou com Docker, incluindo importação e repetição. Ainda faltam testes específicos de categoria existente, coincidência arquivada e link antigo.
+- S10-T06 parcial (hierarquia): exportação inclui subcategorias ativas e importação cria ou identifica subcategorias por categoria, aceitando snapshots antigos de nomes. `./mvnw -q -Dit.test=CategoryIT,ApiContractIT verify` passou com Docker, incluindo importação e repetição. `CategoryIT` também confirmou categoria existente, coincidência arquivada e leitura de snapshot legado.
 
 - S10-T06 parcial (membros e propriedade): listagem inclui dono e participantes com nome e papel; troca versionada sob lock preserva antigo dono como membro. `./mvnw -q -Dit.test=ApiContractIT,WalletAccessIT verify` passou com Docker. Ainda faltam teste de corrida, atualização de perfil na listagem e snapshot hierárquico.
 
