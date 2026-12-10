@@ -659,6 +659,36 @@ class TransactionsIT {
     }
 
     @Test
+    void selectionRacingMonthlyBatchSettlesOccurrenceOnlyOnce() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts", "{\"name\":\"Banco\","
+                + "\"openingBalance\":\"100.00\",\"confirmOpening\":true}").body());
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        owner.csrf();
+        String series = id(owner.post("wallets/" + wallet + "/transaction-series", "{\"mode\":\"RECURRING\","
+                + "\"type\":\"EXPENSE\",\"description\":\"Plano\",\"amount\":\"20.00\","
+                + "\"firstDate\":\"" + today + "\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,"
+                + "\"goalCode\":\"COMFORT\"}").body());
+        String selection = "{\"month\":\"" + today.substring(0, 7) + "\",\"origin\":\"CASH\","
+                + "\"accountId\":\"" + account + "\",\"items\":[{\"seriesId\":\"" + series
+                + "\",\"occurrenceIndex\":1}]}";
+        String batch = "{\"type\":\"EXPENSE\",\"month\":\"" + today.substring(0, 7)
+                + "\",\"accountId\":\"" + account + "\",\"effectiveDate\":\"" + today + "\"}";
+        owner.csrf();
+        var selected = CompletableFuture.supplyAsync(() -> postUnchecked(owner,
+                "wallets/" + wallet + "/recurring-occurrences/confirmations", selection, UUID.randomUUID().toString()));
+        var monthly = CompletableFuture.supplyAsync(() -> postUnchecked(owner,
+                "wallets/" + wallet + "/transactions/batch-settlements", batch, UUID.randomUUID().toString()));
+        assertThat(selected.join().statusCode()).isIn(200, 422);
+        assertThat(monthly.join().statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("select count(*) from cash_settlement where wallet_id = ?",
+                Integer.class, UUID.fromString(wallet))).isEqualTo(1);
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account).body()).contains("80.00");
+    }
+
+    @Test
     void recurringSeriesProjectsBimonthlyDatesWithoutWritingTransactions() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
