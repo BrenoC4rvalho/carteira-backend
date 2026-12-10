@@ -9,6 +9,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -40,6 +41,9 @@ class TransactionsIT {
 
     @Autowired
     PasswordEncoder passwords;
+
+    @Autowired
+    br.com.carteira.schedule.SeriesMaterializer materializer;
 
     @Test
     void expenseRequiresGoalAndCategoryPairMustBelongToWallet() throws Exception {
@@ -644,6 +648,9 @@ class TransactionsIT {
         assertThat(owner.post(route, invalid, UUID.randomUUID().toString()).statusCode()).isEqualTo(422);
         assertThat(jdbc.queryForObject("select count(*) from cash_transaction where wallet_id = ? and series_id = ?",
                 Integer.class, UUID.fromString(wallet), UUID.fromString(series))).isZero();
+        materializer.materializeMonth(UUID.fromString(wallet), YearMonth.parse(today.substring(0, 7)));
+        assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month="
+                + today.substring(0, 7) + "&origin=CASH").body()).contains(series, "TO_CONFIRM");
         owner.csrf();
         var first = CompletableFuture.supplyAsync(() -> postUnchecked(owner, route, body, key));
         var second = CompletableFuture.supplyAsync(() -> postUnchecked(owner, route, body, key));
