@@ -43,7 +43,7 @@ class TransferController {
         String canonical = json(new Object[]{request.sourceAccountId(),
                 request.destinationAccountId(), request.amount() == null ? null
                         : request.amount().stripTrailingZeros().toPlainString(),
-                request.effectiveDate()});
+                request.effectiveDate(), request.description()});
         var result = idempotency.execute(actor, walletId, "TRANSFER_CREATE", key,
                 canonical, () -> {
                     access.requireMember(actor, walletId);
@@ -51,7 +51,7 @@ class TransferController {
                 }, () -> new IdempotencyService.Result(201,
                         json(transfers.create(actor, walletId, request.sourceAccountId(),
                                 request.destinationAccountId(), request.amount(),
-                                request.effectiveDate()))));
+                                request.effectiveDate(), request.description()))));
         return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
                 .body(result.body());
     }
@@ -89,7 +89,7 @@ class TransferController {
     }
 
     record CreateRequest(UUID sourceAccountId, UUID destinationAccountId,
-                         BigDecimal amount, LocalDate effectiveDate) {
+                         BigDecimal amount, LocalDate effectiveDate, String description) {
     }
 
     record ReverseRequest(LocalDate effectiveDate) {

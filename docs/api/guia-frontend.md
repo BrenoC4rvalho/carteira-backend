@@ -434,7 +434,7 @@ if (!reactivateResponse.ok) throw await reactivateResponse.json();
 
 ## Transferências
 
-`createTransfer` pode ser chamado por dono ou membro, exige CSRF e `Idempotency-Key`. Envie IDs distintos de contas ativas na mesma carteira, `amount` positivo como string BRL de até duas casas e `effectiveDate` entre as datas de abertura das duas contas e hoje local. A resposta `201` traz o par; o diário recebe `TRANSFER_OUT` e `TRANSFER_IN` na mesma transação. A soma dos saldos da carteira não muda e transferências não são receita/despesa. Reenvie a mesma chave e carga se a resposta for incerta; outra carga na mesma chave retorna `409 IDEMPOTENCY_KEY_CONFLICT`. Uma falha inesperada do banco devolve `500 INTERNAL_ERROR`, sem perna isolada; depois de resolver a falha, a mesma chave pode ser repetida. Outros erros: `400 INVALID_TRANSFER_ACCOUNTS`/`INVALID_AMOUNT`/`INVALID_EFFECTIVE_DATE`/`IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 ACCOUNT_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 ACCOUNT_ARCHIVED`/`WALLET_ARCHIVED`, `422 EFFECT_BEFORE_OPENING`.
+`createTransfer` pode ser chamado por dono ou membro, exige CSRF e `Idempotency-Key`. Envie IDs distintos de contas ativas na mesma carteira, `amount` positivo como string BRL de até duas casas e `effectiveDate` opcional, que quando informada deve ser hoje no fuso da carteira. A resposta `201` traz o par; o diário recebe `TRANSFER_OUT` e `TRANSFER_IN` na mesma transação. A soma dos saldos da carteira não muda e transferências não são receita/despesa. Reenvie a mesma chave e carga se a resposta for incerta; outra carga na mesma chave retorna `409 IDEMPOTENCY_KEY_CONFLICT`. Uma falha inesperada do banco devolve `500 INTERNAL_ERROR`, sem perna isolada; depois de resolver a falha, a mesma chave pode ser repetida. Outros erros: `400 INVALID_TRANSFER_ACCOUNTS`/`INVALID_AMOUNT`/`INVALID_EFFECTIVE_DATE`/`IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 ACCOUNT_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 ACCOUNT_ARCHIVED`/`WALLET_ARCHIVED`, `422 EFFECT_BEFORE_OPENING`.
 
 ```ts
 type Transfer = { id: string; walletId: string; sourceAccountId: string;
@@ -1056,3 +1056,5 @@ Contas bancárias aceitam `accountType` (`CHECKING`, `INVESTMENT` ou `EMERGENCY_
 `POST bank-accounts/{accountId}/balance-adjustments` recebe `desiredBalance` e `reason`, com `If-Match`, CSRF e `Idempotency-Key`. O lançamento assinado ajusta o saldo na data local atual, sem compor receitas, despesas ou metas. Diferença zero não gera lançamento.
 
 O tipo de uma movimentação de caixa é fixo após a criação; o `PATCH` rejeita o campo `type`.
+
+Transferências são imediatas: a data é definida pelo servidor no fuso da carteira. Durante a transição, `effectiveDate` é opcional e, se enviada, deve ser hoje. `description` é opcional e assume “Transferência” quando vazia.

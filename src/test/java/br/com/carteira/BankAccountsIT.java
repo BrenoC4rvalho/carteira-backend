@@ -225,6 +225,10 @@ class BankAccountsIT {
         owner.csrf();
         var transferred = owner.post(route, body, null, key);
         assertThat(transferred.statusCode()).as(transferred.body()).isEqualTo(201);
+        assertThat(transferred.body()).contains("Transferência");
+        owner.csrf();
+        var past = owner.post(route, body.replace(date, LocalDate.parse(date).minusDays(1).toString()));
+        assertThat(past.statusCode()).isEqualTo(400);
         assertThat(owner.get(accountRoute + "/" + sourceId).body()).contains("800.00");
         assertThat(owner.get(accountRoute + "/" + targetId).body()).contains("300.00");
         assertThat(owner.get(accountRoute).body()).contains("1100.00");

@@ -1950,12 +1950,13 @@ paths:
           application/json:
             schema:
               type: object
-              required: [sourceAccountId, destinationAccountId, amount, effectiveDate]
+              required: [sourceAccountId, destinationAccountId, amount]
               properties:
                 sourceAccountId: { type: string, format: uuid }
                 destinationAccountId: { type: string, format: uuid }
                 amount: { type: string, example: '200.00' }
-                effectiveDate: { type: string, format: date }
+                effectiveDate: { type: string, format: date, description: Optional during transition; must equal wallet-local today }
+                description: { type: string, maxLength: 255, default: Transferência }
             example:
               sourceAccountId: 6874eefa-de97-41fa-98b3-e06db2c87553
               destinationAccountId: 1932a2b3-8727-411a-bd88-489687a13855
@@ -4374,8 +4375,9 @@ components:
         actorUserId: { type: string, format: uuid }
     Transfer:
       type: object
-      required: [id, walletId, sourceAccountId, destinationAccountId, amount, effectiveDate, reversed]
+      required: [id, walletId, sourceAccountId, destinationAccountId, amount, effectiveDate, reversed, description]
       properties:
+        description: { type: string }
         id: { type: string, format: uuid }
         walletId: { type: string, format: uuid }
         sourceAccountId: { type: string, format: uuid }
