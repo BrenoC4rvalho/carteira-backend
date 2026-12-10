@@ -43,7 +43,7 @@ class AuthController {
     @PostMapping("/register")
     ResponseEntity<IdentityService.Registration> register(
             @Valid @RequestBody RegisterRequest request) {
-        return ResponseEntity.status(201).body(identity.register(request.email(), request.password()));
+        return ResponseEntity.status(201).body(identity.register(request.name(), request.email(), request.password()));
     }
 
     @PostMapping("/login")
@@ -58,7 +58,7 @@ class AuthController {
                                 Duration.ofDays(14)).toString(),
                         ResponseCookie.from("XSRF-TOKEN", "").path("/")
                                 .maxAge(Duration.ZERO).sameSite("Lax").build().toString())
-                .body(new SessionService.UserProfile(result.id(), result.email()));
+                .body(sessions.profile(result.id()));
     }
 
     @PostMapping("/refresh")
@@ -70,7 +70,7 @@ class AuthController {
                                 Duration.ofMinutes(15)).toString(),
                         cookie("REFRESH_TOKEN", result.refresh(), "/api/v1/auth",
                                 Duration.ofDays(14)).toString())
-                .body(new SessionService.UserProfile(result.id(), result.email()));
+                .body(sessions.profile(result.id()));
     }
 
     @PostMapping("/logout")
@@ -97,7 +97,7 @@ class AuthController {
                 .sameSite("Lax").path(path).maxAge(age).build();
     }
 
-    record RegisterRequest(@NotBlank String email, @NotBlank String password) {
+    record RegisterRequest(@NotBlank String name, @NotBlank String email, @NotBlank String password) {
     }
 
     record LoginRequest(@NotBlank String email, @NotBlank String password) {

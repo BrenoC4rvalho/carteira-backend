@@ -53,7 +53,7 @@ class AuthRegistrationIT {
                 .findFirst().orElseThrow().getValue();
 
         String email = UUID.randomUUID() + "@example.test";
-        String json = "{\"email\":\"  " + email.toUpperCase()
+        String json = "{\"name\":\" Ada Lovelace \",\"email\":\"  " + email.toUpperCase()
                 + "  \",\"password\":\"very-long-password\"}";
         var withoutCsrf = client.send(HttpRequest.newBuilder(base.resolve("register"))
                 .header("Content-Type", "application/json")
@@ -68,7 +68,9 @@ class AuthRegistrationIT {
                 .POST(HttpRequest.BodyPublishers.ofString(json)).build(),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(registered.statusCode()).isEqualTo(201);
-        assertThat(registered.body()).contains(email);
+        assertThat(registered.body()).contains(email).contains("Ada Lovelace");
+        assertThat(jdbc.queryForObject("select name from app_user where email = ?", String.class, email))
+                .isEqualTo("Ada Lovelace");
         String hash = jdbc.queryForObject("select password_hash from app_user where email = ?",
                 String.class, email);
         assertThat(hash).startsWith("{bcrypt}");
@@ -85,7 +87,7 @@ class AuthRegistrationIT {
         var shortPassword = client.send(HttpRequest.newBuilder(base.resolve("register"))
                 .header("Content-Type", "application/json")
                 .header("X-XSRF-TOKEN", token)
-                .POST(HttpRequest.BodyPublishers.ofString("{\"email\":\"new@example.test\","
+                .POST(HttpRequest.BodyPublishers.ofString("{\"name\":\"New User\",\"email\":\"new@example.test\","
                         + "\"password\":\"short\"}")).build(),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(shortPassword.statusCode()).isEqualTo(400);

@@ -2,7 +2,10 @@
 
 ## Em andamento
 
-- Todas as Specs 01–09 foram implementadas. Nenhuma tarefa ativa.
+- Spec 10 em andamento: S10-T01 (cadastro e leitura do perfil).
+- S10-T01 implementa nome cadastral e retorno no perfil; PATCH de perfil e senha ainda pendentes.
+- Última verificação: `./mvnw -q -Dit.test=AuthRegistrationIT verify` passou com PostgreSQL 17.12 via Testcontainers.
+- Próxima ação: completar documentação e demais fatias S10-T02 em diante; Spec 10 não está fechada.
 - Última verificação: `./mvnw -q verify`, `docker build -t carteira-api:local .` e `bash docker/smoke.sh` passaram no fechamento da Spec 09. O smoke recriou a API, reiniciou o Postgres com o mesmo volume e restaurou dump custom em banco isolado.
 - Próxima ação: publicar imagem por tag imutável/digest quando houver registry e seguir o README para deploy; commits e tags permanecem locais.
 
@@ -19,6 +22,7 @@
 | 07 | Concluída | CARD-01–04; `./mvnw -q verify` passou; tag `spec-07` após commit de fechamento |
 | 08 | Concluída | VIEW-01/02, cenário integrado e recorrências de caixa; `./mvnw -q verify` passou; tag `spec-08` após o commit de fechamento |
 | 09 | Concluída | OPS-01–03; full verify, build, Compose smoke, produção Secure/loopback/segredos; tag `spec-09` após commit de fechamento |
+| 10 | Em andamento | S10-T00–T01; regras de produto confirmadas pelo usuário; cadastro com nome persistido e perfil enriquecido |
 
 ## Tarefas por spec
 
@@ -113,6 +117,15 @@
 | S09-T04 | CI de verificação, imagem e smoke | OPS-01 | S09-T03 | Concluída | Smoke vermelho por serialização `LocalDate`, verde após dependência runtime; pipeline com verify/build/smoke |
 | S09-T05 | Guia de operação e recuperação | OPS-03 | S09-T04 | Concluída | README, correlação segura, OpenAPI/guia e `./mvnw -q verify` |
 | S09-T06 | Smoke Compose, persistência e backup | OPS-01–03 | S09-T05 | Concluída | `pg_restore` ausente no script antes da extensão, smoke passou após recriação/reinício/backup |
+| S10-T00 | Registrar a Spec 10 no repositório | Contrato de trabalho | S09 | Concluída | Commit `911f68e` |
+| S10-T01 | Persistir nome no cadastro e expor no perfil | Cadastro/perfil | S10-T00 | Em andamento | `AuthRegistrationIT` via Testcontainers; falta PATCH perfil/senha e documentação |
+| S10-T02 | Edição de perfil e troca de senha | Perfil | S10-T01 | Aberta | Testes HTTP de validação, unicidade e revogação |
+| S10-T03 | Tipo de conta, ajuste do saldo e transferências | ACC | S10-T01 | Aberta | Migração, diário, idempotência, concorrência e janela de 72h |
+| S10-T04 | Tipo fixo na edição e estorno de movimentação | TX | S10-T03 | Aberta | Baixas múltiplas, concorrência, datas e efeito financeiro |
+| S10-T05 | Metadados de cartão e conta padrão | CARD | S10-T03 | Aberta | Texto `0042`, isolamento da conta e pagamento |
+| S10-T06 | Snapshot hierárquico e transferência de propriedade | BUD/AUTH | S10-T01 | Aberta | Idempotência, autorização e corrida de remoção |
+| S10-T07 | Consulta e confirmação mensal de recorrências | SER/CARD/TX | S10-T04–06 | Aberta | Seleção atomicamente confirmada, identidade e mês/fatura |
+| S10-T08 | Sincronizar OpenAPI, guia e aceites finais | API | S10-T02–07 | Aberta | `./mvnw verify`, smoke Compose e cenário integrado |
 
 ## Entregas verificadas
 

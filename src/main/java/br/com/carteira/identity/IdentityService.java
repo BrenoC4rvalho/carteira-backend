@@ -23,7 +23,7 @@ class IdentityService {
     }
 
     @Transactional
-    Registration register(String rawEmail, String rawPassword) {
+    Registration register(String rawName, String rawEmail, String rawPassword) {
         String email = rawEmail.trim().toLowerCase(Locale.ROOT);
         if (email.length() > 320 || !email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EMAIL", "Invalid email");
@@ -34,16 +34,20 @@ class IdentityService {
                     "Password must have 12 to 72 UTF-8 bytes");
         }
         UUID id = UUID.randomUUID();
+        String name = rawName == null ? "" : rawName.trim();
+        if (name.isBlank() || name.length() > 120) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_NAME", "Name is required");
+        }
         try {
-            jdbc.update("insert into app_user (id, email, password_hash) values (?, ?, ?)",
-                    id, email, passwords.encode(rawPassword));
+            jdbc.update("insert into app_user (id, name, email, password_hash) values (?, ?, ?, ?)",
+                    id, name, email, passwords.encode(rawPassword));
         } catch (DuplicateKeyException ex) {
             throw new ApiException(HttpStatus.CONFLICT, "EMAIL_ALREADY_REGISTERED",
                     "Email is already registered");
         }
-        return new Registration(id, email);
+        return new Registration(id, name, email);
     }
 
-    record Registration(UUID id, String email) {
+    record Registration(UUID id, String name, String email) {
     }
 }

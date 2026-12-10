@@ -165,8 +165,8 @@ class SessionService {
     }
 
     UserProfile profile(UUID userId) {
-        return jdbc.queryForObject("select id, email from app_user where id = ?",
-                (rs, row) -> new UserProfile((UUID) rs.getObject(1), rs.getString(2)), userId);
+        return jdbc.queryForObject("select id, name, email from app_user where id = ?",
+                (rs, row) -> new UserProfile((UUID) rs.getObject(1), rs.getString(2), rs.getString(3)), userId);
     }
 
     String accessToken(UUID userId, UUID sessionId) {
@@ -212,7 +212,7 @@ class SessionService {
     record LoginResult(String access, String refresh, UUID id, String email) {
     }
 
-    record UserProfile(UUID id, String email) {
+    record UserProfile(UUID id, String name, String email) {
     }
 
     private record UserCredentials(UUID id, String hash) {
