@@ -636,6 +636,33 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { type: about:blank, title: Unprocessable Entity, status: 422, detail: Only a registered user can be added, code: USER_NOT_FOUND }
+  /api/v1/wallets/{walletId}/ownership-transfers:
+    post:
+      operationId: transferWalletOwnership
+      summary: Transfer ownership to an existing member
+      security: [{ accessCookie: [] }]
+      parameters:
+        - { name: walletId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: X-XSRF-TOKEN, in: header, required: true, schema: { type: string } }
+        - { name: If-Match, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Ownership transferred and wallet version incremented
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Wallet' }
+        '403': { description: Owner permission required }
+        '409': { description: Version conflict }
+        '422': { description: Recipient is not a member }
   /api/v1/wallets/{walletId}/members/{userId}:
     delete:
       operationId: removeWalletMember
@@ -4449,8 +4476,10 @@ components:
         version: { type: integer, format: int64 }
     WalletMember:
       type: object
-      required: [userId, email, joinedAt]
+      required: [userId, email, joinedAt, name, role]
       properties:
+        name: { type: [string, "null"] }
+        role: { type: string, enum: [OWNER, MEMBER] }
         userId: { type: string, format: uuid }
         email: { type: string, format: email }
         joinedAt: { type: string, format: date-time }

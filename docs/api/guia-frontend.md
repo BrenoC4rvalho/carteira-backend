@@ -132,7 +132,7 @@ const walletDetail = await authenticatedFetch(`wallets/${walletId}`);
 
 ## Incluir membros
 
-O dono chama `addWalletMember` com o e-mail de alguém já cadastrado e o ETag atual de `getWallet` em `If-Match`. O retorno `201` traz `userId`; a versão da carteira aumenta. `listWalletMembers` lista os demais participantes, sem repetir o dono. Membros podem consultar a carteira, mas recebem `403 OWNER_REQUIRED` ao tentar administrar outros membros. Quem não pertence à carteira recebe `404 WALLET_NOT_FOUND`. Uma versão desatualizada retorna `409 VERSION_CONFLICT`; busque a carteira novamente antes de decidir se deve repetir a alteração.
+O dono chama `addWalletMember` com o e-mail de alguém já cadastrado e o ETag atual de `getWallet` em `If-Match`. O retorno `201` traz `userId`; a versão da carteira aumenta. `listWalletMembers` lista dono e participantes com nome, e-mail e papel (`OWNER` ou `MEMBER`). Nome pode ser nulo para contas antigas; use o e-mail como rótulo. Membros podem consultar a carteira, mas recebem `403 OWNER_REQUIRED` ao tentar administrar outros membros. Quem não pertence à carteira recebe `404 WALLET_NOT_FOUND`. Uma versão desatualizada retorna `409 VERSION_CONFLICT`; busque a carteira novamente antes de decidir se deve repetir a alteração.
 
 ```ts
 const currentWallet = await authenticatedFetch(`wallets/${walletId}`);
@@ -1058,3 +1058,5 @@ Contas bancárias aceitam `accountType` (`CHECKING`, `INVESTMENT` ou `EMERGENCY_
 O tipo de uma movimentação de caixa é fixo após a criação; o `PATCH` rejeita o campo `type`.
 
 Transferências são imediatas: a data é definida pelo servidor no fuso da carteira. Durante a transição, `effectiveDate` é opcional e, se enviada, deve ser hoje. `description` é opcional e assume “Transferência” quando vazia.
+
+O dono transfere a propriedade por `POST W/ownership-transfers` com `userId` de um membro existente e `If-Match` da carteira. O antigo dono torna-se membro; a versão aumenta.

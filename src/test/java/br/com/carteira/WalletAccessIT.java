@@ -91,6 +91,32 @@ class WalletAccessIT {
     }
 
     @Test
+    void transfersOwnershipToExistingMemberAndListsBothRoles() throws Exception {
+        UUID aliceId = createUser();
+        UUID bobId = createUser();
+        Browser alice = login(aliceId);
+        Browser bob = login(bobId);
+        String wallet = id(alice.post("wallets", "{\"name\":\"Casa\"}").body());
+        alice.csrf();
+        assertThat(alice.postWithVersion("wallets/" + wallet + "/members",
+                "{\"email\":\"" + bobId + "@example.test\"}", "\"0\"").statusCode()).isEqualTo(201);
+        String members = alice.get("wallets/" + wallet + "/members").body();
+        assertThat(members).contains(aliceId.toString(), bobId.toString(), "OWNER", "MEMBER");
+        bob.csrf();
+        assertThat(bob.postWithVersion("wallets/" + wallet + "/ownership-transfers",
+                "{\"userId\":\"" + aliceId + "\"}", "\"1\"").statusCode()).isEqualTo(403);
+        alice.csrf();
+        var result = alice.postWithVersion("wallets/" + wallet + "/ownership-transfers",
+                "{\"userId\":\"" + bobId + "\"}", "\"1\"");
+        assertThat(result.statusCode()).as(result.body()).isEqualTo(200);
+        assertThat(result.body()).contains("\"ownerId\":\"" + bobId + "\"");
+        assertThat(alice.get("wallets/" + wallet).statusCode()).isEqualTo(200);
+        alice.csrf();
+        assertThat(alice.deleteWithVersion("wallets/" + wallet + "/members/" + bobId, "\"2\"")
+                .statusCode()).isEqualTo(403);
+    }
+
+    @Test
     void removingMemberRevokesValidJwtAndArchivedWalletRemainsReadable() throws Exception {
         UUID aliceId = createUser();
         UUID bobId = createUser();

@@ -78,6 +78,8 @@ class WalletService {
         Long version = jdbc.queryForObject("select version from wallet where id = ? for update",
                 Long.class, walletId);
         VersionGuard.check(ifMatch, version == null ? -1 : version);
+        access.requireOwner(actor, walletId);
+        access.requireActive(walletId);
         String email = rawEmail.trim().toLowerCase(Locale.ROOT);
         List<UUID> ids = jdbc.query("select id from app_user where email = ?",
                 (rs, row) -> (UUID) rs.getObject(1), email);
@@ -102,7 +104,8 @@ class WalletService {
         }
         jdbc.update("update wallet set version = version + 1 where id = ?", walletId);
         audit.record(actor, walletId, "MEMBER_ADDED", "user", userId, "{}");
-        return new MemberView(userId, email, joined);
+        return new MemberView(userId, email, joined, jdbc.queryForObject(
+                "select name from app_user where id = ?", String.class, userId), "MEMBER");
     }
 
     MemberPage listMembers(UUID actor, UUID walletId, int page, int size) {
@@ -111,14 +114,34 @@ class WalletService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PAGE",
                     "Page must be nonnegative and size must be 1 to 100");
         }
-        Long total = jdbc.queryForObject("select count(*) from wallet_member "
+        Long total = jdbc.queryForObject("select count(*) + 1 from wallet_member "
                 + "where wallet_id = ?", Long.class, walletId);
-        List<MemberView> items = jdbc.query("select u.id, u.email, m.joined_at "
-                        + "from wallet_member m join app_user u on u.id = m.user_id "
-                        + "where m.wallet_id = ? order by u.id limit ? offset ?",
+        List<MemberView> items = jdbc.query("select u.id, u.email, x.joined_at, u.name, x.role from ("
+                        + "select owner_user_id as user_id, null::timestamptz as joined_at, 'OWNER' as role "
+                        + "from wallet where id = ? union all select user_id, joined_at, 'MEMBER' "
+                        + "from wallet_member where wallet_id = ?) x join app_user u on u.id = x.user_id "
+                        + "order by u.id limit ? offset ?",
                 (rs, row) -> new MemberView((UUID) rs.getObject(1), rs.getString(2),
-                        rs.getObject(3, OffsetDateTime.class)), walletId, size, (long) page * size);
+                        rs.getObject(3, OffsetDateTime.class), rs.getString(4), rs.getString(5)),
+                walletId, walletId, size, (long) page * size);
         return new MemberPage(items, total == null ? 0 : total, page, size);
+    }
+
+    @Transactional
+    WalletView transferOwnership(UUID actor, UUID walletId, UUID recipient, String ifMatch) {
+        access.requireOwner(actor, walletId);
+        VersionGuard.check(ifMatch, lockVersion(walletId));
+        access.requireOwner(actor, walletId);
+        access.requireActive(walletId);
+        int removed = jdbc.update("delete from wallet_member where wallet_id = ? and user_id = ?", walletId, recipient);
+        if (removed != 1) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "MEMBER_NOT_FOUND", "Recipient must be a member");
+        }
+        jdbc.update("insert into wallet_member (wallet_id, user_id, joined_at) values (?, ?, ?)",
+                walletId, actor, OffsetDateTime.now(clock));
+        jdbc.update("update wallet set owner_user_id = ?, version = version + 1 where id = ?", recipient, walletId);
+        audit.record(actor, walletId, "OWNERSHIP_TRANSFERRED", "user", recipient, "{}");
+        return get(actor, walletId);
     }
 
     @Transactional
@@ -126,6 +149,7 @@ class WalletService {
         access.requireOwner(actor, walletId);
         access.requireActive(walletId);
         VersionGuard.check(ifMatch, lockVersion(walletId));
+        access.requireOwner(actor, walletId);
         String name = validateName(rawName);
         jdbc.update("update wallet set name = ?, version = version + 1 where id = ?",
                 name, walletId);
@@ -138,6 +162,7 @@ class WalletService {
         access.requireOwner(actor, walletId);
         access.requireActive(walletId);
         VersionGuard.check(ifMatch, lockVersion(walletId));
+        access.requireOwner(actor, walletId);
         UUID ownerId = jdbc.queryForObject("select owner_user_id from wallet where id = ?",
                 UUID.class, walletId);
         if (userId.equals(ownerId)) {
@@ -159,6 +184,7 @@ class WalletService {
         access.requireOwner(actor, walletId);
         access.requireActive(walletId);
         VersionGuard.check(ifMatch, lockVersion(walletId));
+        access.requireOwner(actor, walletId);
         jdbc.update("update wallet set archived_at = ?, version = version + 1 where id = ?",
                 OffsetDateTime.now(clock), walletId);
         audit.record(actor, walletId, "WALLET_ARCHIVED", "wallet", walletId, "{}");
@@ -196,7 +222,7 @@ class WalletService {
     record WalletPage(List<WalletView> items, long total, int page, int size) {
     }
 
-    record MemberView(UUID userId, String email, OffsetDateTime joinedAt) {
+    record MemberView(UUID userId, String email, OffsetDateTime joinedAt, String name, String role) {
     }
 
     record MemberPage(List<MemberView> items, long total, int page, int size) {

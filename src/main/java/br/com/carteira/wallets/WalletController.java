@@ -68,6 +68,16 @@ class WalletController {
         return wallets.listMembers((UUID) authentication.getPrincipal(), walletId, page, size);
     }
 
+    @PostMapping("/{walletId}/ownership-transfers")
+    ResponseEntity<WalletService.WalletView> transferOwnership(Authentication authentication,
+            @PathVariable UUID walletId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
+            @RequestBody OwnershipTransferRequest request) {
+        var wallet = wallets.transferOwnership((UUID) authentication.getPrincipal(), walletId,
+                request.userId(), ifMatch);
+        return ResponseEntity.ok().eTag(Long.toString(wallet.version())).body(wallet);
+    }
+
     @PatchMapping("/{walletId}")
     ResponseEntity<WalletService.WalletView> rename(Authentication authentication,
             @PathVariable UUID walletId,
@@ -97,6 +107,9 @@ class WalletController {
     }
 
     record AddMemberRequest(@NotBlank String email) {
+    }
+
+    record OwnershipTransferRequest(UUID userId) {
     }
 
     record RenameWalletRequest(@NotBlank String name) {
