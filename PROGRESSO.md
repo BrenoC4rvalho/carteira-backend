@@ -131,6 +131,8 @@
 
 ## Entregas verificadas
 
+- S10-T02 adicional: `AuthLoginIT` confirmou edição parcial, normalização de e-mail e login com o novo endereço e a nova senha.
+
 - S10-T07 parcial: `CardsIT` confirmou que a corrida entre confirmação individual e mensal gera uma única compra.
 
 - S10-T07 parcial: `CardsIT` confirmou que a consulta mensal após confirmação mostra estado `CONFIRMED` e fatura escolhida manualmente. `TransactionsIT` confirmou uma única baixa na corrida entre seleção e lote mensal.

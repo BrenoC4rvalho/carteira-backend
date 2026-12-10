@@ -107,6 +107,17 @@ class AuthLoginIT {
         nextCsrf = cookies.getCookieStore().getCookies().stream()
                 .filter(c -> c.getName().equals("XSRF-TOKEN"))
                 .findFirst().orElseThrow().getValue();
+        String newEmail = UUID.randomUUID() + "@example.test";
+        var changeEmail = client.send(HttpRequest.newBuilder(base.resolve("me"))
+                .header("Content-Type", "application/json").header("X-XSRF-TOKEN", nextCsrf)
+                .method("PATCH", HttpRequest.BodyPublishers.ofString(
+                        "{\"email\":\" " + newEmail.toUpperCase() + " \"}"))
+                .build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(changeEmail.statusCode()).as(changeEmail.body()).isEqualTo(200);
+        assertThat(changeEmail.body()).contains(newEmail, "Ada");
+        nextCsrf = cookies.getCookieStore().getCookies().stream()
+                .filter(c -> c.getName().equals("XSRF-TOKEN"))
+                .findFirst().orElseThrow().getValue();
         var wrongPassword = client.send(HttpRequest.newBuilder(base.resolve("me/password"))
                 .header("Content-Type", "application/json").header("X-XSRF-TOKEN", nextCsrf)
                 .method("PATCH", HttpRequest.BodyPublishers.ofString(
@@ -141,7 +152,7 @@ class AuthLoginIT {
                 .findFirst().orElseThrow().getValue();
         var newLogin = client.send(HttpRequest.newBuilder(base.resolve("login"))
                 .header("Content-Type", "application/json").header("X-XSRF-TOKEN", nextCsrf)
-                .POST(HttpRequest.BodyPublishers.ofString("{\"email\":\"" + email
+                .POST(HttpRequest.BodyPublishers.ofString("{\"email\":\"" + newEmail
                         + "\",\"password\":\"another-long-password\"}"))
                 .build(), HttpResponse.BodyHandlers.ofString());
         assertThat(newLogin.statusCode()).isEqualTo(200);
