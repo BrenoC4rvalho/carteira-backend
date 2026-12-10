@@ -736,6 +736,35 @@ class TransactionsIT {
     }
 
     @Test
+    void monthlySelectionConfirmsOnlyExplicitItemsAtomically() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts", "{\"name\":\"Banco\","
+                + "\"openingBalance\":\"100.00\",\"confirmOpening\":true}").body());
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String create = "{\"mode\":\"RECURRING\",\"type\":\"EXPENSE\",\"description\":\"Plano\","
+                + "\"amount\":\"20.00\",\"firstDate\":\"" + today + "\",\"intervalUnit\":\"MONTH\","
+                + "\"intervalCount\":1,\"goalCode\":\"COMFORT\"}";
+        owner.csrf();
+        String first = id(owner.post("wallets/" + wallet + "/transaction-series", create).body());
+        owner.csrf();
+        String second = id(owner.post("wallets/" + wallet + "/transaction-series", create).body());
+        owner.csrf();
+        String unselected = id(owner.post("wallets/" + wallet + "/transaction-series", create).body());
+        String body = "{\"month\":\"" + today.substring(0, 7) + "\",\"origin\":\"CASH\","
+                + "\"accountId\":\"" + account + "\",\"items\":[{\"seriesId\":\"" + first
+                + "\",\"occurrenceIndex\":1},{\"seriesId\":\"" + second + "\",\"occurrenceIndex\":1}]}";
+        owner.csrf();
+        var result = owner.post("wallets/" + wallet + "/recurring-occurrences/confirmations", body);
+        assertThat(result.statusCode()).as(result.body()).isEqualTo(200);
+        assertThat(result.body()).contains("\"count\":2", "40.00", first, second);
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction where wallet_id = ? and series_id = ?",
+                Integer.class, UUID.fromString(wallet), UUID.fromString(unselected))).isZero();
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account).body()).contains("60.00");
+    }
+
+    @Test
     void selectionRacingMonthlyBatchSettlesOccurrenceOnlyOnce() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
