@@ -2274,6 +2274,7 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 404, code: TRANSACTION_NOT_FOUND }
     patch:
+      description: Transaction type is immutable; the type field is rejected.
       operationId: editTransactionClassification
       summary: Edit description/classification or atomically correct amount and one settlement
       security: [{ accessCookie: [] }]

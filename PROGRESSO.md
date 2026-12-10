@@ -131,6 +131,8 @@
 
 ## Entregas verificadas
 
+- S10-T04 parcial: edição existente rejeita `type`; `TransactionsIT` confirmou tentativas nos dois sentidos e preservação da movimentação. `./mvnw -q -Dit.test=TransactionsIT,ApiContractIT verify` passou com Docker; contrato e guia atualizados. Estorno integral permanece pendente.
+
 - S10-T03 parcial (ajuste de saldo): comando versionado e idempotente registra diferença assinada no diário; `BankAccountsIT` cobre ajuste positivo, negativo e replay; `ApiContractIT` valida a rota. `./mvnw -q -Dit.test=BankAccountsIT,ApiContractIT verify` passou com Docker. `BankAccountsIT` também confirmou que ajuste zero não grava evento nem incrementa versão. Ainda faltam testes de concorrência, conta arquivada e total mensal.
 
 - S10-T03 parcial (tipo de conta): migração define `CHECKING` para contas existentes; criação, consulta e edição aceitam os três tipos. `./mvnw -q -Dit.test=BankAccountsIT,ApiContractIT verify` passou com Docker. Permanecem ajuste de saldo e transferências.

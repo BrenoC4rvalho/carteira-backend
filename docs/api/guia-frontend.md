@@ -1054,3 +1054,5 @@ if (forecastLine) {
 Contas bancárias aceitam `accountType` (`CHECKING`, `INVESTMENT` ou `EMERGENCY_RESERVE`) na criação e edição. Contas antigas e criações sem o campo usam `CHECKING`; a resposta inclui o tipo.
 
 `POST bank-accounts/{accountId}/balance-adjustments` recebe `desiredBalance` e `reason`, com `If-Match`, CSRF e `Idempotency-Key`. O lançamento assinado ajusta o saldo na data local atual, sem compor receitas, despesas ou metas. Diferença zero não gera lançamento.
+
+O tipo de uma movimentação de caixa é fixo após a criação; o `PATCH` rejeita o campo `type`.

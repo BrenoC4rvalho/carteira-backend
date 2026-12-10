@@ -254,6 +254,18 @@ class TransactionsIT {
                         + "\"goalCode\":\"COMFORT\"}").body());
         String route = collection + "/" + transaction;
         owner.csrf();
+        var changeType = owner.patch(route, "{\"type\":\"INCOME\"}", "\"0\"");
+        assertThat(changeType.statusCode()).isEqualTo(400);
+        assertThat(owner.get(route).body()).contains("EXPENSE", "Original");
+        owner.csrf();
+        String income = id(owner.post(collection,
+                "{\"description\":\"Receita\",\"type\":\"INCOME\","
+                        + "\"amount\":\"10.00\",\"plannedDate\":\"" + today + "\"}").body());
+        owner.csrf();
+        assertThat(owner.patch(collection + "/" + income, "{\"type\":\"EXPENSE\"}", "\"0\"")
+                .statusCode()).isEqualTo(400);
+        assertThat(owner.get(collection + "/" + income).body()).contains("INCOME");
+        owner.csrf();
         var edited = owner.patch(route, "{\"description\":\"Renomeada\","
                 + "\"goalCode\":\"FIXED_COSTS\",\"categoryId\":\""
                 + category + "\"}", "\"0\"");
