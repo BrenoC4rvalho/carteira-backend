@@ -325,6 +325,9 @@ class TransactionSeriesService {
                         ZoneId.of(jdbc.queryForObject("select zone_id from wallet where id = ?", String.class, walletId)))));
     }
 
+    private record Materialized(UUID id, int index) {
+    }
+
     private record SeriesMetadata(String type, String description, String goalCode, UUID categoryId, UUID subcategoryId) {
     }
 
@@ -480,6 +483,44 @@ class TransactionSeriesService {
                 UUID.randomUUID(), walletId, seriesId, index, edit.action(), edit.amount(),
                 edit.plannedDate(), edit.intervalUnit(), edit.intervalCount(),
                 row.version() + 1);
+        LocalDate walletToday = LocalDate.now(clock.withZone(ZoneId.of(jdbc.queryForObject(
+                "select zone_id from wallet where id = ?", String.class, walletId))));
+        if ("CANCEL".equals(edit.action())) {
+            jdbc.update("update cash_transaction t set cancelled_at = now(), cancellation_date = ?, "
+                            + "series_cancelled = true, version = version + 1 where t.wallet_id = ? and t.series_id = ? "
+                            + "and t.occurrence_index >= ? and t.planned_date > ? and t.cancelled_at is null "
+                            + "and not exists (select 1 from cash_settlement s where s.wallet_id = t.wallet_id "
+                            + "and s.transaction_id = t.id and s.reversed_at is null) "
+                            + "and not exists (select 1 from series_exception e where e.wallet_id = t.wallet_id "
+                            + "and e.series_id = t.series_id and e.occurrence_index = t.occurrence_index)",
+                    walletToday, walletId, seriesId, index, walletToday);
+        }
+        if ("EDIT".equals(edit.action())) {
+            jdbc.update("update cash_transaction t set cancelled_at = null, cancellation_date = null, "
+                            + "series_cancelled = false where t.wallet_id = ? and t.series_id = ? "
+                            + "and t.occurrence_index >= ? and t.series_cancelled and t.planned_date > ? "
+                            + "and not exists (select 1 from series_exception e where e.wallet_id = t.wallet_id "
+                            + "and e.series_id = t.series_id and e.occurrence_index = t.occurrence_index)",
+                    walletId, seriesId, index, walletToday);
+            LocalDate today = LocalDate.now(clock.withZone(ZoneId.of(jdbc.queryForObject(
+                    "select zone_id from wallet where id = ?", String.class, walletId))));
+            List<Materialized> editable = jdbc.query("select t.id, t.occurrence_index from cash_transaction t "
+                            + "where t.wallet_id = ? and t.series_id = ? and t.occurrence_index >= ? "
+                            + "and t.planned_date > ? and t.cancelled_at is null "
+                            + "and not exists (select 1 from cash_settlement s where s.wallet_id = t.wallet_id "
+                            + "and s.transaction_id = t.id and s.reversed_at is null) "
+                            + "and not exists (select 1 from series_exception e where e.wallet_id = t.wallet_id "
+                            + "and e.series_id = t.series_id and e.occurrence_index = t.occurrence_index) "
+                            + "order by t.occurrence_index for update of t",
+                    (rs, number) -> new Materialized((UUID) rs.getObject(1), rs.getInt(2)),
+                    walletId, seriesId, index, today);
+            for (Materialized occurrence : editable) {
+                LocalDate revisedDate = SeriesCalendar.occurrenceDate(edit.plannedDate(), edit.intervalUnit(),
+                        edit.intervalCount(), occurrence.index() - index + 1);
+                jdbc.update("update cash_transaction set amount = ?, planned_date = ?, version = version + 1 "
+                        + "where wallet_id = ? and id = ?", edit.amount(), revisedDate, walletId, occurrence.id());
+            }
+        }
         jdbc.update("update transaction_series set version = version + 1 "
                         + "where wallet_id = ? and id = ?", walletId, seriesId);
         alerts.withdrawSuperseded(walletId, seriesId, row.version() + 1);

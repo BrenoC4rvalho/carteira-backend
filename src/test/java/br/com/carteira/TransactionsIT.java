@@ -652,13 +652,14 @@ class TransactionsIT {
                 .contains("Plano corrigido", "21.00");
         assertThat(jdbc.queryForObject("select goal_code from cash_transaction where wallet_id = ? and series_id = ?",
                 String.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo("FIXED_COSTS");
+        materializer.materializeMonth(UUID.fromString(wallet), YearMonth.parse("2027-06"));
         owner.csrf();
         var future = owner.patch("wallets/" + wallet + "/transaction-series/" + series + "/occurrences/2",
                 "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"description\":\"Plano futuro\","
-                        + "\"goalCode\":\"KNOWLEDGE\"}", "\"2\"");
+                        + "\"goalCode\":\"KNOWLEDGE\",\"amount\":\"25.00\",\"plannedDate\":\"2027-06-11\"}", "\"2\"");
         assertThat(future.statusCode()).as(future.body()).isEqualTo(200);
         assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-06&origin=CASH").body())
-                .contains("Plano futuro", "TO_CONFIRM");
+                .contains("Plano futuro", "TO_CONFIRM", "25.00", "2027-06-11");
         assertThat(owner.get("wallets/" + wallet + "/monthly-overview/items?month=2027-06").body())
                 .contains("Plano futuro");
         assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-05&origin=CASH").body())
@@ -670,6 +671,19 @@ class TransactionsIT {
         assertThat(jdbc.queryForObject("select goal_code from cash_transaction where wallet_id = ? "
                 + "and series_id = ? and occurrence_index = 2", String.class,
                 UUID.fromString(wallet), UUID.fromString(series))).isEqualTo("KNOWLEDGE");
+        String futureRoute = "wallets/" + wallet + "/transaction-series/" + series + "/occurrences/2";
+        owner.csrf();
+        var cancel = owner.patch(futureRoute, "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"CANCEL\"}", "\"3\"");
+        assertThat(cancel.statusCode()).as(cancel.body()).isEqualTo(200);
+        assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-06&origin=CASH").body())
+                .contains("CANCELLED");
+        owner.csrf();
+        var restore = owner.patch(futureRoute, "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\","
+                + "\"amount\":\"25.00\",\"plannedDate\":\"2027-06-11\",\"intervalUnit\":\"MONTH\","
+                + "\"intervalCount\":1}", "\"4\"");
+        assertThat(restore.statusCode()).as(restore.body()).isEqualTo(200);
+        assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-06&origin=CASH").body())
+                .contains("TO_CONFIRM", "Plano futuro");
         assertThat(jdbc.queryForObject("select count(*) from bank_entry where wallet_id = ?", Integer.class,
                 UUID.fromString(wallet))).isZero();
     }
