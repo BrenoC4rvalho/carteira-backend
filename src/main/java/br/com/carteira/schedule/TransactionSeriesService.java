@@ -267,8 +267,11 @@ class TransactionSeriesService {
                         + "where wallet_id = ? and series_id = ? and occurrence_index = ?",
                 Integer.class, walletId, seriesId, index);
         if (persisted != null && persisted > 0) {
+            if ("EDIT".equals(edit.action())) {
+                return editIndividualMetadata(actor, walletId, seriesId, index, edit, originalDate);
+            }
             throw new ApiException(HttpStatus.CONFLICT, "OCCURRENCE_PROTECTED",
-                    "Materialized occurrence requires individual transaction edit");
+                    "Materialized occurrence requires individual transaction cancellation");
         }
         if ("EDIT".equals(edit.action()) && edit.amount() != null
                 && (edit.amount().signum() <= 0 || edit.amount().scale() > 2)

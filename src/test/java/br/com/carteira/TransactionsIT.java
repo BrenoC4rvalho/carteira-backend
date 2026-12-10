@@ -644,12 +644,18 @@ class TransactionsIT {
         assertThat(edited.statusCode()).as(edited.body()).isEqualTo(200);
         var list = owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-05&origin=CASH");
         assertThat(list.body()).contains("Plano corrigido", "TO_CONFIRM", series);
+        owner.csrf();
+        var revisedIndividual = owner.patch("wallets/" + wallet + "/transaction-series/" + series + "/occurrences/1",
+                "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"amount\":\"21.00\"}", "\"1\"");
+        assertThat(revisedIndividual.statusCode()).as(revisedIndividual.body()).isEqualTo(200);
+        assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-05&origin=CASH").body())
+                .contains("Plano corrigido", "21.00");
         assertThat(jdbc.queryForObject("select goal_code from cash_transaction where wallet_id = ? and series_id = ?",
                 String.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo("FIXED_COSTS");
         owner.csrf();
         var future = owner.patch("wallets/" + wallet + "/transaction-series/" + series + "/occurrences/2",
                 "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"description\":\"Plano futuro\","
-                        + "\"goalCode\":\"KNOWLEDGE\"}", "\"1\"");
+                        + "\"goalCode\":\"KNOWLEDGE\"}", "\"2\"");
         assertThat(future.statusCode()).as(future.body()).isEqualTo(200);
         assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-06&origin=CASH").body())
                 .contains("Plano futuro", "TO_CONFIRM");

@@ -131,6 +131,8 @@
 
 ## Entregas verificadas
 
+- S10-T07 adicional: ocorrência de caixa materializada e ainda sem baixa aceita nova edição pelo escopo individual; `TransactionsIT` passou com Docker.
+
 - S10-T05 adicional: `CardsIT` confirmou que dígitos numéricos JSON são rejeitados e `0042` textual preserva zeros.
 
 - S10-T07 parcial: compra recorrente cancelada aparece como `CANCELLED` na consulta, em vez de voltar a parecer elegível; `CardsIT` passou com Docker.
