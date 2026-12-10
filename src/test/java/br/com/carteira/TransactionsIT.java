@@ -586,8 +586,11 @@ class TransactionsIT {
         assertThat(jdbc.queryForObject("select count(*) from cash_transaction where wallet_id = ? and series_id = ?",
                 Integer.class, UUID.fromString(wallet), UUID.fromString(series))).isZero();
         owner.csrf();
-        var confirmed = owner.post(route, body, key);
+        var first = CompletableFuture.supplyAsync(() -> postUnchecked(owner, route, body, key));
+        var second = CompletableFuture.supplyAsync(() -> postUnchecked(owner, route, body, key));
+        var confirmed = first.join();
         assertThat(confirmed.statusCode()).as(confirmed.body()).isEqualTo(200);
+        assertThat(second.join().body()).isEqualTo(confirmed.body());
         assertThat(confirmed.body()).contains("\"count\":1", "20.00", series);
         owner.csrf();
         assertThat(owner.post(route, body, key).body()).isEqualTo(confirmed.body());
