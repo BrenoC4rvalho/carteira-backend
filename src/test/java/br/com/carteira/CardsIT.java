@@ -440,10 +440,18 @@ class CardsIT {
         owner.csrf();
         var edited = owner.patch("wallets/" + wallet + "/cards/" + card + "/purchase-series/" + series + "/occurrences/1",
                 "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"purchaseDate\":\"2027-02-01\","
-                        + "\"targetClosingMonth\":\"2027-04\"}", "\"0\"");
+                        + "\"targetClosingMonth\":\"2027-04\",\"description\":\"Streaming corrigido\","
+                        + "\"goalCode\":\"KNOWLEDGE\"}", "\"0\"");
         assertThat(edited.statusCode()).as(edited.body()).isEqualTo(200);
+        owner.csrf();
+        var future = owner.patch("wallets/" + wallet + "/cards/" + card + "/purchase-series/" + series + "/occurrences/2",
+                "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"description\":\"Streaming futuro\","
+                        + "\"goalCode\":\"FIXED_COSTS\"}", "\"1\"");
+        assertThat(future.statusCode()).as(future.body()).isEqualTo(200);
         assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-02&origin=CARD").body())
-                .contains("2027-02-01", "2027-04");
+                .contains("2027-02-01", "2027-04", "Streaming corrigido");
+        assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-03&origin=CARD").body())
+                .contains("Streaming futuro");
         String route = "wallets/" + wallet + "/recurring-occurrences/confirmations";
         String body = "{\"month\":\"2027-02\",\"origin\":\"CARD\",\"items\":[{\"seriesId\":\""
                 + series + "\",\"occurrenceIndex\":1,\"cardId\":\"" + card + "\"}]}";
@@ -452,7 +460,7 @@ class CardsIT {
         assertThat(result.statusCode()).as(result.body()).isEqualTo(200);
         assertThat(result.body()).contains("\"count\":1", "30.00");
         assertThat(owner.get("wallets/" + wallet + "/cards/" + card + "/invoices/2027-04").body())
-                .contains("Streaming", "30.00", series, "\"occurrenceIndex\":1");
+                .contains("Streaming corrigido", "KNOWLEDGE", "30.00", series, "\"occurrenceIndex\":1");
         assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-02&origin=CARD").body())
                 .contains(series, "CONFIRMED", "2027-04");
         assertThat(owner.get("wallets/" + wallet + "/cards/" + card).body()).contains("\"usedLimit\":\"30.00\"");

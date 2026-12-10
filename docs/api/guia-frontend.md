@@ -1080,3 +1080,5 @@ Compras recorrentes retornadas na fatura incluem `seriesId` e `occurrenceIndex`;
 Na recorrência de caixa, a edição `THIS_ONLY` aceita descrição e classificação e materializa a ocorrência ainda não confirmada, sem baixa bancária.
 
 Uma revisão `THIS_AND_FUTURE` da recorrência de caixa também aceita descrição e classificação. Ocorrências liquidadas e exceções individuais existentes são preservadas.
+
+A edição individual ou futura de recorrência de cartão aceita descrição e classificação; exceções individuais permanecem após revisões futuras e a compra confirmada usa os dados editados.

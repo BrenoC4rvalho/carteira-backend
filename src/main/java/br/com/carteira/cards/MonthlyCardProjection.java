@@ -54,7 +54,7 @@ public class MonthlyCardProjection {
                         due = persisted.getFirst()[1];
                     }
                 }
-                result.add(new RecurringOccurrence("CARD", "EXPENSE", id.seriesId(), item.index(), id.cardId(), view.description(),
+                result.add(new RecurringOccurrence("CARD", "EXPENSE", id.seriesId(), item.index(), id.cardId(), item.description(),
                         item.purchaseDate(), item.amount(), item.status().equals("PREDICTED") ? "TO_CONFIRM" : item.status(),
                         item.purchaseId(), YearMonth.from(closing).toString(), YearMonth.from(due).toString()));
             }
