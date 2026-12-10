@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -63,6 +64,13 @@ class TransferController {
         return transfers.list((UUID) authentication.getPrincipal(), walletId, page, size);
     }
 
+    @PatchMapping("/{transferId}")
+    TransferService.TransferView edit(Authentication authentication, @PathVariable UUID walletId,
+            @PathVariable UUID transferId, @RequestBody EditRequest request) {
+        return transfers.edit((UUID) authentication.getPrincipal(), walletId, transferId,
+                request.sourceAccountId(), request.destinationAccountId(), request.amount(), request.description());
+    }
+
     @PostMapping("/{transferId}/reverse")
     ResponseEntity<String> reverse(Authentication authentication, @PathVariable UUID walletId,
             @PathVariable UUID transferId,
@@ -90,6 +98,9 @@ class TransferController {
 
     record CreateRequest(UUID sourceAccountId, UUID destinationAccountId,
                          BigDecimal amount, LocalDate effectiveDate, String description) {
+    }
+
+    record EditRequest(UUID sourceAccountId, UUID destinationAccountId, BigDecimal amount, String description) {
     }
 
     record ReverseRequest(LocalDate effectiveDate) {

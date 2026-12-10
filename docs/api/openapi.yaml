@@ -2048,6 +2048,35 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 500, code: INTERNAL_ERROR }
+  /api/v1/wallets/{walletId}/transfers/{transferId}:
+    patch:
+      operationId: editTransfer
+      summary: Edit a transfer within 72 hours of creation
+      security: [{ accessCookie: [] }]
+      parameters:
+        - { name: walletId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: transferId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: X-XSRF-TOKEN, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sourceAccountId: { type: string, format: uuid }
+                destinationAccountId: { type: string, format: uuid }
+                amount: { type: string }
+                description: { type: string, maxLength: 255 }
+      responses:
+        '200':
+          description: Transfer updated with original effective date
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transfer' }
+        '400': { description: Invalid transfer }
+        '404': { description: Transfer or account not found }
+        '409': { description: Transfer closed or account unavailable }
   /api/v1/wallets/{walletId}/transfers/{transferId}/reverse:
     post:
       operationId: reverseTransfer
@@ -4424,6 +4453,7 @@ components:
       required: [id, walletId, sourceAccountId, destinationAccountId, amount, effectiveDate, reversed, description]
       properties:
         description: { type: string }
+        editableUntil: { type: string, format: date-time }
         id: { type: string, format: uuid }
         walletId: { type: string, format: uuid }
         sourceAccountId: { type: string, format: uuid }

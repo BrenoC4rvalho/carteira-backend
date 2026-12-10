@@ -1062,3 +1062,5 @@ Transferências são imediatas: a data é definida pelo servidor no fuso da cart
 O dono transfere a propriedade por `POST W/ownership-transfers` com `userId` de um membro existente e `If-Match` da carteira. O antigo dono torna-se membro; a versão aumenta.
 
 O cadastro e a edição de cartão aceitam `brand`, `lastFourDigits` (texto com exatamente quatro dígitos) e `defaultAccountId` (conta ativa da carteira). Os campos podem estar vazios em cartões antigos. Na seleção de pagamento, use a conta padrão se ainda estiver ativa e permita escolher outra conta ativa.
+
+`PATCH W/transfers/{transferId}` aceita descrição, valor e contas até `editableUntil` (72 horas após criação). Uma alteração financeira corrige as duas pernas na data original; transferência estornada ou com prazo encerrado retorna conflito.

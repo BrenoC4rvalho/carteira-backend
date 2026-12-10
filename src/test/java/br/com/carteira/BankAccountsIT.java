@@ -201,6 +201,35 @@ class BankAccountsIT {
     }
 
     @Test
+    void transferEditCorrectsBothLegsAndClosesAfter72Hours() throws Exception {
+        Browser owner = login(user());
+        String wallet = owner.post("wallets", "{\"name\":\"Casa\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String accounts = "wallets/" + wallet + "/bank-accounts";
+        owner.csrf();
+        String source = owner.post(accounts, "{\"name\":\"A\",\"openingBalance\":\"100.00\","
+                + "\"confirmOpening\":true}").body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        String destination = owner.post(accounts, "{\"name\":\"B\",\"confirmOpening\":true}")
+                .body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        var created = owner.post("wallets/" + wallet + "/transfers", "{\"sourceAccountId\":\"" + source
+                + "\",\"destinationAccountId\":\"" + destination + "\",\"amount\":\"20.00\"}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String id = created.body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String route = "wallets/" + wallet + "/transfers/" + id;
+        owner.csrf();
+        var edit = owner.patch(route, "{\"amount\":\"30.00\",\"description\":\"Ajustada\"}", "\"0\"");
+        assertThat(edit.statusCode()).as(edit.body()).isEqualTo(200);
+        assertThat(edit.body()).contains("Ajustada", "30.00", "editableUntil");
+        assertThat(owner.get(accounts + "/" + source).body()).contains("70.00");
+        assertThat(owner.get(accounts + "/" + destination).body()).contains("30.00");
+        jdbc.update("update bank_transfer set created_at = now() - interval '73 hours' where id = ?", UUID.fromString(id));
+        owner.csrf();
+        assertThat(owner.patch(route, "{\"description\":\"Tardia\"}", "\"0\"").statusCode()).isEqualTo(409);
+    }
+
+    @Test
     void transferPostsBothLegsOnceAndRejectsCrossWalletAccount() throws Exception {
         Browser owner = login(user());
         String walletId = owner.post("wallets", "{\"name\":\"Casa\"}").body()
