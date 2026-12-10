@@ -453,6 +453,8 @@ class CardsIT {
         assertThat(result.body()).contains("\"count\":1", "30.00");
         assertThat(owner.get("wallets/" + wallet + "/cards/" + card + "/invoices/2027-04").body())
                 .contains("Streaming", "30.00", series, "\"occurrenceIndex\":1");
+        assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-02&origin=CARD").body())
+                .contains(series, "CONFIRMED", "2027-04");
         assertThat(owner.get("wallets/" + wallet + "/cards/" + card).body()).contains("\"usedLimit\":\"30.00\"");
         assertThat(jdbc.queryForObject("select count(*) from bank_entry where wallet_id = ?", Integer.class,
                 UUID.fromString(wallet))).isZero();

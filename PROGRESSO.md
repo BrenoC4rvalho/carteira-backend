@@ -131,6 +131,8 @@
 
 ## Entregas verificadas
 
+- S10-T07 parcial: `CardsIT` confirmou que a consulta mensal após confirmação mostra estado `CONFIRMED` e fatura escolhida manualmente. `TransactionsIT` confirmou uma única baixa na corrida entre seleção e lote mensal.
+
 - S10-T07 parcial: consulta mensal de cartão restringida a séries `RECURRING`, excluindo parcelas de compras. `./mvnw -q -Dit.test=CardsIT verify` passou com Docker.
 
 - S10-T07 parcial (confirmação): POST selecionado com chave idempotente, validação da seleção sob locks e transação por origem; teste confirma caixa, replay, seleção inválida sem materialização e cartão sem saída bancária. `./mvnw -q -Dit.test=TransactionsIT,CardsIT,ApiContractIT verify` passou com Docker. `TransactionsIT` também confirmou reenvios simultâneos da mesma chave com um único efeito bancário. Consulta após confirmação de caixa foi validada; faltam corrida com outras rotas, estados históricos e validação de alocação manual de cartão.
