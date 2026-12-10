@@ -131,6 +131,8 @@
 
 ## Entregas verificadas
 
+- S10-T07 parcial: `CardsIT` confirmou que a corrida entre confirmação individual e mensal gera uma única compra.
+
 - S10-T07 parcial: `CardsIT` confirmou que a consulta mensal após confirmação mostra estado `CONFIRMED` e fatura escolhida manualmente. `TransactionsIT` confirmou uma única baixa na corrida entre seleção e lote mensal.
 
 - S10-T07 parcial: consulta mensal de cartão restringida a séries `RECURRING`, excluindo parcelas de compras. `./mvnw -q -Dit.test=CardsIT verify` passou com Docker.

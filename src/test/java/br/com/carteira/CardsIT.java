@@ -461,6 +461,46 @@ class CardsIT {
     }
 
     @Test
+    void monthlyAndIndividualCardConfirmationRaceCreatesOnePurchase() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\","
+                + "\"creditLimit\":\"500.00\",\"closingDay\":3,\"dueDay\":10}").body());
+        owner.csrf();
+        String series = id(owner.post("wallets/" + wallet + "/cards/" + card + "/purchase-series",
+                "{\"mode\":\"RECURRING\",\"description\":\"Streaming\",\"amount\":\"30.00\","
+                        + "\"firstDate\":\"2027-02-02\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,"
+                        + "\"count\":3,\"goalCode\":\"COMFORT\"}").body());
+        String individual = "wallets/" + wallet + "/cards/" + card + "/purchase-series/" + series + "/occurrences/1/confirm";
+        String multiple = "wallets/" + wallet + "/recurring-occurrences/confirmations";
+        String body = "{\"month\":\"2027-02\",\"origin\":\"CARD\",\"items\":[{\"seriesId\":\""
+                + series + "\",\"occurrenceIndex\":1,\"cardId\":\"" + card + "\"}]}";
+        owner.csrf();
+        var single = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try {
+                return owner.post(individual, "{}");
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
+        });
+        var batch = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try {
+                return owner.post(multiple, body);
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
+        });
+        int first = single.join().statusCode();
+        int second = batch.join().statusCode();
+        assertThat((first == 201 ? 1 : 0) + (second == 200 ? 1 : 0)).isEqualTo(1);
+        assertThat(first).isIn(201, 409);
+        assertThat(second).isIn(200, 422);
+        assertThat(jdbc.queryForObject("select count(*) from card_purchase where wallet_id = ? and series_id = ?",
+                Integer.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(1);
+    }
+
+    @Test
     void confirmingRecurringOccurrenceCreatesOneChargeAndCommitsLimit() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
