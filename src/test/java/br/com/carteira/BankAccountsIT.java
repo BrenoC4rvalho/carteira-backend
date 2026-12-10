@@ -142,6 +142,39 @@ class BankAccountsIT {
     }
 
     @Test
+    void balanceAdjustmentSerializesWithTransfer() throws Exception {
+        Browser owner = login(user());
+        String wallet = owner.post("wallets", "{\"name\":\"Casa\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String path = "wallets/" + wallet + "/bank-accounts";
+        owner.csrf();
+        String source = owner.post(path, "{\"name\":\"A\",\"openingBalance\":\"100.00\","
+                + "\"confirmOpening\":true}").body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        String target = owner.post(path, "{\"name\":\"B\",\"confirmOpening\":true}")
+                .body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        var adjust = CompletableFuture.supplyAsync(() -> {
+            try {
+                return owner.post(path + "/" + source + "/balance-adjustments",
+                        "{\"desiredBalance\":\"200.00\",\"reason\":\"Conferência\"}", "\"0\"");
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
+        });
+        var transfer = CompletableFuture.supplyAsync(() -> postUnchecked(owner, "wallets/" + wallet + "/transfers",
+                "{\"sourceAccountId\":\"" + source + "\",\"destinationAccountId\":\"" + target
+                        + "\",\"amount\":\"10.00\"}", UUID.randomUUID().toString()));
+        assertThat(adjust.join().statusCode()).isEqualTo(200);
+        assertThat(transfer.join().statusCode()).isEqualTo(201);
+        String result = owner.get(path + "/" + source).body();
+        assertThat(result.contains("\"currentBalance\":\"190.00\"")
+                || result.contains("\"currentBalance\":\"200.00\"")).isTrue();
+        assertThat(jdbc.queryForObject("select count(*) from bank_entry where wallet_id = ? "
+                + "and entry_type = 'ADJUSTMENT'", Integer.class, UUID.fromString(wallet))).isEqualTo(1);
+    }
+
+    @Test
     void onlyOwnerArchivesZeroBalanceAccountAndHistoryRemainsReadable() throws Exception {
         UUID memberId = user();
         Browser owner = login(user());
