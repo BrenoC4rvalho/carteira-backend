@@ -125,7 +125,7 @@
 | S10-T03 | Tipo de conta, ajuste do saldo e transferências | ACC | S10-T01 | Aberta | Migração, diário, idempotência, concorrência e janela de 72h |
 | S10-T04 | Tipo fixo na edição e estorno de movimentação | TX | S10-T03 | Aberta | Baixas múltiplas, concorrência, datas e efeito financeiro |
 | S10-T05 | Metadados de cartão e conta padrão | CARD | S10-T03 | Aberta | Texto `0042`, isolamento da conta e pagamento |
-| S10-T06 | Snapshot hierárquico e transferência de propriedade | BUD/AUTH | S10-T01 | Aberta | Idempotência, autorização e corrida de remoção |
+| S10-T06 | Snapshot hierárquico e transferência de propriedade | BUD/AUTH | S10-T01 | Concluída | `CategoryIT` e `WalletAccessIT` com Docker: hierarquia, links antigos, permissões, perfil e corrida de remoção |
 | S10-T07 | Consulta e confirmação mensal de recorrências | SER/CARD/TX | S10-T04–06 | Aberta | Seleção atomicamente confirmada, identidade e mês/fatura |
 | S10-T08 | Sincronizar OpenAPI, guia e aceites finais | API | S10-T02–07 | Aberta | `./mvnw verify`, smoke Compose e cenário integrado |
 
