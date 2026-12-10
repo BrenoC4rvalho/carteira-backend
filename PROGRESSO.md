@@ -131,6 +131,8 @@
 
 ## Entregas verificadas
 
+- Verificação intermediária: `./mvnw -q verify` passou com Docker após as migrações e mudanças realizadas; não fecha a Spec 10, que ainda tem critérios e confirmação mensal pendentes.
+
 - S10-T07 parcial (parcelas): consulta de movimentação materializada retorna `seriesId`, `occurrenceIndex` e `installmentCount`; `TransactionsIT` e `ApiContractIT` passaram com Docker. Confirmação mensal e metadados equivalentes de cartão permanecem pendentes.
 
 - S10-T04 parcial (estorno): nova movimentação oposta quitada, vinculada à origem e compensada nas contas das baixas; `TransactionsIT` cobre despesa em duas contas e tentativa repetida; `./mvnw -q -Dit.test=TransactionsIT,ApiContractIT verify` passou com Docker. Faltam testes de receita, replay de chave, concorrência e edição financeira posterior.
