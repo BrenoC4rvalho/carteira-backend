@@ -77,8 +77,11 @@ public class MonthlySeriesProjection {
                     description = jdbc.queryForObject("select description from cash_transaction where wallet_id = ? and id = ?",
                             String.class, walletId, occurrence.id());
                 }
+                UUID occurrenceAccount = occurrence.id() == null ? suggested : jdbc.queryForObject(
+                        "select suggested_account_id from cash_transaction where wallet_id = ? and id = ?", UUID.class,
+                        walletId, occurrence.id());
                 result.add(new Occurrence("CASH", id, occurrence.index(), description, view.type(),
-                        occurrence.plannedDate(), occurrence.amount(), state, occurrence.id(), suggested));
+                        occurrence.plannedDate(), occurrence.amount(), state, occurrence.id(), occurrenceAccount));
             }
         }
         return List.copyOf(result);

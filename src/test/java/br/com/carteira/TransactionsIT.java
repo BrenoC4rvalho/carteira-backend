@@ -720,10 +720,10 @@ class TransactionsIT {
         String series = id(owner.post("wallets/" + wallet + "/transaction-series", "{\"mode\":\"RECURRING\","
                 + "\"type\":\"EXPENSE\",\"description\":\"Plano\",\"amount\":\"20.00\","
                 + "\"firstDate\":\"" + today + "\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,"
-                + "\"goalCode\":\"COMFORT\"}").body());
+                + "\"goalCode\":\"COMFORT\",\"suggestedAccountId\":\"" + account + "\"}").body());
         String route = "wallets/" + wallet + "/recurring-occurrences/confirmations";
         String body = "{\"month\":\"" + today.substring(0, 7) + "\",\"origin\":\"CASH\","
-                + "\"accountId\":\"" + account + "\",\"items\":[{\"seriesId\":\"" + series
+                + "\"items\":[{\"seriesId\":\"" + series
                 + "\",\"occurrenceIndex\":1}]}";
         String key = UUID.randomUUID().toString();
         String invalid = body.replace("}]}", "},{\"seriesId\":\"" + UUID.randomUUID()
@@ -734,7 +734,7 @@ class TransactionsIT {
                 Integer.class, UUID.fromString(wallet), UUID.fromString(series))).isZero();
         materializer.materializeMonth(UUID.fromString(wallet), YearMonth.parse(today.substring(0, 7)));
         assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month="
-                + today.substring(0, 7) + "&origin=CASH").body()).contains(series, "TO_CONFIRM");
+                + today.substring(0, 7) + "&origin=CASH").body()).contains(series, "TO_CONFIRM", account);
         owner.csrf();
         var first = CompletableFuture.supplyAsync(() -> postUnchecked(owner, route, body, key));
         var second = CompletableFuture.supplyAsync(() -> postUnchecked(owner, route, body, key));
