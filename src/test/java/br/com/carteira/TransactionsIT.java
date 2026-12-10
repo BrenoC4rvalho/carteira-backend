@@ -669,6 +669,24 @@ class TransactionsIT {
     }
 
     @Test
+    void materializesOccurrenceMovedBeforeFirstScheduledMonth() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String series = id(owner.post("wallets/" + wallet + "/transaction-series", "{\"mode\":\"RECURRING\","
+                + "\"type\":\"INCOME\",\"description\":\"Aluguel\",\"amount\":\"20.00\","
+                + "\"firstDate\":\"2027-06-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1}").body());
+        owner.csrf();
+        var changed = owner.patch("wallets/" + wallet + "/transaction-series/" + series + "/occurrences/1",
+                "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"plannedDate\":\"2027-05-10\"}", "\"0\"");
+        assertThat(changed.statusCode()).as(changed.body()).isEqualTo(200);
+        materializer.materializeMonth(UUID.fromString(wallet), YearMonth.parse("2027-05"));
+        assertThat(jdbc.queryForObject("select planned_date::text from cash_transaction where wallet_id = ? "
+                + "and series_id = ? and occurrence_index = 1", String.class,
+                UUID.fromString(wallet), UUID.fromString(series))).isEqualTo("2027-05-10");
+    }
+
+    @Test
     void monthlyConfirmationSettlesOnlySelectedOccurrence() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());

@@ -32,7 +32,7 @@ public class SeriesMaterializer {
                         + "interval_unit, interval_count, occurrence_count, until_date, "
                         + "goal_code, category_id, subcategory_id, suggested_account_id "
                         + "from transaction_series where wallet_id = ? and mode = 'RECURRING' "
-                        + "and cancelled_at is null and first_date < ? "
+                        + "and cancelled_at is null "
                         + "and (?::uuid is null or id = ?::uuid) order by id for update",
                 (rs, row) -> new Series((UUID) rs.getObject(1), rs.getString(2),
                         rs.getString(3), rs.getBigDecimal(4),
@@ -40,7 +40,7 @@ public class SeriesMaterializer {
                         (Integer) rs.getObject(8), rs.getDate(9) == null ? null
                                 : rs.getDate(9).toLocalDate(), rs.getString(10),
                         (UUID) rs.getObject(11), (UUID) rs.getObject(12),
-                        (UUID) rs.getObject(13)), walletId, month.plusMonths(1).atDay(1), selectedSeries, selectedSeries);
+                        (UUID) rs.getObject(13)), walletId, selectedSeries, selectedSeries);
         for (Series item : series) {
             List<SeriesSchedule.Revision> revisions = jdbc.query(
                     "select start_index, action, amount, anchor_date, interval_unit, "

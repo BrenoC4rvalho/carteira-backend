@@ -131,6 +131,8 @@
 
 ## Entregas verificadas
 
+- S10-T07 parcial: materializador passou a localizar ocorrências antecipadas para mês anterior ao início original da série; `TransactionsIT` passou com Docker.
+
 - S10-T07 parcial: projeções da visão mensal aplicam descrição e meta da revisão futura de caixa; `TransactionsIT` e `MonthlyOverviewIT` passaram com Docker.
 
 - S10-T07 parcial: edição `THIS_ONLY` de recorrência de caixa aceita descrição e classificação, materializa sem baixa e aparece como `TO_CONFIRM`; `TransactionsIT` passou com Docker. Revisão `THIS_AND_FUTURE` de descrição/classificação de caixa foi implementada e validada na projeção e materialização, preservando exceção individual. Edição individual e futura de descrição/classificação em cartão também foi validada com `CardsIT`, inclusive no lançamento confirmado.
