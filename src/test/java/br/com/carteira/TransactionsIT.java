@@ -544,6 +544,11 @@ class TransactionsIT {
                 .results().findFirst().orElseThrow().group(1);
         assertThat(owner.get(route + "/" + series).body())
                 .contains("33.34", "33.33", "2027-01-31", "2027-02-28", "2027-03-31");
+        String first = jdbc.queryForObject("select id::text from cash_transaction where wallet_id = ? "
+                        + "and series_id = ? and occurrence_index = 1", String.class,
+                UUID.fromString(wallet), UUID.fromString(series));
+        assertThat(owner.get("wallets/" + wallet + "/transactions/" + first).body())
+                .contains("\"seriesId\":\"" + series + "\"", "\"occurrenceIndex\":1", "\"installmentCount\":3");
         assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
                 + "where wallet_id = ? and series_id = ?", Integer.class,
                 UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(3);

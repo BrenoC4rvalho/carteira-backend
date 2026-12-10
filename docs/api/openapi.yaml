@@ -4494,6 +4494,9 @@ components:
       type: object
       required: [id, walletId, description, type, amount, plannedDate, status, settledAmount, remainingAmount, overdue, settledLate, version]
       properties:
+        seriesId: { type: [string, "null"], format: uuid }
+        occurrenceIndex: { type: [integer, "null"] }
+        installmentCount: { type: [integer, "null"] }
         reversalOfId: { type: [string, "null"], format: uuid }
         id: { type: string, format: uuid }
         walletId: { type: string, format: uuid }

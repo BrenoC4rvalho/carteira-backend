@@ -1066,3 +1066,5 @@ O cadastro e a edição de cartão aceitam `brand`, `lastFourDigits` (texto com 
 `PATCH W/transfers/{transferId}` aceita descrição, valor e contas até `editableUntil` (72 horas após criação). Uma alteração financeira corrige as duas pernas na data original; transferência estornada ou com prazo encerrado retorna conflito.
 
 `POST W/transactions/{transactionId}/reverse` recebe `reversalDate` e `Idempotency-Key` e cria um lançamento quitado de tipo oposto, com referência `reversalOfId`. A data deve estar entre a última baixa e hoje. Um estorno de receita pode gerar despesa sem meta: ela não entra em uma meta até receber classificação. Esse comando é distinto do estorno de uma baixa.
+
+Movimentações materializadas de uma série incluem `seriesId` e `occurrenceIndex`; parcelas incluem também `installmentCount` nas consultas posteriores.

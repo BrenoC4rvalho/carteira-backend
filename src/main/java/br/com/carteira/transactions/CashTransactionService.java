@@ -96,7 +96,7 @@ class CashTransactionService {
                 remaining.signum() > 0 && input.plannedDate().isBefore(today(walletId)),
                 remaining.signum() == 0 && lastDate != null
                         && lastDate.isAfter(input.plannedDate()),
-                lastDate, remaining.signum() == 0 ? lastDate : null, 0, null);
+                lastDate, remaining.signum() == 0 ? lastDate : null, 0, null, null, null, null);
     }
 
     Page list(UUID actor, UUID walletId, LocalDate plannedFrom, LocalDate plannedTo,
@@ -139,7 +139,9 @@ class CashTransactionService {
         List<View> items = jdbc.query("select t.id, t.wallet_id, t.description, t.kind, "
                         + "t.amount, t.planned_date, t.suggested_account_id, t.goal_code, "
                         + "t.category_id, t.subcategory_id, t.version, "
-                        + "agg.settled, agg.last_date, t.cancelled_at is not null, t.reversal_of_id" + where
+                        + "agg.settled, agg.last_date, t.cancelled_at is not null, t.reversal_of_id, t.series_id, t.occurrence_index, "
+                        + "(select case when s.mode = 'INSTALLMENTS' then s.occurrence_count end "
+                        + "from transaction_series s where s.wallet_id = t.wallet_id and s.id = t.series_id)" + where
                         + " order by t.planned_date, t.id limit ? offset ?",
                 (rs, row) -> map(rs, today), pageArgs);
         return new Page(items, total == null ? 0 : total, page, size);
@@ -151,7 +153,9 @@ class CashTransactionService {
         List<View> found = jdbc.query("select t.id, t.wallet_id, t.description, t.kind, "
                         + "t.amount, t.planned_date, t.suggested_account_id, t.goal_code, "
                         + "t.category_id, t.subcategory_id, t.version, "
-                        + "agg.settled, agg.last_date, t.cancelled_at is not null, t.reversal_of_id "
+                        + "agg.settled, agg.last_date, t.cancelled_at is not null, t.reversal_of_id, t.series_id, t.occurrence_index, "
+                        + "(select case when s.mode = 'INSTALLMENTS' then s.occurrence_count end "
+                        + "from transaction_series s where s.wallet_id = t.wallet_id and s.id = t.series_id) "
                         + "from cash_transaction t left join lateral "
                         + "(select coalesce(sum(s.amount), 0) settled, "
                         + "max(s.effective_date) last_date from cash_settlement s "
@@ -524,7 +528,8 @@ class CashTransactionService {
                 (UUID) rs.getObject(9), (UUID) rs.getObject(10), state,
                 settled, remaining, remaining.signum() > 0 && planned.isBefore(today),
                 remaining.signum() == 0 && last != null && last.isAfter(planned),
-                last, remaining.signum() == 0 ? last : null, rs.getLong(11), (UUID) rs.getObject(15));
+                last, remaining.signum() == 0 ? last : null, rs.getLong(11), (UUID) rs.getObject(15), (UUID) rs.getObject(16),
+                (Integer) rs.getObject(17), (Integer) rs.getObject(18));
     }
 
     private void validate(Input input) {
@@ -570,7 +575,8 @@ class CashTransactionService {
                 @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal settledAmount,
                 @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal remainingAmount,
                 boolean overdue, boolean settledLate, LocalDate lastSettlementDate,
-                LocalDate settledDate, long version, UUID reversalOfId) {
+                LocalDate settledDate, long version, UUID reversalOfId, UUID seriesId,
+                Integer occurrenceIndex, Integer installmentCount) {
     }
 
     record Page(List<View> items, long total, int page, int size) {
