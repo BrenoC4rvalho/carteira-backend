@@ -50,4 +50,43 @@ class IdentityService {
 
     record Registration(UUID id, String name, String email) {
     }
+
+    @Transactional
+    void updateProfile(UUID id, String name, String rawEmail) {
+        if (name == null && rawEmail == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PROFILE", "Provide name or email");
+        }
+        if (name != null) {
+            name = name.trim();
+            if (name.isBlank() || name.length() > 120) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_NAME", "Invalid name");
+            }
+            jdbc.update("update app_user set name = ? where id = ?", name, id);
+        }
+        if (rawEmail != null) {
+            String email = rawEmail.trim().toLowerCase(Locale.ROOT);
+            if (email.length() > 320 || !email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EMAIL", "Invalid email");
+            }
+            try {
+                jdbc.update("update app_user set email = ? where id = ?", email, id);
+            } catch (DuplicateKeyException ex) {
+                throw new ApiException(HttpStatus.CONFLICT, "EMAIL_ALREADY_REGISTERED", "Email is already registered");
+            }
+        }
+    }
+
+    @Transactional
+    void changePassword(UUID id, String current, String replacement) {
+        String hash = jdbc.queryForObject("select password_hash from app_user where id = ? for update", String.class, id);
+        if (current == null || !passwords.matches(current, hash)) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "Invalid credentials");
+        }
+        int bytes = replacement == null ? 0 : replacement.getBytes(StandardCharsets.UTF_8).length;
+        if (bytes < 12 || bytes > 72) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PASSWORD", "Password must have 12 to 72 UTF-8 bytes");
+        }
+        jdbc.update("update app_user set password_hash = ? where id = ?", passwords.encode(replacement), id);
+        jdbc.update("update auth_session set revoked_at = now() where user_id = ? and revoked_at is null", id);
+    }
 }

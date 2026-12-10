@@ -37,11 +37,13 @@ paths:
           application/json:
             schema:
               type: object
-              required: [email, password]
+              required: [name, email, password]
               properties:
+                name: { type: string, maxLength: 120 }
                 email: { type: string, format: email, maxLength: 320 }
                 password: { type: string, minLength: 12, description: 12 to 72 UTF-8 bytes }
             example:
+              name: Ana
               email: ana@example.test
               password: senha-ficticia-longa
       responses:
@@ -51,8 +53,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [id, email]
+                required: [id, name, email]
                 properties:
+                  name: { type: string }
                   id: { type: string, format: uuid }
                   email: { type: string, format: email }
               example:
@@ -152,6 +155,53 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { type: about:blank, title: Unauthorized, status: 401, detail: Authentication required, code: UNAUTHENTICATED }
+    patch:
+      operationId: updateCurrentUser
+      summary: Update name and/or normalized email
+      security: [{ accessCookie: [] }]
+      parameters:
+        - { name: X-XSRF-TOKEN, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 120 }
+                email: { type: string, format: email, maxLength: 320 }
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+        '400': { description: Invalid or empty update }
+        '401': { description: Authentication required }
+        '403': { description: Invalid CSRF token }
+        '409': { description: Email already registered }
+  /api/v1/auth/me/password:
+    patch:
+      operationId: changeCurrentUserPassword
+      summary: Change password and revoke all sessions
+      security: [{ accessCookie: [] }]
+      parameters:
+        - { name: X-XSRF-TOKEN, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string }
+                newPassword: { type: string, description: 12 to 72 UTF-8 bytes }
+      responses:
+        '204': { description: Password changed; log in again }
+        '400': { description: Invalid new password }
+        '401': { description: Invalid current password or session }
+        '403': { description: Invalid CSRF token }
   /api/v1/auth/refresh:
     post:
       operationId: refreshSession
@@ -4366,8 +4416,9 @@ components:
         joinedAt: { type: string, format: date-time }
     UserProfile:
       type: object
-      required: [id, email]
+      required: [id, name, email]
       properties:
+        name: { type: [string, "null"], description: Null for legacy accounts until updated }
         id: { type: string, format: uuid }
         email: { type: string, format: email }
     Problem:

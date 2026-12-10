@@ -40,7 +40,7 @@ async function getCsrf(): Promise<string> {
 
 ## Cadastro
 
-`getCsrfToken` é público e define o cookie `XSRF-TOKEN`. Envie seu valor no cabeçalho `X-XSRF-TOKEN` ao chamar `registerUser`. O cadastro devolve `201` com `id` e e-mail normalizado; ele ainda não autentica o navegador. Falha de CSRF retorna `403 CSRF_INVALID`, senha fora de 12–72 bytes retorna `400 INVALID_PASSWORD`, e e-mail repetido retorna `409 EMAIL_ALREADY_REGISTERED`.
+`getCsrfToken` é público e define o cookie `XSRF-TOKEN`. Envie seu valor no cabeçalho `X-XSRF-TOKEN` ao chamar `registerUser`. O cadastro devolve `201` com `id`, nome e e-mail normalizado; ele ainda não autentica o navegador. Falha de CSRF retorna `403 CSRF_INVALID`, senha fora de 12–72 bytes retorna `400 INVALID_PASSWORD`, e e-mail repetido retorna `409 EMAIL_ALREADY_REGISTERED`.
 
 ```ts
 const token = await getCsrf();
@@ -48,10 +48,10 @@ const token = await getCsrf();
 const registration = await apiFetch('auth/register', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token },
-  body: JSON.stringify({ email: 'ana@example.test', password: 'senha-ficticia-longa' }),
+  body: JSON.stringify({ name: 'Ana', email: 'ana@example.test', password: 'senha-ficticia-longa' }),
 });
 if (!registration.ok) throw await registration.json();
-const user = await registration.json() as { id: string; email: string };
+const user = await registration.json() as { id: string; name: string | null; email: string };
 ```
 
 ## Login e usuário atual
@@ -68,12 +68,16 @@ const login = await apiFetch('auth/login', {
 if (!login.ok) throw await login.json();
 const currentUser = await apiFetch('auth/me').then(async response => {
   if (!response.ok) throw await response.json();
-  return response.json() as Promise<{ id: string; email: string }>;
+  return response.json() as Promise<{ id: string; name: string | null; email: string }>;
 });
 const nextCsrf = await getCsrf();
 ```
 
 Cinco falhas de senha para a mesma conta e origem em 15 minutos levam a `429 LOGIN_RATE_LIMITED` nas próximas tentativas. O proxy de produção também limitará tentativas por origem.
+
+## Edição de perfil e senha
+
+`PATCH auth/me` recebe `name` e/ou `email`, exige autenticação e CSRF e retorna o perfil atualizado. O nome é aparado e deve ser não vazio; contas antigas podem ter nome nulo até a primeira edição. O e-mail é normalizado e passa a valer no login; duplicidade retorna `409 EMAIL_ALREADY_REGISTERED`. `PATCH auth/me/password` recebe `currentPassword` e `newPassword`, exige autenticação e CSRF e retorna `204`; a senha nova segue a política do cadastro. Após o sucesso todas as sessões são revogadas e é necessário novo login. Senha atual incorreta retorna `401 INVALID_CREDENTIALS`.
 
 ## Renovação e saída
 

@@ -2,10 +2,12 @@
 
 ## Em andamento
 
-- Spec 10 em andamento: S10-T01 (cadastro e leitura do perfil).
-- S10-T01 implementa nome cadastral e retorno no perfil; PATCH de perfil e senha ainda pendentes.
-- Última verificação: `./mvnw -q -Dit.test=AuthRegistrationIT verify` passou com PostgreSQL 17.12 via Testcontainers.
-- Próxima ação: completar documentação e demais fatias S10-T02 em diante; Spec 10 não está fechada.
+- Spec 10 em andamento: S10-T03 (contas e transferências).
+- S10-T01 e S10-T02 implementam cadastro, perfil e troca de senha.
+- Última verificação: `./mvnw -q verify` terminou com código 0 com acesso ao Docker; relatórios Failsafe registram zero falhas e erros nas 18 classes de integração, com PostgreSQL 17.12. A tentativa anterior sem acesso ao Docker falhou na inicialização do Testcontainers.
+- Próxima ação: implementar S10-T03 em diante; Spec 10 não está fechada.
+- Retomada: `AuthLoginIT` foi ampliado para edição do perfil e revogação após troca de senha; falhou antes da implementação das rotas. Implementação inicial está em andamento e ainda requer documentação, testes adicionais e verificação verde.
+- `./mvnw -q -Dit.test=AuthLoginIT verify` com Docker passou com senha atual incorreta, troca, revogação e login com a nova senha. Ainda faltam casos de conflito de e-mail e documentação.
 - Última verificação: `./mvnw -q verify`, `docker build -t carteira-api:local .` e `bash docker/smoke.sh` passaram no fechamento da Spec 09. O smoke recriou a API, reiniciou o Postgres com o mesmo volume e restaurou dump custom em banco isolado.
 - Próxima ação: publicar imagem por tag imutável/digest quando houver registry e seguir o README para deploy; commits e tags permanecem locais.
 
@@ -118,8 +120,8 @@
 | S09-T05 | Guia de operação e recuperação | OPS-03 | S09-T04 | Concluída | README, correlação segura, OpenAPI/guia e `./mvnw -q verify` |
 | S09-T06 | Smoke Compose, persistência e backup | OPS-01–03 | S09-T05 | Concluída | `pg_restore` ausente no script antes da extensão, smoke passou após recriação/reinício/backup |
 | S10-T00 | Registrar a Spec 10 no repositório | Contrato de trabalho | S09 | Concluída | Commit `911f68e` |
-| S10-T01 | Persistir nome no cadastro e expor no perfil | Cadastro/perfil | S10-T00 | Em andamento | `AuthRegistrationIT` via Testcontainers; falta PATCH perfil/senha e documentação |
-| S10-T02 | Edição de perfil e troca de senha | Perfil | S10-T01 | Aberta | Testes HTTP de validação, unicidade e revogação |
+| S10-T01 | Persistir nome no cadastro e expor no perfil | Cadastro/perfil | S10-T00 | Concluída | `AuthRegistrationIT` via Testcontainers |
+| S10-T02 | Edição de perfil e troca de senha | Perfil | S10-T01 | Concluída | `AuthLoginIT`, `AuthRegistrationIT` e `ApiContractIT` com Docker |
 | S10-T03 | Tipo de conta, ajuste do saldo e transferências | ACC | S10-T01 | Aberta | Migração, diário, idempotência, concorrência e janela de 72h |
 | S10-T04 | Tipo fixo na edição e estorno de movimentação | TX | S10-T03 | Aberta | Baixas múltiplas, concorrência, datas e efeito financeiro |
 | S10-T05 | Metadados de cartão e conta padrão | CARD | S10-T03 | Aberta | Texto `0042`, isolamento da conta e pagamento |
@@ -128,6 +130,8 @@
 | S10-T08 | Sincronizar OpenAPI, guia e aceites finais | API | S10-T02–07 | Aberta | `./mvnw verify`, smoke Compose e cenário integrado |
 
 ## Entregas verificadas
+
+- S10-T01–T02: cadastro com nome, edição de perfil de conta antiga, conflito de e-mail com rollback, troca de senha e revogação de sessão; `./mvnw -q -Dit.test=AuthLoginIT,AuthRegistrationIT,ApiContractIT verify` passou com Docker. OpenAPI e guia atualizados.
 
 - S01-T01/ARQ-01: `ArchitectureTest` falhou inicialmente porque nenhum módulo existia; passou após a criação dos oito módulos declarados. `./mvnw -q -Dtest=ArchitectureTest test` passou. Maven Wrapper 3.9.12 e CI mínima criados.
 - S01-T02/ARQ-02: `DatabaseMigrationIT` falhou inicialmente porque `audit_event` não existia; passou após Flyway V1. `./mvnw -q -Dit.test=DatabaseMigrationIT verify` passou, incluindo Checkstyle e ArchitectureTest, com PostgreSQL 17.12 via Testcontainers.
