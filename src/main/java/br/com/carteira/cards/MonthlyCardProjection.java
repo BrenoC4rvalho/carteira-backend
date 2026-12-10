@@ -36,8 +36,13 @@ public class MonthlyCardProjection {
                 List<String[]> cycle = jdbc.query("select closing_day::text, due_day::text from card_cycle_configuration "
                                 + "where wallet_id = ? and card_id = ? and effective_from <= ? "
                                 + "order by effective_from desc, card_version desc limit 1",
-                        (rs, row) -> new String[]{rs.getString(1), rs.getString(2)}, walletId, id.cardId(), item.purchaseDate());
-                LocalDate closing = CardCalendar.closingFor(item.purchaseDate(), Integer.parseInt(cycle.getFirst()[0]));
+                        (rs, row) -> new String[]{rs.getString(1), rs.getString(2)}, walletId, id.cardId(),
+                        item.targetClosingMonth() == null ? item.purchaseDate()
+                                : YearMonth.parse(item.targetClosingMonth()).atEndOfMonth());
+                YearMonth target = item.targetClosingMonth() == null ? null : YearMonth.parse(item.targetClosingMonth());
+                LocalDate closing = target == null
+                        ? CardCalendar.closingFor(item.purchaseDate(), Integer.parseInt(cycle.getFirst()[0]))
+                        : target.atDay(Math.min(target.lengthOfMonth(), Integer.parseInt(cycle.getFirst()[0])));
                 LocalDate due = CardCalendar.dueFor(closing, Integer.parseInt(cycle.getFirst()[1]));
                 if (item.purchaseId() != null) {
                     List<LocalDate[]> persisted = jdbc.query("select i.closing_date, i.due_date from card_purchase p "

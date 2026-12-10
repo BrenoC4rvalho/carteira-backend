@@ -103,11 +103,11 @@ class CardSeriesService {
         charges.forEach(charge -> confirmed.put(charge.index(), charge.purchaseId()));
         Map<Integer, ExceptionRow> exceptions = new HashMap<>();
         List<ExceptionRow> edits = jdbc.query("select occurrence_index, amount, "
-                        + "purchase_date, cancelled from card_series_exception "
+                        + "purchase_date, cancelled, target_closing_month from card_series_exception "
                         + "where wallet_id = ? and series_id = ?",
                 (rs, number) -> new ExceptionRow(rs.getInt(1), rs.getBigDecimal(2),
                         rs.getDate(3) == null ? null : rs.getDate(3).toLocalDate(),
-                        rs.getBoolean(4)), walletId, seriesId);
+                        rs.getBoolean(4), rs.getString(5)), walletId, seriesId);
         edits.forEach(edit -> exceptions.put(edit.index(), edit));
         List<Revision> revisions = jdbc.query("select from_index, start_date, amount, "
                         + "interval_unit, interval_count, cancelled, series_version "
@@ -158,7 +158,7 @@ class CardSeriesService {
                     : revision != null && revision.cancelled() ? "CANCELLED" : "PREDICTED";
             occurrences.add(new Occurrence(index, date, amount.setScale(2),
                     status, purchaseId,
-                    seriesId + ":" + index));
+                    seriesId + ":" + index, edit == null ? null : edit.targetClosingMonth()));
         }
         return new View(seriesId, cardId, row.description(), row.mode(),
                 row.amount().setScale(2), row.firstDate(), row.intervalUnit(),
@@ -189,10 +189,11 @@ class CardSeriesService {
                                 + "and card_id = ? and effective_from <= ? "
                                 + "order by effective_from desc, card_version desc limit 1",
                         (rs, number) -> new Days(rs.getInt(1), rs.getInt(2)),
-                        walletId, cardId,
-                        occurrence.purchaseDate());
-                LocalDate closing = CardCalendar.closingFor(occurrence.purchaseDate(),
-                        days.getFirst().closingDay());
+                        walletId, cardId, occurrence.targetClosingMonth() == null ? occurrence.purchaseDate()
+                                : YearMonth.parse(occurrence.targetClosingMonth()).atEndOfMonth());
+                YearMonth target = occurrence.targetClosingMonth() == null ? null : YearMonth.parse(occurrence.targetClosingMonth());
+                LocalDate closing = target == null ? CardCalendar.closingFor(occurrence.purchaseDate(),
+                        days.getFirst().closingDay()) : target.atDay(Math.min(target.lengthOfMonth(), days.getFirst().closingDay()));
                 LocalDate due = CardCalendar.dueFor(closing, days.getFirst().dueDay());
                 forecasts.add(new Forecast(occurrence.forecastId(), seriesId,
                         occurrence.index(), occurrence.purchaseDate(),
@@ -259,7 +260,7 @@ class CardSeriesService {
         CardPurchaseService.Purchase purchase = purchases.create(actor, walletId, cardId,
                 new CardPurchaseService.Input(row.description(), occurrence.amount(),
                         occurrence.purchaseDate(),
-                        row.goalCode(), row.categoryId(), row.subcategoryId(), 1, null));
+                        row.goalCode(), row.categoryId(), row.subcategoryId(), 1, occurrence.targetClosingMonth()));
         jdbc.update("update card_purchase set series_id = ?, occurrence_index = ? "
                         + "where wallet_id = ? and id = ?",
                 seriesId, index, walletId, purchase.id());
@@ -310,14 +311,16 @@ class CardSeriesService {
                 || !("EDIT".equals(edit.action()) || "CANCEL".equals(edit.action()))
                 || "EDIT".equals(edit.action()) && edit.amount() == null
                     && edit.purchaseDate() == null && edit.intervalUnit() == null
-                    && edit.intervalCount() == null
+                    && edit.intervalCount() == null && edit.targetClosingMonth() == null
                 || edit.amount() != null && (edit.amount().signum() <= 0
                     || edit.amount().scale() > 2)
                 || edit.intervalUnit() != null && !validInterval(edit.intervalUnit())
                 || edit.intervalCount() != null && (edit.intervalCount() < 1
                     || edit.intervalCount() > 120)
                 || "THIS_ONLY".equals(edit.scope()) && (edit.intervalUnit() != null
-                    || edit.intervalCount() != null)) {
+                    || edit.intervalCount() != null)
+                || edit.targetClosingMonth() != null && (!"THIS_ONLY".equals(edit.scope())
+                    || !edit.targetClosingMonth().matches("[0-9]{4}-(0[1-9]|1[0-2])"))) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_OCCURRENCE_EDIT",
                     "Provide a valid occurrence edit or cancellation");
         }
@@ -331,16 +334,17 @@ class CardSeriesService {
         }
         if ("THIS_ONLY".equals(edit.scope())) {
             jdbc.update("insert into card_series_exception (wallet_id, series_id, "
-                            + "occurrence_index, amount, purchase_date, cancelled) "
-                            + "values (?, ?, ?, ?, ?, ?) "
+                            + "occurrence_index, amount, purchase_date, cancelled, target_closing_month) "
+                            + "values (?, ?, ?, ?, ?, ?, ?) "
                             + "on conflict (wallet_id, series_id, occurrence_index) do update "
                             + "set amount = coalesce(excluded.amount, "
                             + "card_series_exception.amount), "
                             + "purchase_date = coalesce(excluded.purchase_date, "
                             + "card_series_exception.purchase_date), "
-                            + "cancelled = excluded.cancelled, updated_at = now()",
+                            + "cancelled = excluded.cancelled, target_closing_month = coalesce(excluded.target_closing_month, "
+                            + "card_series_exception.target_closing_month), updated_at = now()",
                     walletId, seriesId, index, edit.amount(), edit.purchaseDate(),
-                    "CANCEL".equals(edit.action()));
+                    "CANCEL".equals(edit.action()), edit.targetClosingMonth());
         } else {
             Occurrence current = get(actor, walletId, cardId, seriesId,
                     null, LocalDate.MAX).occurrences().stream()
@@ -418,12 +422,12 @@ class CardSeriesService {
 
     record OccurrenceEdit(String scope, String action, BigDecimal amount,
                           LocalDate purchaseDate, String intervalUnit,
-                          Integer intervalCount) {
+                          Integer intervalCount, String targetClosingMonth) {
     }
 
     record Occurrence(int index, LocalDate purchaseDate,
                       @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
-                      String status, UUID purchaseId, String forecastId) {
+                      String status, UUID purchaseId, String forecastId, String targetClosingMonth) {
     }
 
     record Forecast(String forecastId, UUID seriesId, int index,
@@ -450,7 +454,7 @@ class CardSeriesService {
     }
 
     private record ExceptionRow(int index, BigDecimal amount, LocalDate purchaseDate,
-                                boolean cancelled) {
+                                boolean cancelled, String targetClosingMonth) {
     }
 
     private record Revision(int fromIndex, LocalDate startDate, BigDecimal amount,
