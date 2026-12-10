@@ -128,6 +128,13 @@ class BankAccountsIT {
         assertThat(negative.statusCode()).as(negative.body()).isEqualTo(200);
         assertThat(negative.body()).contains("-100.00", "900.00");
         assertThat(owner.get(path + "/" + accountId + "/entries").body()).contains("ADJUSTMENT");
+        owner.csrf();
+        var zero = owner.post(route, "{\"desiredBalance\":\"900.00\",\"reason\":\"Sem diferença\"}", "\"2\"");
+        assertThat(zero.statusCode()).as(zero.body()).isEqualTo(200);
+        assertThat(zero.body()).contains("\"version\":2");
+        Integer count = jdbc.queryForObject("select count(*) from bank_balance_adjustment where account_id = ?",
+                Integer.class, UUID.fromString(accountId));
+        assertThat(count).isEqualTo(2);
     }
 
     @Test
