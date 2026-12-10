@@ -20,19 +20,27 @@ public class SeriesMaterializer {
     }
 
     public void materializeMonth(UUID walletId, YearMonth month) {
+        materialize(walletId, month, null, null);
+    }
+
+    public void materializeOccurrence(UUID walletId, YearMonth month, UUID seriesId, int occurrenceIndex) {
+        materialize(walletId, month, seriesId, occurrenceIndex);
+    }
+
+    private void materialize(UUID walletId, YearMonth month, UUID selectedSeries, Integer selectedIndex) {
         List<Series> series = jdbc.query("select id, description, kind, amount, first_date, "
                         + "interval_unit, interval_count, occurrence_count, until_date, "
                         + "goal_code, category_id, subcategory_id, suggested_account_id "
                         + "from transaction_series where wallet_id = ? and mode = 'RECURRING' "
                         + "and cancelled_at is null and first_date < ? "
-                        + "order by id for update",
+                        + "and (?::uuid is null or id = ?::uuid) order by id for update",
                 (rs, row) -> new Series((UUID) rs.getObject(1), rs.getString(2),
                         rs.getString(3), rs.getBigDecimal(4),
                         rs.getDate(5).toLocalDate(), rs.getString(6), rs.getInt(7),
                         (Integer) rs.getObject(8), rs.getDate(9) == null ? null
                                 : rs.getDate(9).toLocalDate(), rs.getString(10),
                         (UUID) rs.getObject(11), (UUID) rs.getObject(12),
-                        (UUID) rs.getObject(13)), walletId, month.plusMonths(1).atDay(1));
+                        (UUID) rs.getObject(13)), walletId, month.plusMonths(1).atDay(1), selectedSeries, selectedSeries);
         for (Series item : series) {
             List<SeriesSchedule.Revision> revisions = jdbc.query(
                     "select start_index, action, amount, anchor_date, interval_unit, "
@@ -62,14 +70,15 @@ public class SeriesMaterializer {
                         || item.untilDate() != null && date.isAfter(item.untilDate())) {
                     break;
                 }
-                if (!YearMonth.from(date).equals(month) || exceptions.containsKey(index)) {
+                if (!YearMonth.from(date).equals(month) || exceptions.containsKey(index)
+                        || selectedIndex != null && selectedIndex != index) {
                     continue;
                 }
                 insert(walletId, item, index, date, plan.amount());
             }
             for (var entry : exceptions.entrySet()) {
                 if (!"EDIT".equals(entry.getValue().action())
-                        || entry.getKey() > limit) {
+                        || entry.getKey() > limit || selectedIndex != null && !selectedIndex.equals(entry.getKey())) {
                     continue;
                 }
                 SeriesSchedule.Plan plan = SeriesSchedule.resolve(item.firstDate(),

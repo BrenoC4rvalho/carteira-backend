@@ -131,6 +131,8 @@
 
 ## Entregas verificadas
 
+- S10-T07 parcial (confirmação): POST selecionado com chave idempotente, validação da seleção sob locks e transação por origem; teste confirma caixa, replay, seleção inválida sem materialização e cartão sem saída bancária. `./mvnw -q -Dit.test=TransactionsIT,CardsIT,ApiContractIT verify` passou com Docker. Faltam corridas, estados históricos e validação de alocação manual de cartão.
+
 - S10-T07 parcial (consulta mensal): rota GET consulta projeções e ocorrências de caixa e cartão por mês previsto; `TransactionsIT`, `CardsIT` e `ApiContractIT` passaram com Docker. Ainda faltam testes de estados persistidos/cancelados, isolamento e a confirmação selecionada atômica.
 
 - Verificação intermediária: `./mvnw -q verify` passou com Docker após as migrações e mudanças realizadas; não fecha a Spec 10, que ainda tem critérios e confirmação mensal pendentes.

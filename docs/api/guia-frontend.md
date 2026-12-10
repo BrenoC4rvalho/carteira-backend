@@ -1070,3 +1070,5 @@ O cadastro e a edição de cartão aceitam `brand`, `lastFourDigits` (texto com 
 Movimentações materializadas de uma série incluem `seriesId` e `occurrenceIndex`; parcelas incluem também `installmentCount` nas consultas posteriores.
 
 `GET W/recurring-occurrences?month=YYYY-MM&origin=CASH|CARD` consulta ocorrências sem criar lançamentos; `cardId` filtra a origem `CARD`. Cada item traz `seriesId`, `occurrenceIndex`, data prevista e estado; cartões incluem os meses de fechamento e vencimento.
+
+`POST W/recurring-occurrences/confirmations` recebe `month`, `origin`, lista explícita `items` com `seriesId` e `occurrenceIndex`, e `Idempotency-Key`. Para cartão cada item informa `cardId`; para caixa informe `accountId` e `effectiveDate` no lote ou por item. A resposta informa IDs, contagem e total. A seleção é atômica.

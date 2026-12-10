@@ -2813,6 +2813,42 @@ paths:
                 items: { type: object, additionalProperties: true }
         '400': { description: Invalid month or origin }
         '404': { description: Wallet not found }
+  /api/v1/wallets/{walletId}/recurring-occurrences/confirmations:
+    post:
+      operationId: confirmRecurringOccurrences
+      summary: Atomically confirm explicitly selected occurrences from one origin
+      security: [{ accessCookie: [] }]
+      parameters:
+        - { name: walletId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: X-XSRF-TOKEN, in: header, required: true, schema: { type: string } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [month, origin, items]
+              properties:
+                month: { type: string, example: '2027-02' }
+                origin: { type: string, enum: [CASH, CARD] }
+                accountId: { type: string, format: uuid }
+                effectiveDate: { type: string, format: date }
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [seriesId, occurrenceIndex]
+                    properties:
+                      seriesId: { type: string, format: uuid }
+                      occurrenceIndex: { type: integer, minimum: 1 }
+                      cardId: { type: string, format: uuid }
+                      accountId: { type: string, format: uuid }
+                      effectiveDate: { type: string, format: date }
+      responses:
+        '200': { description: Selected occurrences confirmed }
+        '409': { description: Already confirmed or idempotency conflict }
+        '422': { description: Invalid or unavailable selection }
   /api/v1/wallets/{walletId}/transaction-series:
     post:
       operationId: createTransactionSeries

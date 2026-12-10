@@ -65,6 +65,14 @@ public class MonthlyCardProjection {
                                       String closingMonth, String dueMonth) {
     }
 
+    public ConfirmedOccurrence confirm(UUID actor, UUID walletId, UUID cardId, UUID seriesId, int index) {
+        var purchase = series.confirm(actor, walletId, cardId, seriesId, index);
+        return new ConfirmedOccurrence(purchase.id(), purchase.amount());
+    }
+
+    public record ConfirmedOccurrence(UUID purchaseId, BigDecimal amount) {
+    }
+
     public Totals totals(UUID actor, UUID walletId, YearMonth month) {
         BigDecimal confirmed = jdbc.queryForObject("select coalesce(sum(p.amount), 0) "
                         + "from card_purchase p join invoice i on i.id = p.invoice_id "

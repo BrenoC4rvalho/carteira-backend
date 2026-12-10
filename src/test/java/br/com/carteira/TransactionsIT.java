@@ -562,6 +562,39 @@ class TransactionsIT {
     }
 
     @Test
+    void monthlyConfirmationSettlesOnlySelectedOccurrence() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts", "{\"name\":\"Banco\","
+                + "\"openingBalance\":\"100.00\",\"confirmOpening\":true}").body());
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        owner.csrf();
+        String series = id(owner.post("wallets/" + wallet + "/transaction-series", "{\"mode\":\"RECURRING\","
+                + "\"type\":\"EXPENSE\",\"description\":\"Plano\",\"amount\":\"20.00\","
+                + "\"firstDate\":\"" + today + "\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,"
+                + "\"goalCode\":\"COMFORT\"}").body());
+        String route = "wallets/" + wallet + "/recurring-occurrences/confirmations";
+        String body = "{\"month\":\"" + today.substring(0, 7) + "\",\"origin\":\"CASH\","
+                + "\"accountId\":\"" + account + "\",\"items\":[{\"seriesId\":\"" + series
+                + "\",\"occurrenceIndex\":1}]}";
+        String key = UUID.randomUUID().toString();
+        String invalid = body.replace("}]}", "},{\"seriesId\":\"" + UUID.randomUUID()
+                + "\",\"occurrenceIndex\":1}]}");
+        owner.csrf();
+        assertThat(owner.post(route, invalid, UUID.randomUUID().toString()).statusCode()).isEqualTo(422);
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction where wallet_id = ? and series_id = ?",
+                Integer.class, UUID.fromString(wallet), UUID.fromString(series))).isZero();
+        owner.csrf();
+        var confirmed = owner.post(route, body, key);
+        assertThat(confirmed.statusCode()).as(confirmed.body()).isEqualTo(200);
+        assertThat(confirmed.body()).contains("\"count\":1", "20.00", series);
+        owner.csrf();
+        assertThat(owner.post(route, body, key).body()).isEqualTo(confirmed.body());
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account).body()).contains("80.00");
+    }
+
+    @Test
     void recurringSeriesProjectsBimonthlyDatesWithoutWritingTransactions() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
