@@ -82,6 +82,10 @@ class WalletAccessIT {
         assertThat(bob.get("wallets/" + walletId).statusCode()).isEqualTo(200);
         assertThat(alice.get("wallets/" + walletId + "/members").body())
                 .contains(bobId.toString());
+        bob.csrf();
+        assertThat(bob.patchWithVersion("auth/me", "{\"name\":\"Bob Atualizado\"}", "\"0\"")
+                .statusCode()).isEqualTo(200);
+        assertThat(alice.get("wallets/" + walletId + "/members").body()).contains("Bob Atualizado");
         assertThat(charlie.get("wallets/" + walletId).statusCode()).isEqualTo(404);
 
         bob.csrf();

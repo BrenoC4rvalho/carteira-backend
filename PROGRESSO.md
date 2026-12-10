@@ -149,7 +149,7 @@
 
 - S10-T06 parcial (hierarquia): exportação inclui subcategorias ativas e importação cria ou identifica subcategorias por categoria, aceitando snapshots antigos de nomes. `./mvnw -q -Dit.test=CategoryIT,ApiContractIT verify` passou com Docker, incluindo importação e repetição. `CategoryIT` também confirmou categoria existente, coincidência arquivada e leitura de snapshot legado.
 
-- S10-T06 parcial (membros e propriedade): listagem inclui dono e participantes com nome e papel; troca versionada sob lock preserva antigo dono como membro. `./mvnw -q -Dit.test=ApiContractIT,WalletAccessIT verify` passou com Docker. `WalletAccessIT` confirmou a corrida entre troca de dono e remoção com um único vencedor e dono válido; falta testar atualização de perfil na listagem.
+- S10-T06 parcial (membros e propriedade): listagem inclui dono e participantes com nome e papel; troca versionada sob lock preserva antigo dono como membro. `./mvnw -q -Dit.test=ApiContractIT,WalletAccessIT verify` passou com Docker. `WalletAccessIT` confirmou a corrida entre troca de dono e remoção com um único vencedor e dono válido; a listagem também reflete atualização do perfil feita por HTTP.
 
 - S10-T03 parcial (criação de transferência): data definida no servidor, data informada diferente de hoje rejeitada e descrição persistida com padrão; `BankAccountsIT` e `ApiContractIT` passaram com Docker. Edição em 72 horas permanece pendente.
 
