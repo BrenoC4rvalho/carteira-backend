@@ -2793,6 +2793,26 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 422, code: INVALID_BATCH }
+  /api/v1/wallets/{walletId}/recurring-occurrences:
+    get:
+      operationId: listRecurringOccurrences
+      summary: List cash or card recurring occurrences by planned month without writing
+      security: [{ accessCookie: [] }]
+      parameters:
+        - { name: walletId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: month, in: query, required: true, schema: { type: string, example: '2027-01' } }
+        - { name: origin, in: query, required: true, schema: { type: string, enum: [CASH, CARD] } }
+        - { name: cardId, in: query, required: false, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Occurrences with stable series identity and state
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object, additionalProperties: true }
+        '400': { description: Invalid month or origin }
+        '404': { description: Wallet not found }
   /api/v1/wallets/{walletId}/transaction-series:
     post:
       operationId: createTransactionSeries

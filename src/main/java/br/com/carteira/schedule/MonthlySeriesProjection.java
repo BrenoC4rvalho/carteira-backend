@@ -41,6 +41,36 @@ public class MonthlySeriesProjection {
         return List.copyOf(forecasts);
     }
 
+    public List<Occurrence> occurrences(UUID actor, UUID walletId, YearMonth month) {
+        List<Occurrence> result = new ArrayList<>();
+        List<UUID> ids = jdbc.query("select id from transaction_series where wallet_id = ? and mode = 'RECURRING' "
+                + "order by id", (rs, row) -> (UUID) rs.getObject(1), walletId);
+        for (UUID id : ids) {
+            var view = series.get(actor, walletId, id, month.atDay(1), month.atEndOfMonth());
+            UUID suggested = jdbc.queryForObject("select suggested_account_id from transaction_series where id = ?",
+                    UUID.class, id);
+            for (var occurrence : view.occurrences()) {
+                String state = occurrence.cancelled() ? "CANCELLED" : "TO_CONFIRM";
+                if (occurrence.id() != null && !occurrence.cancelled()) {
+                    BigDecimal settled = jdbc.queryForObject("select coalesce(sum(amount), 0) from cash_settlement "
+                            + "where wallet_id = ? and transaction_id = ? and reversed_at is null", BigDecimal.class,
+                            walletId, occurrence.id());
+                    if (settled.signum() > 0) {
+                        state = "CONFIRMED";
+                    }
+                }
+                result.add(new Occurrence("CASH", id, occurrence.index(), view.description(), view.type(),
+                        occurrence.plannedDate(), occurrence.amount(), state, occurrence.id(), suggested));
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    public record Occurrence(String origin, UUID seriesId, int occurrenceIndex, String description, String type,
+                             LocalDate plannedDate, BigDecimal amount, String state,
+                             UUID transactionId, UUID suggestedAccountId) {
+    }
+
     private record SeriesInfo(UUID id, String goalCode) {
     }
 

@@ -24,6 +24,47 @@ public class MonthlyCardProjection {
         this.series = series;
     }
 
+    public List<RecurringOccurrence> occurrences(UUID actor, UUID walletId, YearMonth month, UUID cardFilter) {
+        List<RecurringOccurrence> result = new ArrayList<>();
+        List<CardSeriesId> ids = jdbc.query("select id, card_id from card_purchase_series "
+                        + "where wallet_id = ? and (?::uuid is null or card_id = ?::uuid) order by id",
+                (rs, row) -> new CardSeriesId((UUID) rs.getObject(1), (UUID) rs.getObject(2)),
+                walletId, cardFilter, cardFilter);
+        for (CardSeriesId id : ids) {
+            var view = series.get(actor, walletId, id.cardId(), id.seriesId(), month.atDay(1), month.atEndOfMonth());
+            for (var item : view.occurrences()) {
+                List<String[]> cycle = jdbc.query("select closing_day::text, due_day::text from card_cycle_configuration "
+                                + "where wallet_id = ? and card_id = ? and effective_from <= ? "
+                                + "order by effective_from desc, card_version desc limit 1",
+                        (rs, row) -> new String[]{rs.getString(1), rs.getString(2)}, walletId, id.cardId(), item.purchaseDate());
+                LocalDate closing = CardCalendar.closingFor(item.purchaseDate(), Integer.parseInt(cycle.getFirst()[0]));
+                LocalDate due = CardCalendar.dueFor(closing, Integer.parseInt(cycle.getFirst()[1]));
+                if (item.purchaseId() != null) {
+                    List<LocalDate[]> persisted = jdbc.query("select i.closing_date, i.due_date from card_purchase p "
+                                    + "join invoice i on i.id = p.invoice_id where p.id = ? and p.wallet_id = ?",
+                            (rs, row) -> new LocalDate[]{rs.getObject(1, LocalDate.class), rs.getObject(2, LocalDate.class)},
+                            item.purchaseId(), walletId);
+                    if (!persisted.isEmpty()) {
+                        closing = persisted.getFirst()[0];
+                        due = persisted.getFirst()[1];
+                    }
+                }
+                result.add(new RecurringOccurrence("CARD", "EXPENSE", id.seriesId(), item.index(), id.cardId(), view.description(),
+                        item.purchaseDate(), item.amount(), item.status().equals("PREDICTED") ? "TO_CONFIRM" : item.status(),
+                        item.purchaseId(), YearMonth.from(closing).toString(), YearMonth.from(due).toString()));
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    private record CardSeriesId(UUID seriesId, UUID cardId) {
+    }
+
+    public record RecurringOccurrence(String origin, String type, UUID seriesId, int occurrenceIndex, UUID cardId, String description,
+                                      LocalDate plannedDate, BigDecimal amount, String state, UUID purchaseId,
+                                      String closingMonth, String dueMonth) {
+    }
+
     public Totals totals(UUID actor, UUID walletId, YearMonth month) {
         BigDecimal confirmed = jdbc.queryForObject("select coalesce(sum(p.amount), 0) "
                         + "from card_purchase p join invoice i on i.id = p.invoice_id "

@@ -576,6 +576,9 @@ class TransactionsIT {
                 .results().findFirst().orElseThrow().group(1);
         assertThat(created.body()).contains("2027-01-31", "2027-03-31", "2027-05-31",
                 "\"projected\":true");
+        var month = owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-01&origin=CASH");
+        assertThat(month.statusCode()).as(month.body()).isEqualTo(200);
+        assertThat(month.body()).contains(series, "TO_CONFIRM", "2027-01-31", "INCOME");
         assertThat(owner.get(route + "/" + series).body()).contains("2027-03-31");
         assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
                 + "where wallet_id = ? and series_id = ?", Integer.class,

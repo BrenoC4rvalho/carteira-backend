@@ -384,6 +384,9 @@ class CardsIT {
         var detail = owner.get(route + "/purchase-series/" + series);
         assertThat(detail.statusCode()).as(detail.body()).isEqualTo(200);
         assertThat(detail.body()).contains("2027-02-02", "2027-03-02", "2027-04-02");
+        var monthly = owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-02&origin=CARD&cardId=" + card);
+        assertThat(monthly.statusCode()).as(monthly.body()).isEqualTo(200);
+        assertThat(monthly.body()).contains(series, card, "TO_CONFIRM", "2027-02-02", "2027-02");
         assertThat(owner.get(route).body()).contains("\"usedLimit\":\"0.00\"");
         assertThat(jdbc.queryForObject("select count(*) from card_purchase where card_id = ?",
                 Integer.class, UUID.fromString(card))).isZero();

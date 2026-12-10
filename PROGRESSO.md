@@ -131,6 +131,8 @@
 
 ## Entregas verificadas
 
+- S10-T07 parcial (consulta mensal): rota GET consulta projeções e ocorrências de caixa e cartão por mês previsto; `TransactionsIT`, `CardsIT` e `ApiContractIT` passaram com Docker. Ainda faltam testes de estados persistidos/cancelados, isolamento e a confirmação selecionada atômica.
+
 - Verificação intermediária: `./mvnw -q verify` passou com Docker após as migrações e mudanças realizadas; não fecha a Spec 10, que ainda tem critérios e confirmação mensal pendentes.
 
 - S10-T07 parcial (parcelas): consulta de movimentação materializada retorna `seriesId`, `occurrenceIndex` e `installmentCount`; `TransactionsIT` e `ApiContractIT` passaram com Docker. Confirmação mensal e metadados equivalentes de cartão permanecem pendentes.
