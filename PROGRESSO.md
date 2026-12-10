@@ -122,7 +122,7 @@
 | S10-T00 | Registrar a Spec 10 no repositório | Contrato de trabalho | S09 | Concluída | Commit `911f68e` |
 | S10-T01 | Persistir nome no cadastro e expor no perfil | Cadastro/perfil | S10-T00 | Concluída | `AuthRegistrationIT` via Testcontainers |
 | S10-T02 | Edição de perfil e troca de senha | Perfil | S10-T01 | Concluída | `AuthLoginIT`, `AuthRegistrationIT` e `ApiContractIT` com Docker |
-| S10-T03 | Tipo de conta, ajuste do saldo e transferências | ACC | S10-T01 | Aberta | Migração, diário, idempotência, concorrência e janela de 72h |
+| S10-T03 | Tipo de conta, ajuste do saldo e transferências | ACC | S10-T01 | Concluída | `BankAccountsIT`: tipos, ajuste, concorrência, janela de 72h e rollback; contrato atualizado |
 | S10-T04 | Tipo fixo na edição e estorno de movimentação | TX | S10-T03 | Aberta | Baixas múltiplas, concorrência, datas e efeito financeiro |
 | S10-T05 | Metadados de cartão e conta padrão | CARD | S10-T03 | Aberta | Texto `0042`, isolamento da conta e pagamento |
 | S10-T06 | Snapshot hierárquico e transferência de propriedade | BUD/AUTH | S10-T01 | Concluída | `CategoryIT` e `WalletAccessIT` com Docker: hierarquia, links antigos, permissões, perfil e corrida de remoção |
@@ -143,7 +143,7 @@
 
 - S10-T04 parcial (estorno): nova movimentação oposta quitada, vinculada à origem e compensada nas contas das baixas; `TransactionsIT` cobre despesa em duas contas e tentativa repetida; `./mvnw -q -Dit.test=TransactionsIT,ApiContractIT verify` passou com Docker. `TransactionsIT` também cobriu estorno de receita sem meta, data futura inválida, replay e edição descritiva posterior. Edição financeira posterior também foi validada com correção de baixa, saldo atualizado e vínculo preservado. Falta concorrência.
 
-- S10-T03 parcial (edição de transferência): prazo de 72 horas, correção de ambas as pernas e vínculo histórico de correções; `BankAccountsIT` cobre alteração de valor, saldos e bloqueio após prazo, e `ApiContractIT` cobre a rota. `./mvnw -q -Dit.test=BankAccountsIT,ApiContractIT verify` passou com Docker. `BankAccountsIT` também confirmou aceitação antes e rejeição depois de 72 horas e edição repetida sem novo efeito. Falta teste de rollback da correção.
+- S10-T03 parcial (edição de transferência): prazo de 72 horas, correção de ambas as pernas e vínculo histórico de correções; `BankAccountsIT` cobre alteração de valor, saldos e bloqueio após prazo, e `ApiContractIT` cobre a rota. `./mvnw -q -Dit.test=BankAccountsIT,ApiContractIT verify` passou com Docker. `BankAccountsIT` também confirmou aceitação antes e rejeição depois de 72 horas e edição repetida sem novo efeito. Falha injetada na segunda perna também confirmou rollback integral da correção.
 
 - S10-T05 parcial: cartão aceita e retorna bandeira, quatro dígitos como texto e conta padrão ativa da mesma carteira; `CardsIT`, `IntegratedScenarioIT` e `ApiContractIT` passaram com Docker. `CardsIT` também rejeitou conta padrão alheia ou arquivada e confirmou leitura com metadados nulos. Falta testar pagamento com escolha alternativa. A suíte completa anterior falhou no cenário integrado por data antiga de transferência; cenário atualizado para data do servidor e teste específico passou.
 

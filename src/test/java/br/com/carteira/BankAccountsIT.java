@@ -264,6 +264,20 @@ class BankAccountsIT {
         assertThat(edit.body()).contains("Ajustada", "30.00", "editableUntil");
         assertThat(owner.get(accounts + "/" + source).body()).contains("70.00");
         assertThat(owner.get(accounts + "/" + destination).body()).contains("30.00");
+        jdbc.execute("create function fail_edit_credit() returns trigger as $$ begin "
+                + "if new.entry_type = 'TRANSFER_IN' then raise exception 'forced failure'; end if; "
+                + "return new; end; $$ language plpgsql");
+        jdbc.execute("create trigger fail_edit_credit before insert on bank_entry "
+                + "for each row execute function fail_edit_credit()");
+        try {
+            owner.csrf();
+            assertThat(owner.patch(route, "{\"amount\":\"40.00\"}", "\"0\"").statusCode()).isEqualTo(500);
+        } finally {
+            jdbc.execute("drop trigger fail_edit_credit on bank_entry");
+            jdbc.execute("drop function fail_edit_credit()");
+        }
+        assertThat(owner.get(accounts + "/" + source).body()).contains("70.00");
+        assertThat(owner.get(accounts + "/" + destination).body()).contains("30.00");
         owner.csrf();
         assertThat(owner.patch(route, "{\"amount\":\"30.00\"}", "\"0\"").statusCode()).isEqualTo(200);
         assertThat(jdbc.queryForObject("select count(*) from bank_transfer_correction where transfer_id = ?",
