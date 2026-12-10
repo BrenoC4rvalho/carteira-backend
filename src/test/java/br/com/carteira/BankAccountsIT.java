@@ -135,6 +135,10 @@ class BankAccountsIT {
         Integer count = jdbc.queryForObject("select count(*) from bank_balance_adjustment where account_id = ?",
                 Integer.class, UUID.fromString(accountId));
         assertThat(count).isEqualTo(2);
+        String month = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString().substring(0, 7);
+        var overview = owner.get("wallets/" + walletId + "/monthly-overview?month=" + month);
+        assertThat(overview.statusCode()).as(overview.body()).isEqualTo(200);
+        assertThat(overview.body()).contains("\"cashReceived\":\"0.00\"", "\"cashPaid\":\"0.00\"");
     }
 
     @Test
@@ -167,6 +171,9 @@ class BankAccountsIT {
         owner.csrf();
         assertThat(owner.delete(route, "\"0\"").statusCode()).isEqualTo(204);
         assertThat(owner.get(route).body()).contains("ARCHIVED");
+        owner.csrf();
+        assertThat(owner.post(route + "/balance-adjustments", "{\"desiredBalance\":\"10.00\","
+                + "\"reason\":\"Correção\"}", "\"1\"").statusCode()).isEqualTo(409);
         assertThat(owner.get(route + "/entries").body()).contains("OPENING");
         assertThat(owner.get(accountsPath).body()).doesNotContain(emptyId);
         assertThat(owner.get(accountsPath + "?includeArchived=true").body())
