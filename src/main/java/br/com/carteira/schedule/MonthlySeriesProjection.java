@@ -59,7 +59,10 @@ public class MonthlySeriesProjection {
                         state = "CONFIRMED";
                     }
                 }
-                result.add(new Occurrence("CASH", id, occurrence.index(), view.description(), view.type(),
+                String description = occurrence.id() == null ? view.description() : jdbc.queryForObject(
+                        "select description from cash_transaction where wallet_id = ? and id = ?", String.class,
+                        walletId, occurrence.id());
+                result.add(new Occurrence("CASH", id, occurrence.index(), description, view.type(),
                         occurrence.plannedDate(), occurrence.amount(), state, occurrence.id(), suggested));
             }
         }

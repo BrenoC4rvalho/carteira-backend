@@ -30,10 +30,11 @@ class TransactionSeriesService {
     private final AuditService audit;
     private final Clock clock;
     private final SeriesAlertService alerts;
+    private final SeriesMaterializer materializer;
 
     TransactionSeriesService(JdbcTemplate jdbc, WalletAccess access,
             ClassificationAccess classifications, BankAccountAccess accounts,
-            AuditService audit, Clock clock, SeriesAlertService alerts) {
+            AuditService audit, Clock clock, SeriesAlertService alerts, SeriesMaterializer materializer) {
         this.jdbc = jdbc;
         this.access = access;
         this.classifications = classifications;
@@ -41,6 +42,7 @@ class TransactionSeriesService {
         this.audit = audit;
         this.clock = clock;
         this.alerts = alerts;
+        this.materializer = materializer;
     }
 
     @Transactional
@@ -158,7 +160,7 @@ class TransactionSeriesService {
         }
         View changed = editOccurrence(actor, walletId, seriesId, affectedIndex, ifMatch,
                 new OccurrenceEdit("THIS_AND_FUTURE", "EDIT", newAmount, plan.date(),
-                        plan.intervalUnit(), plan.intervalCount(), null));
+                        plan.intervalUnit(), plan.intervalCount(), null, null, null, null, null));
         alerts.recordIncrease(walletId, seriesId, changed.version(), affectedIndex,
                 plan.date(), plan.amount(), newAmount);
         return new PriceChange(plan.amount(), newAmount,
@@ -242,6 +244,10 @@ class TransactionSeriesService {
             return reviseFuture(actor, walletId, seriesId, index, row, edit,
                     originalDate);
         }
+        if ("EDIT".equals(edit.action()) && (edit.description() != null || edit.goalCode() != null
+                || edit.categoryId() != null || edit.subcategoryId() != null)) {
+            return editIndividualMetadata(actor, walletId, seriesId, index, edit, originalDate);
+        }
         Integer persisted = jdbc.queryForObject("select count(*) from cash_transaction "
                         + "where wallet_id = ? and series_id = ? and occurrence_index = ?",
                 Integer.class, walletId, seriesId, index);
@@ -267,6 +273,51 @@ class TransactionSeriesService {
         audit.record(actor, walletId, "SERIES_OCCURRENCE_CHANGED", "transaction_series",
                 seriesId, "{}");
         return get(actor, walletId, seriesId);
+    }
+
+    private View editIndividualMetadata(UUID actor, UUID walletId, UUID seriesId, int index,
+            OccurrenceEdit edit, LocalDate originalDate) {
+        if (edit.description() != null && (edit.description().isBlank() || edit.description().trim().length() > 255)
+                || edit.amount() != null && (edit.amount().signum() <= 0 || edit.amount().scale() > 2)
+                || edit.intervalUnit() != null || edit.intervalCount() != null || edit.futureTotalAmount() != null) {
+            throw invalid();
+        }
+        List<LocalDate> dates = jdbc.query("select planned_date from series_exception where wallet_id = ? "
+                        + "and series_id = ? and occurrence_index = ? and action = 'EDIT' and planned_date is not null",
+                (rs, row) -> rs.getObject(1, LocalDate.class), walletId, seriesId, index);
+        LocalDate effective = dates.isEmpty() ? originalDate : dates.getFirst();
+        materializer.materializeOccurrence(walletId, java.time.YearMonth.from(effective), seriesId, index);
+        List<UUID> rows = jdbc.query("select id from cash_transaction where wallet_id = ? and series_id = ? "
+                        + "and occurrence_index = ? and cancelled_at is null for update", (rs, row) -> (UUID) rs.getObject(1),
+                walletId, seriesId, index);
+        if (rows.isEmpty()) {
+            throw invalid();
+        }
+        UUID transactionId = rows.getFirst();
+        Integer paid = jdbc.queryForObject("select count(*) from cash_settlement where wallet_id = ? "
+                + "and transaction_id = ? and reversed_at is null", Integer.class, walletId, transactionId);
+        if (paid != null && paid > 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "OCCURRENCE_PROTECTED", "Settled occurrence is protected");
+        }
+        List<Metadata> values = jdbc.query("select kind, goal_code, category_id, subcategory_id from cash_transaction "
+                        + "where wallet_id = ? and id = ?", (rs, row) -> new Metadata(rs.getString(1), rs.getString(2),
+                        (UUID) rs.getObject(3), (UUID) rs.getObject(4)), walletId, transactionId);
+        Metadata current = values.getFirst();
+        String goal = edit.goalCode() == null ? current.goalCode() : edit.goalCode();
+        UUID category = edit.categoryId() == null ? current.categoryId() : edit.categoryId();
+        UUID subcategory = edit.subcategoryId() == null ? current.subcategoryId() : edit.subcategoryId();
+        classifications.validate(walletId, current.type(), goal, category, subcategory);
+        jdbc.update("update cash_transaction set description = coalesce(?, description), amount = coalesce(?, amount), "
+                        + "planned_date = coalesce(?, planned_date), goal_code = ?, category_id = ?, subcategory_id = ?, "
+                        + "version = version + 1 where wallet_id = ? and id = ?",
+                edit.description() == null ? null : edit.description().trim(), edit.amount(), edit.plannedDate(),
+                goal, category, subcategory, walletId, transactionId);
+        jdbc.update("update transaction_series set version = version + 1 where wallet_id = ? and id = ?", walletId, seriesId);
+        audit.record(actor, walletId, "SERIES_OCCURRENCE_CHANGED", "cash_transaction", transactionId, "{}");
+        return get(actor, walletId, seriesId);
+    }
+
+    private record Metadata(String type, String goalCode, UUID categoryId, UUID subcategoryId) {
     }
 
     private View changeInstallment(UUID actor, UUID walletId, UUID seriesId,
@@ -496,7 +547,8 @@ class TransactionSeriesService {
 
     record OccurrenceEdit(String scope, String action, BigDecimal amount,
                           LocalDate plannedDate, String intervalUnit,
-                          Integer intervalCount, BigDecimal futureTotalAmount) {
+                          Integer intervalCount, BigDecimal futureTotalAmount, String description, String goalCode,
+                          UUID categoryId, UUID subcategoryId) {
     }
 
     record PriceChange(@JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal previousAmount,

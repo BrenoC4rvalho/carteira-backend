@@ -131,6 +131,8 @@
 
 ## Entregas verificadas
 
+- S10-T07 parcial: edição `THIS_ONLY` de recorrência de caixa aceita descrição e classificação, materializa sem baixa e aparece como `TO_CONFIRM`; `TransactionsIT` passou com Docker. Ainda faltam edição equivalente de cartão e classificação futura.
+
 - S10-T07 parcial: `TransactionsIT` confirmou que ocorrência materializada pelo processador sem baixa continua `TO_CONFIRM` e é confirmada uma vez em reenvios concorrentes.
 
 - S10-T02 adicional: `AuthLoginIT` confirmou edição parcial, normalização de e-mail e login com o novo endereço e a nova senha.

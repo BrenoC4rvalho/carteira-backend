@@ -625,6 +625,32 @@ class TransactionsIT {
     }
 
     @Test
+    void editProjectedCashOccurrenceDescriptionAndClassificationBeforeConfirmation() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String category = id(owner.post("wallets/" + wallet + "/categories", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        var created = owner.post("wallets/" + wallet + "/transaction-series", "{\"mode\":\"RECURRING\","
+                + "\"type\":\"EXPENSE\",\"description\":\"Plano\",\"amount\":\"20.00\","
+                + "\"firstDate\":\"2027-05-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,"
+                + "\"goalCode\":\"COMFORT\"}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = id(created.body());
+        owner.csrf();
+        var edited = owner.patch("wallets/" + wallet + "/transaction-series/" + series + "/occurrences/1",
+                "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"description\":\"Plano corrigido\","
+                        + "\"goalCode\":\"FIXED_COSTS\",\"categoryId\":\"" + category + "\"}", "\"0\"");
+        assertThat(edited.statusCode()).as(edited.body()).isEqualTo(200);
+        var list = owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-05&origin=CASH");
+        assertThat(list.body()).contains("Plano corrigido", "TO_CONFIRM", series);
+        assertThat(jdbc.queryForObject("select goal_code from cash_transaction where wallet_id = ? and series_id = ?",
+                String.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo("FIXED_COSTS");
+        assertThat(jdbc.queryForObject("select count(*) from bank_entry where wallet_id = ?", Integer.class,
+                UUID.fromString(wallet))).isZero();
+    }
+
+    @Test
     void monthlyConfirmationSettlesOnlySelectedOccurrence() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());

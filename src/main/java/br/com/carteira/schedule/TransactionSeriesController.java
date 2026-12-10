@@ -75,7 +75,8 @@ class TransactionSeriesController {
                 seriesId, index, ifMatch, new TransactionSeriesService.OccurrenceEdit(
                         request.scope(), request.action(), request.amount(),
                         request.plannedDate(), request.intervalUnit(),
-                        request.intervalCount(), request.futureTotalAmount()));
+                        request.intervalCount(), request.futureTotalAmount(), request.description(), request.goalCode(),
+                        request.categoryId(), request.subcategoryId()));
         return ResponseEntity.ok().eTag(VersionGuard.etag(result.version())).body(result);
     }
 
@@ -107,7 +108,8 @@ class TransactionSeriesController {
 
     record OccurrenceRequest(String scope, String action, BigDecimal amount,
                              LocalDate plannedDate, String intervalUnit,
-                             Integer intervalCount, BigDecimal futureTotalAmount) {
+                             Integer intervalCount, BigDecimal futureTotalAmount, String description, String goalCode,
+                             UUID categoryId, UUID subcategoryId) {
     }
 
     record PriceRequest(BigDecimal newAmount, Integer fromOccurrenceIndex,

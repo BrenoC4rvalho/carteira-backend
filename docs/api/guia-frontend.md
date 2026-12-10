@@ -1076,3 +1076,5 @@ Movimentações materializadas de uma série incluem `seriesId` e `occurrenceInd
 Na edição `THIS_ONLY` de uma recorrência de cartão, `targetClosingMonth` escolhe manualmente a fatura; a confirmação preserva essa escolha. Sem escolha manual, o ciclo é calculado a partir da data da cobrança.
 
 Compras recorrentes retornadas na fatura incluem `seriesId` e `occurrenceIndex`; compras parceladas preservam `purchaseGroupId`, `installmentNumber` e `installments`.
+
+Na recorrência de caixa, a edição `THIS_ONLY` aceita descrição e classificação e materializa a ocorrência ainda não confirmada, sem baixa bancária.
