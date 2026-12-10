@@ -219,9 +219,9 @@ class CardService {
                 card.defaultAccountId());
     }
 
-    private void validateMetadata(UUID walletId, String brand, String digits, UUID accountId) {
+    private void validateMetadata(UUID walletId, String brand, Object digits, UUID accountId) {
         if (brand != null && (brand.isBlank() || brand.length() > 100)
-                || digits != null && !digits.matches("[0-9]{4}")) {
+                || digits != null && (!(digits instanceof String text) || !text.matches("[0-9]{4}"))) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_CARD_METADATA", "Invalid card metadata");
         }
         if (accountId != null) {
@@ -235,11 +235,11 @@ class CardService {
     }
 
     record Input(String name, BigDecimal creditLimit, Integer closingDay, Integer dueDay,
-                 String brand, String lastFourDigits, UUID defaultAccountId) {
+                 String brand, Object lastFourDigits, UUID defaultAccountId) {
     }
 
     record Change(String name, BigDecimal creditLimit, Integer closingDay, Integer dueDay,
-                  String brand, String lastFourDigits, UUID defaultAccountId) {
+                  String brand, Object lastFourDigits, UUID defaultAccountId) {
     }
 
     record ConfigurationPreview(LocalDate effectiveFrom, LocalDate firstClosingDate,

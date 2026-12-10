@@ -74,6 +74,9 @@ class CardsIT {
         assertThat(owner.patch(route + "/" + card, "{\"lastFourDigits\":\"12\"}", "\"0\"")
                 .statusCode()).isEqualTo(422);
         owner.csrf();
+        assertThat(owner.patch(route + "/" + card, "{\"lastFourDigits\":1234}", "\"0\"")
+                .statusCode()).isEqualTo(422);
+        owner.csrf();
         var updated = owner.patch(route + "/" + card, "{\"lastFourDigits\":\"0007\"}", "\"0\"");
         assertThat(updated.statusCode()).as(updated.body()).isEqualTo(200);
         assertThat(updated.body()).contains("0007");
