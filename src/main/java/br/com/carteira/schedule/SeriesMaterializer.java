@@ -104,15 +104,24 @@ public class SeriesMaterializer {
 
     private void insert(UUID walletId, Series item, int index, LocalDate date,
             BigDecimal amount) {
+        List<Metadata> revisions = jdbc.query("select description, goal_code, category_id, subcategory_id "
+                        + "from cash_series_metadata_revision where wallet_id = ? and series_id = ? and start_index <= ? "
+                        + "order by revision_number desc limit 1", (rs, row) -> new Metadata(rs.getString(1), rs.getString(2),
+                        (UUID) rs.getObject(3), (UUID) rs.getObject(4)), walletId, item.id(), index);
+        Metadata metadata = revisions.isEmpty() ? new Metadata(item.description(), item.goalCode(), item.categoryId(),
+                item.subcategoryId()) : revisions.getFirst();
         jdbc.update("insert into cash_transaction (id, wallet_id, description, "
                                 + "kind, amount, planned_date, suggested_account_id, "
                                 + "goal_code, category_id, subcategory_id, series_id, "
                                 + "occurrence_index) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                                 + "on conflict (wallet_id, series_id, occurrence_index) "
                                 + "do nothing",
-                UUID.randomUUID(), walletId, item.description(), item.type(), amount, date,
-                item.suggestedAccountId(), item.goalCode(), item.categoryId(),
-                item.subcategoryId(), item.id(), index);
+                UUID.randomUUID(), walletId, metadata.description(), item.type(), amount, date,
+                item.suggestedAccountId(), metadata.goalCode(), metadata.categoryId(),
+                metadata.subcategoryId(), item.id(), index);
+    }
+
+    private record Metadata(String description, String goalCode, UUID categoryId, UUID subcategoryId) {
     }
 
     private record Series(UUID id, String description, String type, BigDecimal amount,

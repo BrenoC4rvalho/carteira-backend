@@ -646,6 +646,22 @@ class TransactionsIT {
         assertThat(list.body()).contains("Plano corrigido", "TO_CONFIRM", series);
         assertThat(jdbc.queryForObject("select goal_code from cash_transaction where wallet_id = ? and series_id = ?",
                 String.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo("FIXED_COSTS");
+        owner.csrf();
+        var future = owner.patch("wallets/" + wallet + "/transaction-series/" + series + "/occurrences/2",
+                "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"description\":\"Plano futuro\","
+                        + "\"goalCode\":\"KNOWLEDGE\"}", "\"1\"");
+        assertThat(future.statusCode()).as(future.body()).isEqualTo(200);
+        assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-06&origin=CASH").body())
+                .contains("Plano futuro", "TO_CONFIRM");
+        assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-05&origin=CASH").body())
+                .contains("Plano corrigido");
+        materializer.materializeMonth(UUID.fromString(wallet), YearMonth.parse("2027-06"));
+        assertThat(jdbc.queryForObject("select description from cash_transaction where wallet_id = ? "
+                + "and series_id = ? and occurrence_index = 2", String.class,
+                UUID.fromString(wallet), UUID.fromString(series))).isEqualTo("Plano futuro");
+        assertThat(jdbc.queryForObject("select goal_code from cash_transaction where wallet_id = ? "
+                + "and series_id = ? and occurrence_index = 2", String.class,
+                UUID.fromString(wallet), UUID.fromString(series))).isEqualTo("KNOWLEDGE");
         assertThat(jdbc.queryForObject("select count(*) from bank_entry where wallet_id = ?", Integer.class,
                 UUID.fromString(wallet))).isZero();
     }

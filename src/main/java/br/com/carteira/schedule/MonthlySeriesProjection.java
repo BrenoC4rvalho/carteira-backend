@@ -59,9 +59,17 @@ public class MonthlySeriesProjection {
                         state = "CONFIRMED";
                     }
                 }
-                String description = occurrence.id() == null ? view.description() : jdbc.queryForObject(
-                        "select description from cash_transaction where wallet_id = ? and id = ?", String.class,
-                        walletId, occurrence.id());
+                String description;
+                if (occurrence.id() == null) {
+                    List<String> revisions = jdbc.query("select description from cash_series_metadata_revision "
+                                    + "where wallet_id = ? and series_id = ? and start_index <= ? "
+                                    + "order by revision_number desc limit 1", (rs, row) -> rs.getString(1),
+                            walletId, id, occurrence.index());
+                    description = revisions.isEmpty() ? view.description() : revisions.getFirst();
+                } else {
+                    description = jdbc.queryForObject("select description from cash_transaction where wallet_id = ? and id = ?",
+                            String.class, walletId, occurrence.id());
+                }
                 result.add(new Occurrence("CASH", id, occurrence.index(), description, view.type(),
                         occurrence.plannedDate(), occurrence.amount(), state, occurrence.id(), suggested));
             }

@@ -3001,7 +3001,7 @@ paths:
                 scope: { type: string, enum: [THIS_ONLY, THIS_AND_FUTURE] }
                 action: { type: string, enum: [EDIT, CANCEL], description: CANCEL with THIS_AND_FUTURE stops future projections; a later EDIT revision at the same pivot may restore them }
                 amount: { type: string, description: Positive replacement amount on EDIT; required for future revision }
-                description: { type: string, maxLength: 255, description: Individual occurrence edit }
+                description: { type: string, maxLength: 255, description: Individual or future occurrence edit }
                 goalCode: { type: string }
                 categoryId: { type: string, format: uuid }
                 subcategoryId: { type: string, format: uuid }

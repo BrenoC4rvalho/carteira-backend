@@ -131,7 +131,7 @@
 
 ## Entregas verificadas
 
-- S10-T07 parcial: edição `THIS_ONLY` de recorrência de caixa aceita descrição e classificação, materializa sem baixa e aparece como `TO_CONFIRM`; `TransactionsIT` passou com Docker. Ainda faltam edição equivalente de cartão e classificação futura.
+- S10-T07 parcial: edição `THIS_ONLY` de recorrência de caixa aceita descrição e classificação, materializa sem baixa e aparece como `TO_CONFIRM`; `TransactionsIT` passou com Docker. Revisão `THIS_AND_FUTURE` de descrição/classificação de caixa foi implementada e validada na projeção e materialização, preservando exceção individual. Falta edição equivalente de cartão.
 
 - S10-T07 parcial: `TransactionsIT` confirmou que ocorrência materializada pelo processador sem baixa continua `TO_CONFIRM` e é confirmada uma vez em reenvios concorrentes.
 
