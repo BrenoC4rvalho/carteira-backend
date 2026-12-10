@@ -214,6 +214,10 @@ class CategoryIT {
                 "{\"name\":\"Mercado\"}").body()
                 .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
         owner.csrf();
+        var child = owner.post("wallets/" + source + "/categories/" + sourceCategory + "/subcategories",
+                "{\"name\":\"Frutas\"}");
+        assertThat(child.statusCode()).as(child.body()).isEqualTo(201);
+        owner.csrf();
         var export = owner.post("wallets/" + source + "/category-exports",
                 "{\"categoryIds\":[\"" + sourceCategory + "\"]}");
         String token = export.body().replaceAll(".*\"token\":\"([^\"]+)\".*", "$1");
@@ -228,7 +232,7 @@ class CategoryIT {
         var first = destinationOwner.post(route, "{\"token\":\"" + token + "\"}",
                 null, importKey);
         assertThat(first.statusCode()).as(first.body()).isEqualTo(200);
-        assertThat(first.body()).contains("Mercado", "created").doesNotContain("Feira");
+        assertThat(first.body()).contains("Mercado", "Frutas", "created").doesNotContain("Feira");
         assertThat(first.body()).doesNotContain(sourceCategory);
         destinationOwner.csrf();
         var replay = destinationOwner.post(route, "{\"token\":\"" + token + "\"}",
@@ -237,7 +241,7 @@ class CategoryIT {
         destinationOwner.csrf();
         var repeated = destinationOwner.post(route, "{\"token\":\"" + token + "\"}");
         assertThat(repeated.statusCode()).isEqualTo(200);
-        assertThat(repeated.body()).contains("existing");
+        assertThat(repeated.body()).contains("existing", "Frutas");
         assertThat(destinationOwner.get("wallets/" + destination + "/categories")
                 .body()).contains("Mercado").doesNotContain("Feira");
 

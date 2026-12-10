@@ -49,9 +49,13 @@ class CategoryExportService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EXPORT",
                     "Select unique active categories and 1 to 30 days of validity");
         }
-        List<String> names = jdbc.query("select name from category where wallet_id = ? "
+        List<SnapshotCategory> names = jdbc.query("select id, name from category where wallet_id = ? "
                         + "and archived_at is null and id = any(?) order by normalized_name",
-                (rs, row) -> rs.getString(1), walletId, ids.toArray(UUID[]::new));
+                (rs, row) -> new SnapshotCategory(rs.getString(2), jdbc.query(
+                        "select name from subcategory where wallet_id = ? and category_id = ? "
+                                + "and archived_at is null order by normalized_name",
+                        (child, index) -> child.getString(1), walletId, rs.getObject(1))),
+                walletId, ids.toArray(UUID[]::new));
         if (names.size() != ids.size()) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "CATEGORY_UNAVAILABLE", "Every selected category must be active in the source wallet");
@@ -97,6 +101,9 @@ class CategoryExportService {
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException(exception);
         }
+    }
+
+    record SnapshotCategory(String name, List<String> subcategories) {
     }
 
     record ExportView(UUID id, UUID sourceWalletId, String token,
