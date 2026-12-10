@@ -27,7 +27,7 @@ public class MonthlyCardProjection {
     public List<RecurringOccurrence> occurrences(UUID actor, UUID walletId, YearMonth month, UUID cardFilter) {
         List<RecurringOccurrence> result = new ArrayList<>();
         List<CardSeriesId> ids = jdbc.query("select id, card_id from card_purchase_series "
-                        + "where wallet_id = ? and (?::uuid is null or card_id = ?::uuid) order by id",
+                        + "where wallet_id = ? and mode = 'RECURRING' and (?::uuid is null or card_id = ?::uuid) order by id",
                 (rs, row) -> new CardSeriesId((UUID) rs.getObject(1), (UUID) rs.getObject(2)),
                 walletId, cardFilter, cardFilter);
         for (CardSeriesId id : ids) {
