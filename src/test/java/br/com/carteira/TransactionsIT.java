@@ -268,6 +268,40 @@ class TransactionsIT {
     }
 
     @Test
+    void reversingIncomeCanCreateExpenseWithoutGoalAndBeEdited() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"confirmOpening\":true}").body());
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String route = "wallets/" + wallet + "/transactions";
+        owner.csrf();
+        String income = id(owner.post(route, "{\"description\":\"Recebido\",\"type\":\"INCOME\","
+                + "\"amount\":\"25.00\",\"plannedDate\":\"" + today + "\",\"initialSettlement\":{"
+                + "\"accountId\":\"" + account + "\",\"amount\":\"25.00\",\"effectiveDate\":\""
+                + today + "\"}}").body());
+        String reverse = route + "/" + income + "/reverse";
+        owner.csrf();
+        var invalid = owner.post(reverse, "{\"reversalDate\":\"" + LocalDate.parse(today).plusDays(1) + "\"}");
+        assertThat(invalid.statusCode()).isEqualTo(422);
+        String key = UUID.randomUUID().toString();
+        String body = "{\"reversalDate\":\"" + today + "\"}";
+        owner.csrf();
+        var reversal = owner.post(reverse, body, key);
+        assertThat(reversal.statusCode()).as(reversal.body()).isEqualTo(201);
+        assertThat(reversal.body()).contains("EXPENSE", "SETTLED", "\"goalCode\":null", income);
+        owner.csrf();
+        assertThat(owner.post(reverse, body, key).body()).isEqualTo(reversal.body());
+        String reversed = id(reversal.body());
+        owner.csrf();
+        var edited = owner.patch(route + "/" + reversed, "{\"description\":\"Estorno corrigido\"}", "\"0\"");
+        assertThat(edited.statusCode()).as(edited.body()).isEqualTo(200);
+        assertThat(edited.body()).contains("Estorno corrigido", income);
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account).body()).contains("0.00");
+    }
+
+    @Test
     void descriptiveAndClassificationEditIsVersionedEvenAfterSettlement() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
