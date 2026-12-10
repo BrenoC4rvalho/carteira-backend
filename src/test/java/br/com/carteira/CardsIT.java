@@ -249,9 +249,12 @@ class CardsIT {
                 "{\"name\":\"Banco\",\"openingBalance\":\"500.00\","
                         + "\"confirmOpening\":true}").body());
         owner.csrf();
+        String suggested = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Padrão\",\"openingBalance\":\"100.00\",\"confirmOpening\":true}").body());
+        owner.csrf();
         String card = id(owner.post("wallets/" + wallet + "/cards",
                 "{\"name\":\"Visa\",\"creditLimit\":\"500.00\","
-                        + "\"closingDay\":3,\"dueDay\":10}").body());
+                        + "\"closingDay\":3,\"dueDay\":10,\"defaultAccountId\":\"" + suggested + "\"}").body());
         String route = "wallets/" + wallet + "/cards/" + card;
         owner.csrf();
         assertThat(owner.post(route + "/purchases", "{\"description\":\"Notebook\","
@@ -271,6 +274,7 @@ class CardsIT {
                 "\"availableLimit\":\"240.00\"");
         assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account)
                 .body()).contains("460.00");
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + suggested).body()).contains("100.00");
     }
 
     @Test

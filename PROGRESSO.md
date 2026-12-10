@@ -124,7 +124,7 @@
 | S10-T02 | Edição de perfil e troca de senha | Perfil | S10-T01 | Concluída | `AuthLoginIT`, `AuthRegistrationIT` e `ApiContractIT` com Docker |
 | S10-T03 | Tipo de conta, ajuste do saldo e transferências | ACC | S10-T01 | Concluída | `BankAccountsIT`: tipos, ajuste, concorrência, janela de 72h e rollback; contrato atualizado |
 | S10-T04 | Tipo fixo na edição e estorno de movimentação | TX | S10-T03 | Concluída | `TransactionsIT`: ambos os sentidos, múltiplas contas, replay, concorrência, datas, isolamento e correção |
-| S10-T05 | Metadados de cartão e conta padrão | CARD | S10-T03 | Aberta | Texto `0042`, isolamento da conta e pagamento |
+| S10-T05 | Metadados de cartão e conta padrão | CARD | S10-T03 | Concluída | `CardsIT`: `0042`, contas alheia/arquivada, cartão antigo e pagamento por outra conta |
 | S10-T06 | Snapshot hierárquico e transferência de propriedade | BUD/AUTH | S10-T01 | Concluída | `CategoryIT` e `WalletAccessIT` com Docker: hierarquia, links antigos, permissões, perfil e corrida de remoção |
 | S10-T07 | Consulta e confirmação mensal de recorrências | SER/CARD/TX | S10-T04–06 | Aberta | Seleção atomicamente confirmada, identidade e mês/fatura |
 | S10-T08 | Sincronizar OpenAPI, guia e aceites finais | API | S10-T02–07 | Aberta | `./mvnw verify`, smoke Compose e cenário integrado |
@@ -145,7 +145,7 @@
 
 - S10-T03 parcial (edição de transferência): prazo de 72 horas, correção de ambas as pernas e vínculo histórico de correções; `BankAccountsIT` cobre alteração de valor, saldos e bloqueio após prazo, e `ApiContractIT` cobre a rota. `./mvnw -q -Dit.test=BankAccountsIT,ApiContractIT verify` passou com Docker. `BankAccountsIT` também confirmou aceitação antes e rejeição depois de 72 horas e edição repetida sem novo efeito. Falha injetada na segunda perna também confirmou rollback integral da correção.
 
-- S10-T05 parcial: cartão aceita e retorna bandeira, quatro dígitos como texto e conta padrão ativa da mesma carteira; `CardsIT`, `IntegratedScenarioIT` e `ApiContractIT` passaram com Docker. `CardsIT` também rejeitou conta padrão alheia ou arquivada e confirmou leitura com metadados nulos. Falta testar pagamento com escolha alternativa. A suíte completa anterior falhou no cenário integrado por data antiga de transferência; cenário atualizado para data do servidor e teste específico passou.
+- S10-T05 parcial: cartão aceita e retorna bandeira, quatro dígitos como texto e conta padrão ativa da mesma carteira; `CardsIT`, `IntegratedScenarioIT` e `ApiContractIT` passaram com Docker. `CardsIT` também rejeitou conta padrão alheia ou arquivada e confirmou leitura com metadados nulos. `CardsIT` confirmou pagamento com outra conta ativa sem debitar a conta padrão. A suíte completa anterior falhou no cenário integrado por data antiga de transferência; cenário atualizado para data do servidor e teste específico passou.
 
 - S10-T06 parcial (hierarquia): exportação inclui subcategorias ativas e importação cria ou identifica subcategorias por categoria, aceitando snapshots antigos de nomes. `./mvnw -q -Dit.test=CategoryIT,ApiContractIT verify` passou com Docker, incluindo importação e repetição. `CategoryIT` também confirmou categoria existente, coincidência arquivada e leitura de snapshot legado.
 
