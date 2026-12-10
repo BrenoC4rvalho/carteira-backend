@@ -579,14 +579,15 @@ class TransactionSeriesService {
                         rs.getBigDecimal(3), rs.getDate(4) == null ? null
                                 : rs.getDate(4).toLocalDate())), walletId, id)
                 .forEach(entry -> exceptions.put(entry.getKey(), entry.getValue()));
-        List<Occurrence> occurrences = jdbc.query("select id, occurrence_index, "
+        List<Occurrence> allOccurrences = jdbc.query("select id, occurrence_index, "
                         + "planned_date, amount, cancelled_at is not null "
                         + "from cash_transaction "
                         + "where wallet_id = ? and series_id = ? order by occurrence_index",
                 (rs, number) -> new Occurrence((UUID) rs.getObject(1), rs.getInt(2),
                         rs.getDate(3).toLocalDate(), rs.getBigDecimal(4), false,
-                        rs.getBoolean(5)), walletId, id)
-                .stream().filter(item -> from == null || !item.plannedDate().isBefore(from)
+                        rs.getBoolean(5)), walletId, id);
+        List<Occurrence> occurrences = allOccurrences.stream()
+                .filter(item -> from == null || !item.plannedDate().isBefore(from)
                         && !item.plannedDate().isAfter(to)).toList();
         if ("RECURRING".equals(row.mode())) {
             var projections = new java.util.ArrayList<Occurrence>();
@@ -623,7 +624,7 @@ class TransactionSeriesService {
                     continue;
                 }
                 final int occurrenceIndex = index;
-                if (occurrences.stream().noneMatch(item -> item.index() == occurrenceIndex)) {
+                if (allOccurrences.stream().noneMatch(item -> item.index() == occurrenceIndex)) {
                     projections.add(new Occurrence(null, index, date,
                             exception != null && exception.amount() != null
                                     ? exception.amount() : plan.amount(), true, false));

@@ -646,10 +646,13 @@ class TransactionsIT {
         assertThat(list.body()).contains("Plano corrigido", "TO_CONFIRM", series);
         owner.csrf();
         var revisedIndividual = owner.patch("wallets/" + wallet + "/transaction-series/" + series + "/occurrences/1",
-                "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"amount\":\"21.00\"}", "\"1\"");
+                "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"amount\":\"21.00\","
+                        + "\"plannedDate\":\"2027-04-10\"}", "\"1\"");
         assertThat(revisedIndividual.statusCode()).as(revisedIndividual.body()).isEqualTo(200);
-        assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-05&origin=CASH").body())
+        assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-04&origin=CASH").body())
                 .contains("Plano corrigido", "21.00");
+        assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-05&origin=CASH").body())
+                .doesNotContain("Plano corrigido");
         assertThat(jdbc.queryForObject("select goal_code from cash_transaction where wallet_id = ? and series_id = ?",
                 String.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo("FIXED_COSTS");
         materializer.materializeMonth(UUID.fromString(wallet), YearMonth.parse("2027-06"));
@@ -662,7 +665,7 @@ class TransactionsIT {
                 .contains("Plano futuro", "TO_CONFIRM", "25.00", "2027-06-11");
         assertThat(owner.get("wallets/" + wallet + "/monthly-overview/items?month=2027-06").body())
                 .contains("Plano futuro");
-        assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-05&origin=CASH").body())
+        assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-04&origin=CASH").body())
                 .contains("Plano corrigido");
         materializer.materializeMonth(UUID.fromString(wallet), YearMonth.parse("2027-06"));
         assertThat(jdbc.queryForObject("select description from cash_transaction where wallet_id = ? "
