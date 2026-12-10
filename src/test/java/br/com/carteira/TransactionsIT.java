@@ -257,7 +257,23 @@ class TransactionsIT {
         assertThat(owner.post(transactions + "/" + original + "/settlements", "{\"accountId\":\"" + b
                 + "\",\"amount\":\"20.00\",\"effectiveDate\":\"" + today + "\"}").statusCode()).isEqualTo(201);
         owner.csrf();
-        var reversal = owner.post(transactions + "/" + original + "/reverse", "{\"reversalDate\":\"" + today + "\"}");
+        String reverseRoute = transactions + "/" + original + "/reverse";
+        owner.csrf();
+        assertThat(owner.post(reverseRoute, "{\"reversalDate\":\"" + LocalDate.parse(today).minusDays(1) + "\"}")
+                .statusCode()).isEqualTo(422);
+        owner.csrf();
+        String other = id(owner.post("wallets", "{\"name\":\"Outra\"}").body());
+        owner.csrf();
+        assertThat(owner.post("wallets/" + other + "/transactions/" + original + "/reverse",
+                "{\"reversalDate\":\"" + today + "\"}").statusCode()).isEqualTo(404);
+        owner.csrf();
+        String reverseBody = "{\"reversalDate\":\"" + today + "\"}";
+        var one = CompletableFuture.supplyAsync(() -> postUnchecked(owner, reverseRoute, reverseBody, UUID.randomUUID().toString()));
+        var two = CompletableFuture.supplyAsync(() -> postUnchecked(owner, reverseRoute, reverseBody, UUID.randomUUID().toString()));
+        var firstResult = one.join();
+        var secondResult = two.join();
+        assertThat(firstResult.statusCode() + secondResult.statusCode()).isEqualTo(201 + 409);
+        var reversal = firstResult.statusCode() == 201 ? firstResult : secondResult;
         assertThat(reversal.statusCode()).as(reversal.body()).isEqualTo(201);
         assertThat(reversal.body()).contains("Estorno - Mercado", "INCOME", "SETTLED", original);
         assertThat(owner.get(accounts + "/" + a).body()).contains("100.00");
