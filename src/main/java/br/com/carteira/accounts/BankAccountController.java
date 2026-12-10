@@ -46,7 +46,7 @@ class BankAccountController {
         String canonical = json(new Object[]{request.name() == null ? null : request.name().trim(),
                 request.openingBalance() == null ? null
                         : request.openingBalance().stripTrailingZeros().toPlainString(),
-                request.openingDate(), request.confirmOpening()});
+                request.openingDate(), request.confirmOpening(), request.accountType()});
         var result = idempotency.execute(actor, walletId, "ACCOUNT_CREATE", key,
                 canonical, () -> {
                     access.requireMember(actor, walletId);
@@ -54,7 +54,7 @@ class BankAccountController {
                 }, () -> {
                     var account = accounts.create(actor, walletId, request.name(),
                             request.openingBalance(), request.openingDate(),
-                            request.confirmOpening());
+                            request.confirmOpening(), request.accountType());
                     return new IdempotencyService.Result(201, json(account));
                 });
         return ResponseEntity.status(result.status()).eTag("0")
@@ -102,7 +102,7 @@ class BankAccountController {
             @RequestHeader(value = "If-Match", required = false) String ifMatch,
             @RequestBody RenameRequest request) {
         var account = accounts.rename((UUID) authentication.getPrincipal(), walletId,
-                accountId, request.name(), ifMatch);
+                accountId, request.name(), request.accountType(), ifMatch);
         return ResponseEntity.ok().eTag(Long.toString(account.version())).body(account);
     }
 
@@ -124,9 +124,9 @@ class BankAccountController {
     }
 
     record CreateRequest(String name, BigDecimal openingBalance,
-                         LocalDate openingDate, boolean confirmOpening) {
+                         LocalDate openingDate, boolean confirmOpening, String accountType) {
     }
 
-    record RenameRequest(String name) {
+    record RenameRequest(String name, String accountType) {
     }
 }

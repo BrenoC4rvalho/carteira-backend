@@ -1504,6 +1504,7 @@ paths:
               required: [name, confirmOpening]
               properties:
                 name: { type: string, minLength: 1, maxLength: 100 }
+                accountType: { type: string, enum: [CHECKING, INVESTMENT, EMERGENCY_RESERVE], default: CHECKING }
                 openingBalance: { type: string, default: '0.00', example: '1000.00' }
                 openingDate: { type: string, format: date, description: Defaults to wallet-local today }
                 confirmOpening: { type: boolean, enum: [true] }
@@ -1611,9 +1612,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [name]
+              description: Provide name and/or accountType
               properties:
                 name: { type: string, minLength: 1, maxLength: 100 }
+                accountType: { type: string, enum: [CHECKING, INVESTMENT, EMERGENCY_RESERVE] }
             example: { name: Banco renomeado }
       responses:
         '200':
@@ -4311,12 +4313,13 @@ components:
         status: { type: string, enum: [created, existing, archived] }
     BankAccount:
       type: object
-      required: [id, walletId, name, status, openingBalance, openingDate, currentBalance, negativeBalance, version]
+      required: [id, walletId, name, status, openingBalance, openingDate, currentBalance, negativeBalance, version, accountType]
       properties:
         id: { type: string, format: uuid }
         walletId: { type: string, format: uuid }
         name: { type: string, minLength: 1, maxLength: 100 }
         status: { type: string, enum: [ACTIVE, ARCHIVED] }
+        accountType: { type: string, enum: [CHECKING, INVESTMENT, EMERGENCY_RESERVE] }
         openingBalance: { type: string, example: '1000.00' }
         openingDate: { type: string, format: date }
         currentBalance: { type: string, example: '1000.00' }

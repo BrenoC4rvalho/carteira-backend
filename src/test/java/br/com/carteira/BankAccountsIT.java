@@ -93,11 +93,15 @@ class BankAccountsIT {
         owner.csrf();
         var renamed = owner.patch(route, "{\"name\":\"Renomeada\"}", "\"0\"");
         assertThat(renamed.statusCode()).as(renamed.body()).isEqualTo(200);
-        assertThat(renamed.body()).contains("Renomeada", "500.00", "\"version\":1");
+        assertThat(renamed.body()).contains("Renomeada", "500.00", "\"version\":1", "CHECKING");
+        owner.csrf();
+        var changedType = owner.patch(route, "{\"accountType\":\"INVESTMENT\"}", "\"1\"");
+        assertThat(changedType.statusCode()).as(changedType.body()).isEqualTo(200);
+        assertThat(changedType.body()).contains("INVESTMENT", "Renomeada", "500.00");
         owner.csrf();
         assertThat(owner.patch(route, "{\"name\":\"De novo\"}", "\"0\"")
                 .statusCode()).isEqualTo(409);
-        assertThat(owner.get(route).body()).contains("Renomeada", "500.00");
+        assertThat(owner.get(route).body()).contains("Renomeada", "500.00", "INVESTMENT");
     }
 
     @Test

@@ -131,6 +131,8 @@
 
 ## Entregas verificadas
 
+- S10-T03 parcial (tipo de conta): migração define `CHECKING` para contas existentes; criação, consulta e edição aceitam os três tipos. `./mvnw -q -Dit.test=BankAccountsIT,ApiContractIT verify` passou com Docker. Permanecem ajuste de saldo e transferências.
+
 - S10-T01–T02: cadastro com nome, edição de perfil de conta antiga, conflito de e-mail com rollback, troca de senha e revogação de sessão; `./mvnw -q -Dit.test=AuthLoginIT,AuthRegistrationIT,ApiContractIT verify` passou com Docker. OpenAPI e guia atualizados.
 
 - S01-T01/ARQ-01: `ArchitectureTest` falhou inicialmente porque nenhum módulo existia; passou após a criação dos oito módulos declarados. `./mvnw -q -Dtest=ArchitectureTest test` passou. Maven Wrapper 3.9.12 e CI mínima criados.

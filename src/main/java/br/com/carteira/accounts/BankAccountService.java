@@ -34,7 +34,7 @@ class BankAccountService {
 
     @Transactional
     AccountView create(UUID actor, UUID walletId, String rawName,
-            BigDecimal openingBalance, LocalDate openingDate, boolean confirmed) {
+            BigDecimal openingBalance, LocalDate openingDate, boolean confirmed, String rawType) {
         access.requireMember(actor, walletId);
         access.requireActive(walletId);
         if (!confirmed) {
@@ -42,6 +42,7 @@ class BankAccountService {
                     "Account opening must be confirmed");
         }
         String name = validateName(rawName);
+        String accountType = validateType(rawType == null ? "CHECKING" : rawType);
         BigDecimal balance = openingBalance == null ? new BigDecimal("0.00") : openingBalance;
         if (balance.scale() > 2 || balance.precision() - balance.scale() > 17) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_AMOUNT",
@@ -55,15 +56,15 @@ class BankAccountService {
         }
         UUID id = UUID.randomUUID();
         jdbc.update("insert into bank_account "
-                + "(id, wallet_id, name, opening_balance, opening_date) "
-                + "values (?, ?, ?, ?, ?)", id, walletId, name, balance, date);
+                + "(id, wallet_id, name, opening_balance, opening_date, account_type) "
+                + "values (?, ?, ?, ?, ?, ?)", id, walletId, name, balance, date, accountType);
         jdbc.update("insert into bank_entry (id, wallet_id, account_id, entry_type, delta, "
                         + "effective_date, reference_type, reference_id, actor_user_id) "
                         + "values (?, ?, ?, 'OPENING', ?, ?, 'ACCOUNT_OPENING', ?, ?)",
                 UUID.randomUUID(), walletId, id, balance, date, id, actor);
         audit.record(actor, walletId, "ACCOUNT_OPENED", "bank_account", id, "{}");
         return new AccountView(id, walletId, name, "ACTIVE", balance, date,
-                balance, balance.signum() < 0, 0);
+                balance, balance.signum() < 0, 0, accountType);
     }
 
     AccountPage list(UUID actor, UUID walletId, boolean includeArchived, int page, int size) {
@@ -84,13 +85,13 @@ class BankAccountService {
                         + "a.opening_balance, a.opening_date, "
                         + "coalesce((select sum(e.delta) from bank_entry e "
                         + "where e.wallet_id = a.wallet_id and e.account_id = a.id "
-                        + "and e.effective_date <= ?), 0), a.version" + where
+                        + "and e.effective_date <= ?), 0), a.version, a.account_type" + where
                         + " order by a.name, a.id limit ? offset ?",
                 (rs, row) -> new AccountView((UUID) rs.getObject(1),
                         (UUID) rs.getObject(2), rs.getString(3), rs.getString(4),
                         rs.getBigDecimal(5), rs.getObject(6, LocalDate.class),
                         rs.getBigDecimal(7), rs.getBigDecimal(7).signum() < 0,
-                        rs.getLong(8)), today, walletId, includeArchived,
+                        rs.getLong(8), rs.getString(9)), today, walletId, includeArchived,
                 size, (long) page * size);
         return new AccountPage(items, total == null ? 0 : total, page, size,
                 walletBalance == null ? BigDecimal.ZERO : walletBalance);
@@ -103,13 +104,13 @@ class BankAccountService {
                         + "a.opening_balance, a.opening_date, "
                         + "coalesce((select sum(e.delta) from bank_entry e "
                         + "where e.wallet_id = a.wallet_id and e.account_id = a.id "
-                        + "and e.effective_date <= ?), 0), a.version "
+                        + "and e.effective_date <= ?), 0), a.version, a.account_type "
                         + "from bank_account a where a.wallet_id = ? and a.id = ?",
                 (rs, row) -> new AccountView((UUID) rs.getObject(1),
                         (UUID) rs.getObject(2), rs.getString(3), rs.getString(4),
                         rs.getBigDecimal(5), rs.getObject(6, LocalDate.class),
                         rs.getBigDecimal(7), rs.getBigDecimal(7).signum() < 0,
-                        rs.getLong(8)), today, walletId, accountId);
+                        rs.getLong(8), rs.getString(9)), today, walletId, accountId);
         if (found.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND",
                     "Bank account not found");
@@ -143,7 +144,7 @@ class BankAccountService {
 
     @Transactional
     AccountView rename(UUID actor, UUID walletId, UUID accountId,
-            String rawName, String ifMatch) {
+            String rawName, String rawType, String ifMatch) {
         access.requireMember(actor, walletId);
         access.requireActive(walletId);
         List<AccountState> states = jdbc.query("select version, status from bank_account "
@@ -159,9 +160,13 @@ class BankAccountService {
                     "Bank account is archived");
         }
         VersionGuard.check(ifMatch, states.getFirst().version());
-        String name = validateName(rawName);
-        jdbc.update("update bank_account set name = ?, version = version + 1 "
-                + "where wallet_id = ? and id = ?", name, walletId, accountId);
+        if (rawName == null && rawType == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ACCOUNT", "Provide name or account type");
+        }
+        String name = rawName == null ? null : validateName(rawName);
+        String accountType = rawType == null ? null : validateType(rawType);
+        jdbc.update("update bank_account set name = coalesce(?, name), account_type = coalesce(?, account_type), "
+                + "version = version + 1 where wallet_id = ? and id = ?", name, accountType, walletId, accountId);
         audit.record(actor, walletId, "ACCOUNT_RENAMED", "bank_account", accountId, "{}");
         return get(actor, walletId, accountId);
     }
@@ -223,6 +228,13 @@ class BankAccountService {
         return LocalDate.now(clock.withZone(ZoneId.of(zone)));
     }
 
+    private String validateType(String type) {
+        if (!List.of("CHECKING", "INVESTMENT", "EMERGENCY_RESERVE").contains(type)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ACCOUNT_TYPE", "Invalid account type");
+        }
+        return type;
+    }
+
     private String validateName(String rawName) {
         if (rawName == null || rawName.trim().isEmpty() || rawName.trim().length() > 100) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ACCOUNT_NAME",
@@ -235,7 +247,7 @@ class BankAccountService {
                        @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal openingBalance,
                        LocalDate openingDate,
                        @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal currentBalance,
-                       boolean negativeBalance, long version) {
+                       boolean negativeBalance, long version, String accountType) {
     }
 
     record AccountPage(List<AccountView> items, long total, int page, int size,

@@ -1050,3 +1050,5 @@ if (forecastLine) {
   if (!seriesDetail.ok) throw await seriesDetail.json();
 }
 ```
+
+Contas bancárias aceitam `accountType` (`CHECKING`, `INVESTMENT` ou `EMERGENCY_RESERVE`) na criação e edição. Contas antigas e criações sem o campo usam `CHECKING`; a resposta inclui o tipo.
