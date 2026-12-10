@@ -139,7 +139,7 @@
 
 - S10-T07 parcial (parcelas): consulta de movimentação materializada retorna `seriesId`, `occurrenceIndex` e `installmentCount`; `TransactionsIT` e `ApiContractIT` passaram com Docker. Confirmação mensal e metadados equivalentes de cartão permanecem pendentes.
 
-- S10-T04 parcial (estorno): nova movimentação oposta quitada, vinculada à origem e compensada nas contas das baixas; `TransactionsIT` cobre despesa em duas contas e tentativa repetida; `./mvnw -q -Dit.test=TransactionsIT,ApiContractIT verify` passou com Docker. `TransactionsIT` também cobriu estorno de receita sem meta, data futura inválida, replay e edição descritiva posterior. Faltam concorrência e edição financeira posterior.
+- S10-T04 parcial (estorno): nova movimentação oposta quitada, vinculada à origem e compensada nas contas das baixas; `TransactionsIT` cobre despesa em duas contas e tentativa repetida; `./mvnw -q -Dit.test=TransactionsIT,ApiContractIT verify` passou com Docker. `TransactionsIT` também cobriu estorno de receita sem meta, data futura inválida, replay e edição descritiva posterior. Edição financeira posterior também foi validada com correção de baixa, saldo atualizado e vínculo preservado. Falta concorrência.
 
 - S10-T03 parcial (edição de transferência): prazo de 72 horas, correção de ambas as pernas e vínculo histórico de correções; `BankAccountsIT` cobre alteração de valor, saldos e bloqueio após prazo, e `ApiContractIT` cobre a rota. `./mvnw -q -Dit.test=BankAccountsIT,ApiContractIT verify` passou com Docker. Faltam testes precisos no limite, repetição e rollback.
 

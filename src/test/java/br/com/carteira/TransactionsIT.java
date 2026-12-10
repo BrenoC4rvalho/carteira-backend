@@ -298,7 +298,16 @@ class TransactionsIT {
         var edited = owner.patch(route + "/" + reversed, "{\"description\":\"Estorno corrigido\"}", "\"0\"");
         assertThat(edited.statusCode()).as(edited.body()).isEqualTo(200);
         assertThat(edited.body()).contains("Estorno corrigido", income);
-        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account).body()).contains("0.00");
+        String settlement = jdbc.queryForObject("select id::text from cash_settlement where wallet_id = ? "
+                        + "and transaction_id = ? and reversed_at is null", String.class,
+                UUID.fromString(wallet), UUID.fromString(reversed));
+        owner.csrf();
+        var corrected = owner.patch(route + "/" + reversed, "{\"amount\":\"20.00\","
+                + "\"settlementCorrection\":{\"settlementId\":\"" + settlement + "\",\"accountId\":\""
+                + account + "\",\"amount\":\"20.00\",\"effectiveDate\":\"" + today + "\"}}", "\"1\"");
+        assertThat(corrected.statusCode()).as(corrected.body()).isEqualTo(200);
+        assertThat(corrected.body()).contains("20.00", income);
+        assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account).body()).contains("5.00");
     }
 
     @Test
