@@ -2504,6 +2504,34 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 422, code: INVALID_CANCELLATION_DATE }
+  /api/v1/wallets/{walletId}/transactions/{transactionId}/reverse:
+    post:
+      operationId: reverseTransaction
+      summary: Create a settled opposite transaction for a fully settled transaction
+      security: [{ accessCookie: [] }]
+      parameters:
+        - { name: walletId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: transactionId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: X-XSRF-TOKEN, in: header, required: true, schema: { type: string } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reversalDate]
+              properties:
+                reversalDate: { type: string, format: date }
+      responses:
+        '201':
+          description: New settled transaction with opposite type and original reference
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CashTransaction' }
+        '404': { description: Transaction not found }
+        '409': { description: Original not settled or already reversed }
+        '422': { description: Invalid reversal date or account unavailable }
   /api/v1/wallets/{walletId}/transactions/{transactionId}/settlements:
     post:
       operationId: createSettlement
@@ -4466,6 +4494,7 @@ components:
       type: object
       required: [id, walletId, description, type, amount, plannedDate, status, settledAmount, remainingAmount, overdue, settledLate, version]
       properties:
+        reversalOfId: { type: [string, "null"], format: uuid }
         id: { type: string, format: uuid }
         walletId: { type: string, format: uuid }
         description: { type: string }

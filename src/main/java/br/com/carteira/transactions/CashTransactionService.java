@@ -96,7 +96,7 @@ class CashTransactionService {
                 remaining.signum() > 0 && input.plannedDate().isBefore(today(walletId)),
                 remaining.signum() == 0 && lastDate != null
                         && lastDate.isAfter(input.plannedDate()),
-                lastDate, remaining.signum() == 0 ? lastDate : null, 0);
+                lastDate, remaining.signum() == 0 ? lastDate : null, 0, null);
     }
 
     Page list(UUID actor, UUID walletId, LocalDate plannedFrom, LocalDate plannedTo,
@@ -139,7 +139,7 @@ class CashTransactionService {
         List<View> items = jdbc.query("select t.id, t.wallet_id, t.description, t.kind, "
                         + "t.amount, t.planned_date, t.suggested_account_id, t.goal_code, "
                         + "t.category_id, t.subcategory_id, t.version, "
-                        + "agg.settled, agg.last_date, t.cancelled_at is not null" + where
+                        + "agg.settled, agg.last_date, t.cancelled_at is not null, t.reversal_of_id" + where
                         + " order by t.planned_date, t.id limit ? offset ?",
                 (rs, row) -> map(rs, today), pageArgs);
         return new Page(items, total == null ? 0 : total, page, size);
@@ -151,7 +151,7 @@ class CashTransactionService {
         List<View> found = jdbc.query("select t.id, t.wallet_id, t.description, t.kind, "
                         + "t.amount, t.planned_date, t.suggested_account_id, t.goal_code, "
                         + "t.category_id, t.subcategory_id, t.version, "
-                        + "agg.settled, agg.last_date, t.cancelled_at is not null "
+                        + "agg.settled, agg.last_date, t.cancelled_at is not null, t.reversal_of_id "
                         + "from cash_transaction t left join lateral "
                         + "(select coalesce(sum(s.amount), 0) settled, "
                         + "max(s.effective_date) last_date from cash_settlement s "
@@ -164,6 +164,63 @@ class CashTransactionService {
                     "Transaction not found");
         }
         return found.getFirst();
+    }
+
+    @Transactional
+    View reverseTransaction(UUID actor, UUID walletId, UUID transactionId, LocalDate reversalDate) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        List<UUID> locked = jdbc.query("select id from cash_transaction where wallet_id = ? and id = ? "
+                        + "and cancelled_at is null for update", (rs, row) -> (UUID) rs.getObject(1),
+                walletId, transactionId);
+        if (locked.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "TRANSACTION_NOT_FOUND", "Transaction not found");
+        }
+        View original = get(actor, walletId, transactionId);
+        if (!original.status().equals("SETTLED")) {
+            throw new ApiException(HttpStatus.CONFLICT, "TRANSACTION_NOT_SETTLED", "Transaction must be settled");
+        }
+        Integer previous = jdbc.queryForObject("select count(*) from cash_transaction "
+                + "where wallet_id = ? and reversal_of_id = ?", Integer.class, walletId, transactionId);
+        if (previous != null && previous > 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "TRANSACTION_ALREADY_REVERSED", "Transaction already reversed");
+        }
+        if (reversalDate == null || reversalDate.isBefore(original.lastSettlementDate())
+                || reversalDate.isAfter(today(walletId))) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_REVERSAL_DATE", "Invalid reversal date");
+        }
+        String opposite = original.type().equals("INCOME") ? "EXPENSE" : "INCOME";
+        UUID id = UUID.randomUUID();
+        UUID category = original.categoryId();
+        UUID subcategory = original.subcategoryId();
+        if (category != null) {
+            try {
+                classifications.validate(walletId, "INCOME", null, category, subcategory);
+            } catch (ApiException exception) {
+                category = null;
+                subcategory = null;
+            }
+        }
+        jdbc.update("insert into cash_transaction (id, wallet_id, description, kind, amount, planned_date, "
+                        + "reversal_of_id, goal_code, category_id, subcategory_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                id, walletId, "Estorno - " + original.description(), opposite, original.amount(), reversalDate,
+                transactionId, original.goalCode(), category, subcategory);
+        List<SettlementView> settlements = jdbc.query("select id, transaction_id, account_id, amount, effective_date, "
+                        + "false, null::date from cash_settlement where wallet_id = ? and transaction_id = ? "
+                        + "and reversed_at is null order by account_id, id",
+                (rs, row) -> new SettlementView((UUID) rs.getObject(1), (UUID) rs.getObject(2),
+                        (UUID) rs.getObject(3), rs.getBigDecimal(4), rs.getObject(5, LocalDate.class), false, null),
+                walletId, transactionId);
+        for (SettlementView settlement : settlements) {
+            UUID settlementId = UUID.randomUUID();
+            journal.postSettlement(actor, walletId, settlement.accountId(), settlementId, settlement.amount(),
+                    reversalDate, opposite.equals("INCOME"));
+            jdbc.update("insert into cash_settlement (id, wallet_id, transaction_id, account_id, amount, "
+                    + "effective_date, actor_user_id) values (?, ?, ?, ?, ?, ?, ?)", settlementId,
+                    walletId, id, settlement.accountId(), settlement.amount(), reversalDate, actor);
+        }
+        audit.record(actor, walletId, "TRANSACTION_REVERSED", "cash_transaction", id, "{}");
+        return get(actor, walletId, id);
     }
 
     @Transactional
@@ -287,7 +344,11 @@ class CashTransactionService {
                 suggested, goal, category, subcategory, null));
         if (changes.containsKey("goalCode") || changes.containsKey("categoryId")
                 || changes.containsKey("subcategoryId")) {
-            classifications.validate(walletId, current.type(), goal, category, subcategory);
+            if (current.reversalOfId() != null && goal == null && "EXPENSE".equals(current.type())) {
+                classifications.validate(walletId, "INCOME", null, category, subcategory);
+            } else {
+                classifications.validate(walletId, current.type(), goal, category, subcategory);
+            }
         }
         if (changes.containsKey("suggestedAccountId") && suggested != null) {
             accounts.requireActive(walletId, suggested);
@@ -463,7 +524,7 @@ class CashTransactionService {
                 (UUID) rs.getObject(9), (UUID) rs.getObject(10), state,
                 settled, remaining, remaining.signum() > 0 && planned.isBefore(today),
                 remaining.signum() == 0 && last != null && last.isAfter(planned),
-                last, remaining.signum() == 0 ? last : null, rs.getLong(11));
+                last, remaining.signum() == 0 ? last : null, rs.getLong(11), (UUID) rs.getObject(15));
     }
 
     private void validate(Input input) {
@@ -509,7 +570,7 @@ class CashTransactionService {
                 @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal settledAmount,
                 @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal remainingAmount,
                 boolean overdue, boolean settledLate, LocalDate lastSettlementDate,
-                LocalDate settledDate, long version) {
+                LocalDate settledDate, long version, UUID reversalOfId) {
     }
 
     record Page(List<View> items, long total, int page, int size) {

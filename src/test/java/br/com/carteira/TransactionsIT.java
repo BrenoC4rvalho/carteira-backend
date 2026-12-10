@@ -235,6 +235,39 @@ class TransactionsIT {
     }
 
     @Test
+    void settledTransactionReversalCreatesOppositeTransactionOnceAcrossAccounts() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String accounts = "wallets/" + wallet + "/bank-accounts";
+        owner.csrf();
+        String a = id(owner.post(accounts, "{\"name\":\"A\",\"openingBalance\":\"100.00\","
+                + "\"confirmOpening\":true}").body());
+        owner.csrf();
+        String b = id(owner.post(accounts, "{\"name\":\"B\",\"openingBalance\":\"100.00\","
+                + "\"confirmOpening\":true}").body());
+        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String transactions = "wallets/" + wallet + "/transactions";
+        owner.csrf();
+        String original = id(owner.post(transactions, "{\"description\":\"Mercado\",\"type\":\"EXPENSE\","
+                + "\"amount\":\"30.00\",\"plannedDate\":\"" + today + "\",\"goalCode\":\"COMFORT\"}").body());
+        owner.csrf();
+        assertThat(owner.post(transactions + "/" + original + "/settlements", "{\"accountId\":\"" + a
+                + "\",\"amount\":\"10.00\",\"effectiveDate\":\"" + today + "\"}").statusCode()).isEqualTo(201);
+        owner.csrf();
+        assertThat(owner.post(transactions + "/" + original + "/settlements", "{\"accountId\":\"" + b
+                + "\",\"amount\":\"20.00\",\"effectiveDate\":\"" + today + "\"}").statusCode()).isEqualTo(201);
+        owner.csrf();
+        var reversal = owner.post(transactions + "/" + original + "/reverse", "{\"reversalDate\":\"" + today + "\"}");
+        assertThat(reversal.statusCode()).as(reversal.body()).isEqualTo(201);
+        assertThat(reversal.body()).contains("Estorno - Mercado", "INCOME", "SETTLED", original);
+        assertThat(owner.get(accounts + "/" + a).body()).contains("100.00");
+        assertThat(owner.get(accounts + "/" + b).body()).contains("100.00");
+        owner.csrf();
+        assertThat(owner.post(transactions + "/" + original + "/reverse", "{\"reversalDate\":\"" + today + "\"}")
+                .statusCode()).isEqualTo(409);
+    }
+
+    @Test
     void descriptiveAndClassificationEditIsVersionedEvenAfterSettlement() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
