@@ -231,7 +231,16 @@ class BankAccountsIT {
         assertThat(edit.body()).contains("Ajustada", "30.00", "editableUntil");
         assertThat(owner.get(accounts + "/" + source).body()).contains("70.00");
         assertThat(owner.get(accounts + "/" + destination).body()).contains("30.00");
-        jdbc.update("update bank_transfer set created_at = now() - interval '73 hours' where id = ?", UUID.fromString(id));
+        owner.csrf();
+        assertThat(owner.patch(route, "{\"amount\":\"30.00\"}", "\"0\"").statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("select count(*) from bank_transfer_correction where transfer_id = ?",
+                Integer.class, UUID.fromString(id))).isEqualTo(1);
+        jdbc.update("update bank_transfer set created_at = now() - interval '71 hours 59 minutes' where id = ?",
+                UUID.fromString(id));
+        owner.csrf();
+        assertThat(owner.patch(route, "{\"description\":\"Dentro do prazo\"}", "\"0\"").statusCode()).isEqualTo(200);
+        jdbc.update("update bank_transfer set created_at = now() - interval '72 hours 1 minute' where id = ?",
+                UUID.fromString(id));
         owner.csrf();
         assertThat(owner.patch(route, "{\"description\":\"Tardia\"}", "\"0\"").statusCode()).isEqualTo(409);
     }
