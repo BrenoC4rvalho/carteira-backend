@@ -42,7 +42,7 @@ test "$(curl -fsS "http://127.0.0.1:${APP_PORT}/actuator/health/readiness" \
   | jq -r .status)" = UP
 
 email="smoke-$(openssl rand -hex 8)@example.test"
-post auth/register "{\"email\":\"$email\",\"password\":\"smoke-password-123\"}" \
+post auth/register "{\"name\":\"Smoke\",\"email\":\"$email\",\"password\":\"smoke-password-123\"}" \
   | jq -e '.id' > /dev/null
 post auth/login "{\"email\":\"$email\",\"password\":\"smoke-password-123\"}" \
   | jq -e '.id' > /dev/null

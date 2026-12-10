@@ -131,6 +131,8 @@
 
 ## Entregas verificadas
 
+- S10-T08 parcial: `docker build -t carteira-api:local .` e `bash docker/smoke.sh` passaram com cadastro contendo nome, recriação da API, persistência e restauração isolada.
+
 - S10-T07 adicional: ao mover ocorrência materializada entre meses, a projeção não reaparece no mês anterior; `TransactionsIT` passou com Docker.
 
 - S10-T07 adicional: consulta e confirmação de caixa usam a conta sugerida da ocorrência materializada; `TransactionsIT` passou com Docker sem conta explícita no lote.
