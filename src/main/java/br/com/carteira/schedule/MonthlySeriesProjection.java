@@ -63,7 +63,7 @@ public class MonthlySeriesProjection {
                     BigDecimal settled = jdbc.queryForObject("select coalesce(sum(amount), 0) from cash_settlement "
                             + "where wallet_id = ? and transaction_id = ? and reversed_at is null", BigDecimal.class,
                             walletId, occurrence.id());
-                    if (settled.signum() > 0) {
+                    if (settled.compareTo(occurrence.amount()) >= 0) {
                         state = "CONFIRMED";
                     }
                 }

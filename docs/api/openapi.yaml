@@ -2828,7 +2828,10 @@ paths:
                     purchaseId: { type: [string, 'null'], format: uuid }
                     closingMonth: { type: string, example: '2027-02' }
                     dueMonth: { type: string, example: '2027-03' }
+              example:
+                - { origin: CASH, seriesId: 3770081c-2740-4c90-98e2-62e8dc6fd323, occurrenceIndex: 1, type: EXPENSE, plannedDate: '2027-02-10', amount: '20.00', description: Plano, state: TO_CONFIRM, transactionId: null, suggestedAccountId: null }
         '400': { description: Invalid month or origin }
+        '401': { description: Missing or revoked access session }
         '404': { description: Wallet not found }
   /api/v1/wallets/{walletId}/recurring-occurrences/confirmations:
     post:
@@ -2862,6 +2865,13 @@ paths:
                       cardId: { type: string, format: uuid }
                       accountId: { type: string, format: uuid }
                       effectiveDate: { type: string, format: date }
+            example:
+              month: '2027-02'
+              origin: CASH
+              accountId: 18f80b91-5cf9-4d85-8c82-5ca50328e8e3
+              effectiveDate: '2027-02-10'
+              items:
+                - { seriesId: 3770081c-2740-4c90-98e2-62e8dc6fd323, occurrenceIndex: 1 }
       responses:
         '200':
           description: Selected occurrences confirmed atomically
@@ -2889,8 +2899,15 @@ paths:
                 totalAmount: '20.00'
                 items:
                   - { seriesId: 3770081c-2740-4c90-98e2-62e8dc6fd323, occurrenceIndex: 1, resultId: 18f80b91-5cf9-4d85-8c82-5ca50328e8e3, amount: '20.00', state: CONFIRMED }
-        '409': { description: Already confirmed or idempotency conflict }
-        '422': { description: Invalid or unavailable selection }
+        '401': { description: Missing or revoked access session }
+        '403': { description: Missing or invalid CSRF token }
+        '409': { description: Idempotency conflict or archived wallet }
+        '422':
+          description: Invalid selection or an occurrence is unavailable; no item is confirmed
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              example: { type: about:blank, title: Unprocessable Entity, status: 422, detail: 'Selected occurrence is unavailable', code: OCCURRENCE_UNAVAILABLE }
   /api/v1/wallets/{walletId}/transaction-series:
     post:
       operationId: createTransactionSeries

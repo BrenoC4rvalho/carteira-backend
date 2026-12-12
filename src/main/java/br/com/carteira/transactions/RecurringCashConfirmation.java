@@ -34,7 +34,7 @@ public class RecurringCashConfirmation {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "OCCURRENCE_UNAVAILABLE", "Occurrence is unavailable");
         }
         var current = transactions.get(actor, walletId, ids.getFirst());
-        if (current.settledAmount().signum() != 0) {
+        if (current.remainingAmount().signum() <= 0) {
             throw new ApiException(HttpStatus.CONFLICT, "OCCURRENCE_ALREADY_CONFIRMED", "Occurrence already confirmed");
         }
         UUID chosen = accountId == null ? current.suggestedAccountId() : accountId;

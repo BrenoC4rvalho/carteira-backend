@@ -11,6 +11,7 @@
 - Revisões futuras de séries de cartão preservam ocorrências confirmadas com seus dados próprios; `./mvnw -q -Dit.test=CardsIT,ApiContractIT verify` passou com Docker.
 - `DatabaseMigrationIT` migrou um banco na versão 30 com usuário, conta e cartão antigos até a versão atual, verificando nome e metadados nulos e tipo de conta padrão; teste direcionado passou com Docker.
 - S10-T07: confirmação mensal passou a retornar estado por item e valores decimais em texto; consulta mensal e OpenAPI também descrevem valores em texto. Teste vermelho por estado ausente seguido de `./mvnw -q -Dit.test=TransactionsIT,CardsIT,ApiContractIT verify` verde com Docker.
+- S10-T07: recorrência de caixa parcialmente baixada continua elegível e a confirmação liquida somente o saldo restante. Teste reproduziu estado incorreto antes da correção; `TransactionsIT`, `CardsIT` e `ApiContractIT` passaram com Docker após a correção.
 - Última verificação: `./mvnw -q verify`, `docker build -t carteira-api:local .` e `bash docker/smoke.sh` passaram no fechamento da Spec 09. O smoke recriou a API, reiniciou o Postgres com o mesmo volume e restaurou dump custom em banco isolado.
 - Próxima ação: publicar imagem por tag imutável/digest quando houver registry e seguir o README para deploy; commits e tags permanecem locais.
 

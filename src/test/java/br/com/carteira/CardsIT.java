@@ -452,7 +452,7 @@ class CardsIT {
                         + "\"goalCode\":\"FIXED_COSTS\"}", "\"1\"");
         assertThat(future.statusCode()).as(future.body()).isEqualTo(200);
         assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-02&origin=CARD").body())
-                .contains("2027-02-01", "2027-04", "Streaming corrigido");
+                .contains("2027-02-01", "2027-04", "Streaming corrigido", "\"amount\":\"30.00\"");
         assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-03&origin=CARD").body())
                 .contains("Streaming futuro");
         String route = "wallets/" + wallet + "/recurring-occurrences/confirmations";

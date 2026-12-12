@@ -3,6 +3,7 @@
 Este guia acompanha a [referência OpenAPI](openapi.yaml) de autenticação, carteiras, metas, contas, movimentações, séries, cartões e visão mensal.
 
 Na resposta de `confirmRecurringOccurrences`, cada item inclui `state: "CONFIRMED"`, a identidade da série e o `resultId` da movimentação ou compra criada. `count` e `totalAmount` resumem a seleção confirmada.
+Uma recorrência de caixa com baixa parcial permanece `TO_CONFIRM`; a confirmação liquida somente o saldo restante, informado no total retornado.
 
 ## Convenções do contrato
 
