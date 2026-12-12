@@ -9,6 +9,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.LocalDate;
+import java.time.Duration;
 import java.time.ZoneId;
 import java.util.Set;
 import java.util.UUID;
@@ -17,6 +18,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -28,6 +31,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
+@Import(ControlledClock.Config.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CardsIT {
 
@@ -37,6 +41,14 @@ class CardsIT {
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    ControlledClock clock;
+
+    @BeforeEach
+    void resetClock() {
+        clock.reset();
+    }
 
     @Autowired
     JdbcTemplate jdbc;
@@ -61,7 +73,7 @@ class CardsIT {
         assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
         assertThat(created.body()).contains("0042", account);
         String card = id(created.body());
-        LocalDate today = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+        LocalDate today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo")));
         LocalDate closing = today.getDayOfMonth() <= 3 ? today.withDayOfMonth(3)
                 : today.plusMonths(1).withDayOfMonth(3);
         LocalDate due = closing.withDayOfMonth(10);
@@ -113,6 +125,31 @@ class CardsIT {
     }
 
     @Test
+    void invoiceBecomesOverdueAfterDueDateAcrossMonthBoundary() throws Exception {
+        UUID ownerId = user();
+        Browser owner = login(ownerId);
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\","
+                + "\"creditLimit\":\"100.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        var purchase = owner.post(route + "/purchases", "{\"description\":\"Livro\","
+                + "\"amount\":\"10.00\",\"purchaseDate\":\"2026-12-15\",\"goalCode\":\"KNOWLEDGE\"}");
+        assertThat(purchase.statusCode()).as(purchase.body()).isEqualTo(201);
+        clock.advance(Duration.ofDays(5));
+        owner = login(ownerId);
+        assertThat(owner.get(route + "/invoices/2026-12").body())
+                .contains("\"dueDate\":\"2026-12-20\"", "\"overdue\":false");
+        clock.advance(Duration.ofDays(1));
+        owner = login(ownerId);
+        assertThat(owner.get(route + "/invoices/2026-12").body()).contains("\"overdue\":true");
+        clock.advance(Duration.ofDays(11));
+        owner = login(ownerId);
+        assertThat(owner.get(route).body()).contains("\"closingMonth\":\"2027-01\"");
+    }
+
+    @Test
     void cardLimitAndNameUpdateImmediatelyWithVersionGuard() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
@@ -141,7 +178,7 @@ class CardsIT {
         String card = id(owner.post("wallets/" + wallet + "/cards",
                 "{\"name\":\"Visa\",\"creditLimit\":\"1000.00\","
                         + "\"closingDay\":3,\"dueDay\":10}").body());
-        LocalDate futureClose = LocalDate.now(ZoneId.of("America/Sao_Paulo"))
+        LocalDate futureClose = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo")))
                 .plusMonths(2).withDayOfMonth(3);
         LocalDate expectedStart = futureClose.plusDays(1);
         LocalDate expectedClose = futureClose.withDayOfMonth(20);
@@ -268,7 +305,7 @@ class CardsIT {
         var payment = owner.post(route + "/invoices/2027-02/payments",
                 "{\"accountId\":\"" + account + "\",\"amount\":\"40.00\","
                         + "\"effectiveDate\":\""
-                        + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}");
+                        + LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))) + "\"}");
         assertThat(payment.statusCode()).as(payment.body()).isEqualTo(201);
         assertThat(owner.get(route + "/invoices/2027-02").body())
                 .contains("\"paymentStatus\":\"PARTIAL\"",
@@ -301,11 +338,11 @@ class CardsIT {
         String payment = id(owner.post(route + "/invoices/2027-02/payments",
                 "{\"accountId\":\"" + account + "\",\"amount\":\"40.00\","
                         + "\"effectiveDate\":\""
-                        + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}").body());
+                        + LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))) + "\"}").body());
         owner.csrf();
         var reversed = owner.post(route + "/invoices/2027-02/payments/" + payment
                 + "/reverse", "{\"effectiveDate\":\""
-                + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}");
+                + LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))) + "\"}");
         assertThat(reversed.statusCode()).as(reversed.body()).isEqualTo(200);
         assertThat(reversed.body()).contains("\"reversed\":true");
         assertThat(owner.get(route + "/invoices/2027-02").body())
@@ -383,7 +420,7 @@ class CardsIT {
         String payment = id(owner.post(route + "/invoices/2027-02/payments",
                 "{\"accountId\":\"" + account + "\",\"amount\":\"40.00\","
                         + "\"effectiveDate\":\""
-                        + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}").body());
+                        + LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))) + "\"}").body());
         owner.csrf();
         assertThat(owner.patch(purchaseRoute, "{\"amount\":\"30.00\"}", "\"1\"")
                 .statusCode()).isEqualTo(409);
@@ -392,7 +429,7 @@ class CardsIT {
         owner.csrf();
         owner.post(route + "/invoices/2027-02/payments/" + payment + "/reverse",
                 "{\"effectiveDate\":\""
-                        + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}");
+                        + LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))) + "\"}");
         owner.csrf();
         assertThat(owner.delete(purchaseRoute, "\"1\"").statusCode()).isEqualTo(204);
         assertThat(owner.get(route).body()).contains("\"usedLimit\":\"0.00\"");
@@ -669,7 +706,7 @@ class CardsIT {
         assertThat(owner.post(route + "/invoices/2027-03/payments",
                 "{\"accountId\":\"" + account + "\",\"amount\":\"20.00\","
                         + "\"effectiveDate\":\""
-                        + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}")
+                        + LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))) + "\"}")
                 .statusCode()).isEqualTo(201);
         owner.csrf();
         var blocked = owner.post(route + "/purchases",
@@ -753,7 +790,7 @@ class CardsIT {
         assertThat(owner.post(route + "/invoices/2027-02/payments",
                 "{\"accountId\":\"" + account + "\",\"amount\":\"40.00\","
                         + "\"effectiveDate\":\""
-                        + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}")
+                        + LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))) + "\"}")
                 .statusCode()).isEqualTo(201);
         owner.csrf();
         String series = id(owner.post(route + "/purchase-series",
@@ -778,7 +815,7 @@ class CardsIT {
         assertThat(owner.post(route + "/invoices/2027-02/payments",
                 "{\"accountId\":\"" + account + "\",\"amount\":\"60.00\","
                         + "\"effectiveDate\":\""
-                        + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}")
+                        + LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))) + "\"}")
                 .statusCode()).isEqualTo(201);
         assertThat(owner.get(route + "/invoices/2027-02").body())
                 .contains("\"paymentStatus\":\"PAID\"");

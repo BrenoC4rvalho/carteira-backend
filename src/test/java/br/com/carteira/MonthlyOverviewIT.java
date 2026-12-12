@@ -14,6 +14,8 @@ import java.time.ZoneId;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -25,6 +27,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
+@Import(ControlledClock.Config.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class MonthlyOverviewIT {
 
@@ -34,6 +37,14 @@ class MonthlyOverviewIT {
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    ControlledClock clock;
+
+    @BeforeEach
+    void resetClock() {
+        clock.reset();
+    }
 
     @Autowired
     JdbcTemplate jdbc;
@@ -60,7 +71,7 @@ class MonthlyOverviewIT {
                 + "\"goalCode\":\"FIXED_COSTS\",\"initialSettlement\":{"
                 + "\"accountId\":\"" + account + "\",\"amount\":\"50.00\","
                 + "\"effectiveDate\":\""
-                + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}}")
+                + LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))) + "\"}}")
                 .statusCode()).isEqualTo(201);
         var overview = owner.get("wallets/" + wallet + "/monthly-overview?month=2027-11");
         assertThat(overview.statusCode()).as(overview.body()).isEqualTo(200);
@@ -91,7 +102,7 @@ class MonthlyOverviewIT {
         assertThat(owner.post(route + "/invoices/2027-02/payments",
                 "{\"accountId\":\"" + account + "\",\"amount\":\"40.00\","
                         + "\"effectiveDate\":\""
-                        + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}")
+                        + LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))) + "\"}")
                 .statusCode()).isEqualTo(201);
         owner.csrf();
         assertThat(owner.post(route + "/purchase-series",
@@ -114,7 +125,7 @@ class MonthlyOverviewIT {
             throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
-        LocalDate today = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+        LocalDate today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo")));
         String month = YearMonth.from(today).toString();
         owner.csrf();
         String first = id(owner.post("wallets/" + wallet + "/bank-accounts",

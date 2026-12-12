@@ -15,6 +15,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -26,6 +28,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
+@Import(ControlledClock.Config.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class TransactionsIT {
 
@@ -35,6 +38,14 @@ class TransactionsIT {
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    ControlledClock clock;
+
+    @BeforeEach
+    void resetClock() {
+        clock.reset();
+    }
 
     @Autowired
     JdbcTemplate jdbc;
@@ -50,7 +61,7 @@ class TransactionsIT {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
         String route = "wallets/" + wallet + "/transactions";
-        String date = LocalDate.now().toString();
+        String date = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         owner.csrf();
         var missingGoal = owner.post(route, "{\"description\":\"Café\","
                 + "\"type\":\"EXPENSE\",\"amount\":\"10.00\","
@@ -114,7 +125,7 @@ class TransactionsIT {
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
                 "{\"name\":\"Banco\",\"confirmOpening\":true}").body());
-        String date = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String date = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         String route = "wallets/" + wallet + "/transactions";
         String base = "{\"description\":\"Conta\",\"type\":\"EXPENSE\","
                 + "\"amount\":\"120.00\",\"plannedDate\":\"" + date + "\","
@@ -145,7 +156,7 @@ class TransactionsIT {
             throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
-        LocalDate today = LocalDate.now(ZoneId.of("America/Sao_Paulo"));
+        LocalDate today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo")));
         LocalDate previous = today.minusMonths(1).withDayOfMonth(1);
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
@@ -203,7 +214,7 @@ class TransactionsIT {
     void settlementReversalCompensatesBankEffectOnlyOnce() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
                 "{\"name\":\"Banco\",\"openingBalance\":\"500.00\","
@@ -249,7 +260,7 @@ class TransactionsIT {
         owner.csrf();
         String b = id(owner.post(accounts, "{\"name\":\"B\",\"openingBalance\":\"100.00\","
                 + "\"confirmOpening\":true}").body());
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         String transactions = "wallets/" + wallet + "/transactions";
         owner.csrf();
         String original = id(owner.post(transactions, "{\"description\":\"Mercado\",\"type\":\"EXPENSE\","
@@ -294,7 +305,7 @@ class TransactionsIT {
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
                 "{\"name\":\"Banco\",\"confirmOpening\":true}").body());
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         String route = "wallets/" + wallet + "/transactions";
         owner.csrf();
         String income = id(owner.post(route, "{\"description\":\"Recebido\",\"type\":\"INCOME\","
@@ -334,7 +345,7 @@ class TransactionsIT {
     void descriptiveAndClassificationEditIsVersionedEvenAfterSettlement() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         owner.csrf();
         String category = id(owner.post("wallets/" + wallet + "/categories",
                 "{\"name\":\"Casa\"}").body());
@@ -387,7 +398,7 @@ class TransactionsIT {
     void cancellingPaidTransactionCompensatesBankAndPreservesHistory() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
                 "{\"name\":\"Banco\",\"openingBalance\":\"100.00\","
@@ -425,7 +436,7 @@ class TransactionsIT {
     void correctingAmountAndSettlementReplacesEffectAtomically() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
                 "{\"name\":\"Banco\",\"openingBalance\":\"100.00\","
@@ -464,7 +475,7 @@ class TransactionsIT {
     void explicitBatchSettlesAllOrNoneAndReplaysOnce() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
                 "{\"name\":\"Banco\",\"openingBalance\":\"200.00\","
@@ -510,7 +521,7 @@ class TransactionsIT {
     void monthlyBatchIncludesPartialItemsAndAllowsEmptyMonth() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         String month = today.substring(0, 7);
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
@@ -558,7 +569,7 @@ class TransactionsIT {
     void concurrentBatchReplayHasOneBankEffectAndMalformedOverrideIsRejected() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
                 "{\"name\":\"Banco\",\"openingBalance\":\"100.00\","
@@ -718,7 +729,7 @@ class TransactionsIT {
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts", "{\"name\":\"Banco\","
                 + "\"openingBalance\":\"100.00\",\"confirmOpening\":true}").body());
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         owner.csrf();
         String series = id(owner.post("wallets/" + wallet + "/transaction-series", "{\"mode\":\"RECURRING\","
                 + "\"type\":\"EXPENSE\",\"description\":\"Plano\",\"amount\":\"20.00\","
@@ -761,7 +772,7 @@ class TransactionsIT {
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts", "{\"name\":\"Banco\","
                 + "\"openingBalance\":\"100.00\",\"confirmOpening\":true}").body());
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         owner.csrf();
         String series = id(owner.post("wallets/" + wallet + "/transaction-series", "{\"mode\":\"RECURRING\","
                 + "\"type\":\"EXPENSE\",\"description\":\"Plano\",\"amount\":\"20.00\","
@@ -792,7 +803,7 @@ class TransactionsIT {
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts", "{\"name\":\"Banco\","
                 + "\"openingBalance\":\"100.00\",\"confirmOpening\":true}").body());
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         String create = "{\"mode\":\"RECURRING\",\"type\":\"EXPENSE\",\"description\":\"Plano\","
                 + "\"amount\":\"20.00\",\"firstDate\":\"" + today + "\",\"intervalUnit\":\"MONTH\","
                 + "\"intervalCount\":1,\"goalCode\":\"COMFORT\"}";
@@ -821,7 +832,7 @@ class TransactionsIT {
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts", "{\"name\":\"Banco\","
                 + "\"openingBalance\":\"100.00\",\"confirmOpening\":true}").body());
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         owner.csrf();
         String series = id(owner.post("wallets/" + wallet + "/transaction-series", "{\"mode\":\"RECURRING\","
                 + "\"type\":\"EXPENSE\",\"description\":\"Plano\",\"amount\":\"20.00\","
@@ -872,8 +883,8 @@ class TransactionsIT {
     void monthlyBatchMaterializesOnlySelectedRecurringOccurrence() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
-        LocalDate firstDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"))
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
+        LocalDate firstDate = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo")))
                 .plusMonths(2).withDayOfMonth(10);
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
@@ -930,9 +941,9 @@ class TransactionsIT {
     void concurrentMonthlyBatchesMaterializeAndSettleOneOccurrence() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
-        LocalDate firstDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"))
+        LocalDate firstDate = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo")))
                 .plusMonths(2).withDayOfMonth(10);
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
                 "{\"name\":\"Banco\",\"openingBalance\":\"100.00\","
@@ -970,7 +981,7 @@ class TransactionsIT {
             throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
                 "{\"name\":\"Banco\",\"openingBalance\":\"100.00\","
@@ -1129,9 +1140,9 @@ class TransactionsIT {
             throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
-        LocalDate firstDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"))
+        LocalDate firstDate = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo")))
                 .plusMonths(2).withDayOfMonth(10);
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
                 "{\"name\":\"Banco\",\"openingBalance\":\"100.00\","
@@ -1228,7 +1239,7 @@ class TransactionsIT {
     void paidInstallmentIsExcludedAndReportedDuringFutureRedistribution() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
-        String today = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         owner.csrf();
         String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
                 "{\"name\":\"Banco\",\"openingBalance\":\"100.00\","

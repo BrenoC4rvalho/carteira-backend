@@ -11,6 +11,7 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.RSAPublicKeySpec;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.util.Base64;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -19,6 +20,8 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 
@@ -61,11 +64,13 @@ class JwtConfig {
     }
 
     @Bean
-    JwtDecoder jwtDecoder(KeyPair keyPair,
+    JwtDecoder jwtDecoder(KeyPair keyPair, Clock clock,
             @Value("${app.auth.issuer:carteira}") String issuer) {
         var decoder = NimbusJwtDecoder.withPublicKey(
                 (java.security.interfaces.RSAPublicKey) keyPair.getPublic()).build();
-        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(issuer));
+        var timestamp = new JwtTimestampValidator();
+        timestamp.setClock(clock);
+        decoder.setJwtValidator(JwtValidators.createDefaultWithValidators(timestamp, new JwtIssuerValidator(issuer)));
         return decoder;
     }
 }

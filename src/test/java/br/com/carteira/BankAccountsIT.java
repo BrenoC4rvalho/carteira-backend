@@ -9,10 +9,13 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.LocalDate;
+import java.time.Duration;
 import java.time.ZoneId;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -24,6 +27,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
+@Import(ControlledClock.Config.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class BankAccountsIT {
 
@@ -35,10 +39,28 @@ class BankAccountsIT {
     int port;
 
     @Autowired
+    ControlledClock clock;
+
+    @BeforeEach
+    void resetClock() {
+        clock.reset();
+    }
+
+    @Autowired
     JdbcTemplate jdbc;
 
     @Autowired
     PasswordEncoder passwords;
+
+    @Test
+    void accessTokenExpiresUsingTheControlledClock() throws Exception {
+        UUID ownerId = user();
+        Browser owner = login(ownerId);
+        assertThat(owner.get("auth/me").statusCode()).isEqualTo(200);
+        clock.advance(Duration.ofMinutes(17));
+        assertThat(owner.get("auth/me").statusCode()).isEqualTo(401);
+        assertThat(login(ownerId).get("auth/me").statusCode()).isEqualTo(200);
+    }
 
     @Test
     void openingBalancesProduceWalletTotalAndJournalEntries() throws Exception {
@@ -135,7 +157,7 @@ class BankAccountsIT {
         Integer count = jdbc.queryForObject("select count(*) from bank_balance_adjustment where account_id = ?",
                 Integer.class, UUID.fromString(accountId));
         assertThat(count).isEqualTo(2);
-        String month = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString().substring(0, 7);
+        String month = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString().substring(0, 7);
         var overview = owner.get("wallets/" + walletId + "/monthly-overview?month=" + month);
         assertThat(overview.statusCode()).as(overview.body()).isEqualTo(200);
         assertThat(overview.body()).contains("\"cashReceived\":\"0.00\"", "\"cashPaid\":\"0.00\"");
@@ -242,7 +264,8 @@ class BankAccountsIT {
 
     @Test
     void transferEditCorrectsBothLegsAndClosesAfter72Hours() throws Exception {
-        Browser owner = login(user());
+        UUID ownerId = user();
+        Browser owner = login(ownerId);
         String wallet = owner.post("wallets", "{\"name\":\"Casa\"}").body()
                 .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
         String accounts = "wallets/" + wallet + "/bank-accounts";
@@ -282,12 +305,11 @@ class BankAccountsIT {
         assertThat(owner.patch(route, "{\"amount\":\"30.00\"}", "\"0\"").statusCode()).isEqualTo(200);
         assertThat(jdbc.queryForObject("select count(*) from bank_transfer_correction where transfer_id = ?",
                 Integer.class, UUID.fromString(id))).isEqualTo(1);
-        jdbc.update("update bank_transfer set created_at = now() - interval '71 hours 59 minutes' where id = ?",
-                UUID.fromString(id));
+        clock.advance(Duration.ofHours(72).minusNanos(1));
+        owner = login(ownerId);
         owner.csrf();
         assertThat(owner.patch(route, "{\"description\":\"Dentro do prazo\"}", "\"0\"").statusCode()).isEqualTo(200);
-        jdbc.update("update bank_transfer set created_at = now() - interval '72 hours 1 minute' where id = ?",
-                UUID.fromString(id));
+        clock.advance(Duration.ofNanos(1));
         owner.csrf();
         assertThat(owner.patch(route, "{\"description\":\"Tardia\"}", "\"0\"").statusCode()).isEqualTo(409);
     }
@@ -308,7 +330,7 @@ class BankAccountsIT {
                 "{\"name\":\"B\",\"openingBalance\":\"100.00\","
                         + "\"confirmOpening\":true}").body()
                 .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
-        String date = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String date = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         String body = "{\"sourceAccountId\":\"" + sourceId
                 + "\",\"destinationAccountId\":\"" + targetId
                 + "\",\"amount\":\"200.00\",\"effectiveDate\":\"" + date + "\"}";
@@ -362,7 +384,7 @@ class BankAccountsIT {
                 "{\"name\":\"B\",\"openingBalance\":\"100.00\","
                         + "\"confirmOpening\":true}").body()
                 .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
-        String date = LocalDate.now(ZoneId.of("America/Sao_Paulo")).toString();
+        String date = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
         String transfers = "wallets/" + walletId + "/transfers";
         owner.csrf();
         String transferId = owner.post(transfers, "{\"sourceAccountId\":\"" + source
@@ -410,7 +432,7 @@ class BankAccountsIT {
         String body = "{\"sourceAccountId\":\"" + source
                 + "\",\"destinationAccountId\":\"" + destination
                 + "\",\"amount\":\"20.00\",\"effectiveDate\":\""
-                + LocalDate.now(ZoneId.of("America/Sao_Paulo")) + "\"}";
+                + LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))) + "\"}";
         String key = UUID.randomUUID().toString();
         owner.csrf();
         var first = CompletableFuture.supplyAsync(() -> postUnchecked(owner, route, body, key));
