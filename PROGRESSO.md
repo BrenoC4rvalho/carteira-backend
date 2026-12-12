@@ -9,6 +9,7 @@
 - Retomada: S10-T02 validada e registrada no commit `cf03f1d`; S10-T03 tem tipos de conta e ajuste de saldo parciais registrados nos commits `64cf13d`, `46c469c` e `4826774`.
 - `./mvnw -q -Dit.test=AuthLoginIT,AuthRegistrationIT,ApiContractIT verify` passou com Docker, incluindo conflito de e-mail e contrato.
 - Revisões futuras de séries de cartão preservam ocorrências confirmadas com seus dados próprios; `./mvnw -q -Dit.test=CardsIT,ApiContractIT verify` passou com Docker.
+- `DatabaseMigrationIT` migrou um banco na versão 30 com usuário, conta e cartão antigos até a versão atual, verificando nome e metadados nulos e tipo de conta padrão; teste direcionado passou com Docker.
 - Última verificação: `./mvnw -q verify`, `docker build -t carteira-api:local .` e `bash docker/smoke.sh` passaram no fechamento da Spec 09. O smoke recriou a API, reiniciou o Postgres com o mesmo volume e restaurou dump custom em banco isolado.
 - Próxima ação: publicar imagem por tag imutável/digest quando houver registry e seguir o README para deploy; commits e tags permanecem locais.
 
