@@ -1,5 +1,6 @@
 package br.com.carteira.schedule;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -88,7 +89,7 @@ public class MonthlySeriesProjection {
     }
 
     public record Occurrence(String origin, UUID seriesId, int occurrenceIndex, String description, String type,
-                             LocalDate plannedDate, BigDecimal amount, String state,
+                             LocalDate plannedDate, @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount, String state,
                              UUID transactionId, UUID suggestedAccountId) {
     }
 

@@ -2810,7 +2810,24 @@ paths:
             application/json:
               schema:
                 type: array
-                items: { type: object, additionalProperties: true }
+                items:
+                  type: object
+                  required: [origin, seriesId, occurrenceIndex, type, plannedDate, amount, description, state]
+                  properties:
+                    origin: { type: string, enum: [CASH, CARD] }
+                    seriesId: { type: string, format: uuid }
+                    occurrenceIndex: { type: integer, minimum: 1 }
+                    type: { type: string, enum: [INCOME, EXPENSE] }
+                    plannedDate: { type: string, format: date }
+                    amount: { type: string, example: '20.00' }
+                    description: { type: string }
+                    state: { type: string, enum: [TO_CONFIRM, CONFIRMED, CANCELLED] }
+                    transactionId: { type: [string, 'null'], format: uuid }
+                    suggestedAccountId: { type: [string, 'null'], format: uuid }
+                    cardId: { type: string, format: uuid }
+                    purchaseId: { type: [string, 'null'], format: uuid }
+                    closingMonth: { type: string, example: '2027-02' }
+                    dueMonth: { type: string, example: '2027-03' }
         '400': { description: Invalid month or origin }
         '404': { description: Wallet not found }
   /api/v1/wallets/{walletId}/recurring-occurrences/confirmations:
@@ -2846,7 +2863,32 @@ paths:
                       accountId: { type: string, format: uuid }
                       effectiveDate: { type: string, format: date }
       responses:
-        '200': { description: Selected occurrences confirmed }
+        '200':
+          description: Selected occurrences confirmed atomically
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count, totalAmount, items]
+                properties:
+                  count: { type: integer }
+                  totalAmount: { type: string, example: '20.00' }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [seriesId, occurrenceIndex, resultId, amount, state]
+                      properties:
+                        seriesId: { type: string, format: uuid }
+                        occurrenceIndex: { type: integer, minimum: 1 }
+                        resultId: { type: string, format: uuid, description: ID of the cash transaction or card purchase }
+                        amount: { type: string, example: '20.00' }
+                        state: { type: string, enum: [CONFIRMED] }
+              example:
+                count: 1
+                totalAmount: '20.00'
+                items:
+                  - { seriesId: 3770081c-2740-4c90-98e2-62e8dc6fd323, occurrenceIndex: 1, resultId: 18f80b91-5cf9-4d85-8c82-5ca50328e8e3, amount: '20.00', state: CONFIRMED }
         '409': { description: Already confirmed or idempotency conflict }
         '422': { description: Invalid or unavailable selection }
   /api/v1/wallets/{walletId}/transaction-series:

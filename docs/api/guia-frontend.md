@@ -2,6 +2,8 @@
 
 Este guia acompanha a [referência OpenAPI](openapi.yaml) de autenticação, carteiras, metas, contas, movimentações, séries, cartões e visão mensal.
 
+Na resposta de `confirmRecurringOccurrences`, cada item inclui `state: "CONFIRMED"`, a identidade da série e o `resultId` da movimentação ou compra criada. `count` e `totalAmount` resumem a seleção confirmada.
+
 ## Convenções do contrato
 
 - Prefixo: `/api/v1`. Configure a URL base para a mesma origem do frontend em produção.

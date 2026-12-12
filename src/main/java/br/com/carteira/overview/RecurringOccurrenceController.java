@@ -3,6 +3,7 @@ package br.com.carteira.overview;
 import br.com.carteira.ApiException;
 import br.com.carteira.IdempotencyService;
 import br.com.carteira.transactions.RecurringCashConfirmation;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -141,11 +142,11 @@ class RecurringOccurrenceController {
                 }
                 UUID account = item.accountId() == null ? request.accountId() : item.accountId();
                 var result = confirmations.confirm(actor, walletId, month, item.seriesId(), item.occurrenceIndex(), account, date);
-                confirmed.add(new ConfirmedItem(item.seriesId(), item.occurrenceIndex(), result.transactionId(), result.amount()));
+                confirmed.add(new ConfirmedItem(item.seriesId(), item.occurrenceIndex(), result.transactionId(), result.amount(), "CONFIRMED"));
                 total = total.add(result.amount());
             } else {
                 var result = cards.confirm(actor, walletId, item.cardId(), item.seriesId(), item.occurrenceIndex());
-                confirmed.add(new ConfirmedItem(item.seriesId(), item.occurrenceIndex(), result.purchaseId(), result.amount()));
+                confirmed.add(new ConfirmedItem(item.seriesId(), item.occurrenceIndex(), result.purchaseId(), result.amount(), "CONFIRMED"));
                 total = total.add(result.amount());
             }
         }
@@ -166,6 +167,8 @@ class RecurringOccurrenceController {
 
     record Item(UUID seriesId, int occurrenceIndex, UUID cardId, UUID accountId, LocalDate effectiveDate) { }
     record ConfirmationRequest(String month, String origin, UUID accountId, LocalDate effectiveDate, List<Item> items) { }
-    record ConfirmedItem(UUID seriesId, int occurrenceIndex, UUID resultId, BigDecimal amount) { }
-    record ConfirmationResult(int count, BigDecimal totalAmount, List<ConfirmedItem> items) { }
+    record ConfirmedItem(UUID seriesId, int occurrenceIndex, UUID resultId,
+                         @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount, String state) { }
+    record ConfirmationResult(int count, @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal totalAmount,
+                              List<ConfirmedItem> items) { }
 }

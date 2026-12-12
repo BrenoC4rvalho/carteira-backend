@@ -1,5 +1,6 @@
 package br.com.carteira.cards;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -66,7 +67,8 @@ public class MonthlyCardProjection {
     }
 
     public record RecurringOccurrence(String origin, String type, UUID seriesId, int occurrenceIndex, UUID cardId, String description,
-                                      LocalDate plannedDate, BigDecimal amount, String state, UUID purchaseId,
+                                      LocalDate plannedDate, @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
+                                      String state, UUID purchaseId,
                                       String closingMonth, String dueMonth) {
     }
 

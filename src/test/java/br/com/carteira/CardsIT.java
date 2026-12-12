@@ -461,7 +461,7 @@ class CardsIT {
         owner.csrf();
         var result = owner.post(route, body);
         assertThat(result.statusCode()).as(result.body()).isEqualTo(200);
-        assertThat(result.body()).contains("\"count\":1", "30.00");
+        assertThat(result.body()).contains("\"count\":1", "\"totalAmount\":\"30.00\"", "\"state\":\"CONFIRMED\"");
         assertThat(owner.get("wallets/" + wallet + "/cards/" + card + "/invoices/2027-04").body())
                 .contains("Streaming corrigido", "KNOWLEDGE", "30.00", series, "\"occurrenceIndex\":1");
         assertThat(owner.get("wallets/" + wallet + "/recurring-occurrences?month=2027-02&origin=CARD").body())

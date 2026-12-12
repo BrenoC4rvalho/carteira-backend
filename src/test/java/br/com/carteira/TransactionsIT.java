@@ -744,7 +744,8 @@ class TransactionsIT {
         var confirmed = first.join();
         assertThat(confirmed.statusCode()).as(confirmed.body()).isEqualTo(200);
         assertThat(second.join().body()).isEqualTo(confirmed.body());
-        assertThat(confirmed.body()).contains("\"count\":1", "20.00", series);
+        assertThat(confirmed.body()).contains("\"count\":1", "\"totalAmount\":\"20.00\"",
+                "\"amount\":\"20.00\"", series, "\"state\":\"CONFIRMED\"");
         owner.csrf();
         assertThat(owner.post(route, body, key).body()).isEqualTo(confirmed.body());
         assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account).body()).contains("80.00");
