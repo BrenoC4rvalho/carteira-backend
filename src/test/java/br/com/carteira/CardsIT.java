@@ -627,13 +627,17 @@ class CardsIT {
         assertThat(owner.post(seriesRoute + "/occurrences/1/confirm", "{}")
                 .statusCode()).isEqualTo(201);
         owner.csrf();
-        assertThat(owner.patch(seriesRoute + "/occurrences/1",
-                "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"CANCEL\"}",
-                "\"3\"").statusCode()).isEqualTo(409);
+        var cancelFromConfirmed = owner.patch(seriesRoute + "/occurrences/1",
+                "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"CANCEL\"}", "\"3\"");
+        assertThat(cancelFromConfirmed.statusCode()).as(cancelFromConfirmed.body()).isEqualTo(200);
+        assertThat(cancelFromConfirmed.body()).contains("\"status\":\"CONFIRMED\"", "\"status\":\"CANCELLED\"");
+        assertThat(jdbc.queryForObject("select count(*) from card_purchase where wallet_id = ? and series_id = ? "
+                        + "and occurrence_index = 1 and cancelled_at is null", Integer.class,
+                UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(1);
         owner.csrf();
         var cancelFuture = owner.patch(seriesRoute + "/occurrences/4",
                 "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"CANCEL\"}",
-                "\"3\"");
+                "\"4\"");
         assertThat(cancelFuture.statusCode()).as(cancelFuture.body()).isEqualTo(200);
         assertThat(cancelFuture.body()).contains("\"status\":\"CANCELLED\"");
     }

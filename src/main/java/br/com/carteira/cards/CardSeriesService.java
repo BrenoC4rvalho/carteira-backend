@@ -95,9 +95,12 @@ class CardSeriesService {
         }
         Row row = rows.getFirst();
         Map<Integer, Confirmed> confirmed = new HashMap<>();
-        List<Confirmed> charges = jdbc.query("select occurrence_index, id, cancelled_at is not null "
+        List<Confirmed> charges = jdbc.query("select occurrence_index, id, cancelled_at is not null, "
+                        + "purchase_date, amount, description, goal_code, category_id, subcategory_id "
                         + "from card_purchase where wallet_id = ? and series_id = ?",
-                (rs, number) -> new Confirmed(rs.getInt(1), (UUID) rs.getObject(2), rs.getBoolean(3)),
+                (rs, number) -> new Confirmed(rs.getInt(1), (UUID) rs.getObject(2), rs.getBoolean(3),
+                        rs.getObject(4, LocalDate.class), rs.getBigDecimal(5), rs.getString(6), rs.getString(7),
+                        (UUID) rs.getObject(8), (UUID) rs.getObject(9)),
                 walletId, seriesId);
         charges.forEach(charge -> confirmed.put(charge.index(), charge));
         Map<Integer, ExceptionRow> exceptions = new HashMap<>();
@@ -143,20 +146,27 @@ class CardSeriesService {
                             revision.intervalCount(), index - revision.fromIndex() + 1);
             LocalDate date = edit == null || edit.purchaseDate() == null
                     ? revisedDate : edit.purchaseDate();
+            Confirmed charge = confirmed.get(index);
+            if (charge != null) {
+                date = charge.purchaseDate();
+            }
             if (from != null && date.isBefore(from)) {
                 continue;
             }
             if (to != null && date.isAfter(to)) {
                 continue;
             }
-            Confirmed charge = confirmed.get(index);
             UUID purchaseId = charge == null ? null : charge.purchaseId();
             BigDecimal amount = edit == null || edit.amount() == null
                     ? revision == null ? row.amount() : revision.amount() : edit.amount();
+            if (charge != null) {
+                amount = charge.amount();
+            }
             String status = charge != null ? charge.cancelled() ? "CANCELLED" : "CONFIRMED"
                     : edit != null ? edit.cancelled() ? "CANCELLED" : "PREDICTED"
                     : revision != null && revision.cancelled() ? "CANCELLED" : "PREDICTED";
-            SeriesMetadata metadata = metadata(walletId, seriesId, index, row);
+            SeriesMetadata metadata = charge == null ? metadata(walletId, seriesId, index, row)
+                    : new SeriesMetadata(charge.description(), charge.goalCode(), charge.categoryId(), charge.subcategoryId());
             occurrences.add(new Occurrence(index, date, amount.setScale(2),
                     status, purchaseId, seriesId + ":" + index, edit == null ? null : edit.targetClosingMonth(),
                     metadata.description(), metadata.goalCode(), metadata.categoryId(), metadata.subcategoryId()));
@@ -331,7 +341,7 @@ class CardSeriesService {
                         + "where wallet_id = ? and series_id = ? and occurrence_index "
                         + ("THIS_ONLY".equals(edit.scope()) ? "= ?" : ">= ?"),
                 Integer.class, walletId, seriesId, index);
-        if (confirmed != null && confirmed > 0) {
+        if ("THIS_ONLY".equals(edit.scope()) && confirmed != null && confirmed > 0) {
             throw new ApiException(HttpStatus.CONFLICT, "CONFIRMED_OCCURRENCE",
                     "Confirmed occurrence cannot be changed by series edit");
         }
@@ -474,7 +484,9 @@ class CardSeriesService {
                        UUID categoryId, UUID subcategoryId, long version) {
     }
 
-    private record Confirmed(int index, UUID purchaseId, boolean cancelled) {
+    private record Confirmed(int index, UUID purchaseId, boolean cancelled, LocalDate purchaseDate,
+                             BigDecimal amount, String description, String goalCode, UUID categoryId,
+                             UUID subcategoryId) {
     }
 
     private SeriesMetadata metadata(UUID walletId, UUID seriesId, int index, Row row) {

@@ -1082,3 +1082,5 @@ Na recorrência de caixa, a edição `THIS_ONLY` aceita descrição e classifica
 Uma revisão `THIS_AND_FUTURE` da recorrência de caixa também aceita descrição e classificação. Ocorrências liquidadas e exceções individuais existentes são preservadas.
 
 A edição individual ou futura de recorrência de cartão aceita descrição e classificação; exceções individuais permanecem após revisões futuras e a compra confirmada usa os dados editados.
+
+Revisões futuras de séries de cartão preservam compras já confirmadas; elas mantêm data, valor e classificação próprios.
