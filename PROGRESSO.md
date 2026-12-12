@@ -2,18 +2,14 @@
 
 ## Em andamento
 
-- Spec 10 em andamento: S10-T03 (contas e transferências).
-- S10-T01 e S10-T02 implementam cadastro, perfil e troca de senha.
-- Última verificação: `./mvnw -q verify` terminou com código 0 com acesso ao Docker; relatórios Failsafe registram zero falhas e erros nas 18 classes de integração, com PostgreSQL 17.12. A tentativa anterior sem acesso ao Docker falhou na inicialização do Testcontainers.
-- Próxima ação: implementar S10-T03 em diante; Spec 10 não está fechada.
-- Retomada: S10-T02 validada e registrada no commit `cf03f1d`; S10-T03 tem tipos de conta e ajuste de saldo parciais registrados nos commits `64cf13d`, `46c469c` e `4826774`.
-- `./mvnw -q -Dit.test=AuthLoginIT,AuthRegistrationIT,ApiContractIT verify` passou com Docker, incluindo conflito de e-mail e contrato.
+- Spec 10 concluída: S10-T00–T08, incluindo as regras de produto confirmadas pelo usuário.
+- Verificação final: `./mvnw -q verify` passou com Docker e PostgreSQL 17.12; Failsafe registrou 99 testes, zero falhas, erros ou testes ignorados. A tentativa anterior sem acesso ao Docker falhou na inicialização do Testcontainers.
+- `docker build -t carteira-api:local .` e `bash docker/smoke.sh` passaram na revisão final; o smoke validou API, persistência do volume e restauração isolada. `IntegratedScenarioIT` passou no verify.
 - Revisões futuras de séries de cartão preservam ocorrências confirmadas com seus dados próprios; `./mvnw -q -Dit.test=CardsIT,ApiContractIT verify` passou com Docker.
 - `DatabaseMigrationIT` migrou um banco na versão 30 com usuário, conta e cartão antigos até a versão atual, verificando nome e metadados nulos e tipo de conta padrão; teste direcionado passou com Docker.
 - S10-T07: confirmação mensal passou a retornar estado por item e valores decimais em texto; consulta mensal e OpenAPI também descrevem valores em texto. Teste vermelho por estado ausente seguido de `./mvnw -q -Dit.test=TransactionsIT,CardsIT,ApiContractIT verify` verde com Docker.
 - S10-T07: recorrência de caixa parcialmente baixada continua elegível e a confirmação liquida somente o saldo restante. Teste reproduziu estado incorreto antes da correção; `TransactionsIT`, `CardsIT` e `ApiContractIT` passaram com Docker após a correção.
-- Última verificação: `./mvnw -q verify`, `docker build -t carteira-api:local .` e `bash docker/smoke.sh` passaram no fechamento da Spec 09. O smoke recriou a API, reiniciou o Postgres com o mesmo volume e restaurou dump custom em banco isolado.
-- Próxima ação: publicar imagem por tag imutável/digest quando houver registry e seguir o README para deploy; commits e tags permanecem locais.
+- Próxima ação: integrar o frontend usando o OpenAPI e o guia; commits e tags permanecem locais.
 
 ## Estado das specs
 
@@ -28,7 +24,7 @@
 | 07 | Concluída | CARD-01–04; `./mvnw -q verify` passou; tag `spec-07` após commit de fechamento |
 | 08 | Concluída | VIEW-01/02, cenário integrado e recorrências de caixa; `./mvnw -q verify` passou; tag `spec-08` após o commit de fechamento |
 | 09 | Concluída | OPS-01–03; full verify, build, Compose smoke, produção Secure/loopback/segredos; tag `spec-09` após commit de fechamento |
-| 10 | Em andamento | S10-T00–T02 concluídas; S10-T03 parcialmente implementada e validada; demais blocos pendentes |
+| 10 | Concluída | S10-T00–T08; verify, contrato, migração de dados antigos e smoke Compose validados |
 
 ## Tarefas por spec
 
@@ -130,8 +126,8 @@
 | S10-T04 | Tipo fixo na edição e estorno de movimentação | TX | S10-T03 | Concluída | `TransactionsIT`: ambos os sentidos, múltiplas contas, replay, concorrência, datas, isolamento e correção |
 | S10-T05 | Metadados de cartão e conta padrão | CARD | S10-T03 | Concluída | `CardsIT`: `0042`, contas alheia/arquivada, cartão antigo e pagamento por outra conta |
 | S10-T06 | Snapshot hierárquico e transferência de propriedade | BUD/AUTH | S10-T01 | Concluída | `CategoryIT` e `WalletAccessIT` com Docker: hierarquia, links antigos, permissões, perfil e corrida de remoção |
-| S10-T07 | Consulta e confirmação mensal de recorrências | SER/CARD/TX | S10-T04–06 | Aberta | Seleção atomicamente confirmada, identidade e mês/fatura |
-| S10-T08 | Sincronizar OpenAPI, guia e aceites finais | API | S10-T02–07 | Aberta | `./mvnw verify`, smoke Compose e cenário integrado |
+| S10-T07 | Consulta e confirmação mensal de recorrências | SER/CARD/TX | S10-T04–06 | Concluída | `TransactionsIT` e `CardsIT`: seleção atômica, baixa parcial, concorrência, identidade, mês e fatura |
+| S10-T08 | Sincronizar OpenAPI, guia e aceites finais | API | S10-T02–07 | Concluída | `./mvnw -q verify`, `DatabaseMigrationIT`, `ApiContractIT`, `IntegratedScenarioIT` e smoke Compose |
 
 ## Entregas verificadas
 
