@@ -71,7 +71,6 @@ class CategoryImportService {
                 Long.class, destinationId);
         List<ImportedCategory> created = new ArrayList<>();
         List<ImportedCategory> ignored = new ArrayList<>();
-        List<ImportedSubcategory> subcategories = new ArrayList<>();
         for (JsonNode node : names) {
             String name = node.isTextual() ? node.asText() : node.path("name").asText();
             String key = CategoryService.key(name);
@@ -94,32 +93,10 @@ class CategoryImportService {
                 ignored.add(existing);
                 category = existing;
             }
-            if (!category.status().equals("archived")) {
-                for (JsonNode child : node.path("subcategories")) {
-                    String childName = child.asText();
-                    String childKey = CategoryService.key(childName);
-                    UUID childId = UUID.randomUUID();
-                    List<UUID> childInserted = jdbc.query("insert into subcategory "
-                                    + "(id, wallet_id, category_id, name, normalized_name) values (?, ?, ?, ?, ?) "
-                                    + "on conflict (wallet_id, category_id, normalized_name) do nothing returning id",
-                            (rs, row) -> (UUID) rs.getObject(1), childId, destinationId,
-                            category.id(), childName, childKey);
-                    if (!childInserted.isEmpty()) {
-                        subcategories.add(new ImportedSubcategory(childId, category.id(), childName, "created"));
-                    } else {
-                        subcategories.add(jdbc.queryForObject("select id, name, archived_at is not null "
-                                        + "from subcategory where wallet_id = ? and category_id = ? "
-                                        + "and normalized_name = ?",
-                                (rs, row) -> new ImportedSubcategory((UUID) rs.getObject(1), category.id(),
-                                        rs.getString(2), rs.getBoolean(3) ? "archived" : "existing"),
-                                destinationId, category.id(), childKey));
-                    }
-                }
-            }
         }
         audit.record(actor, destinationId, "CATEGORY_IMPORT_COMPLETED", "wallet",
                 destinationId, "{}");
-        return new ImportView(created, ignored, subcategories);
+        return new ImportView(created, ignored);
     }
 
     private ApiException unavailable() {
@@ -134,10 +111,6 @@ class CategoryImportService {
     record ImportedCategory(UUID id, String name, String status) {
     }
 
-    record ImportedSubcategory(UUID id, UUID categoryId, String name, String status) {
-    }
-
-    record ImportView(List<ImportedCategory> created, List<ImportedCategory> ignored,
-                      List<ImportedSubcategory> subcategories) {
+    record ImportView(List<ImportedCategory> created, List<ImportedCategory> ignored) {
     }
 }

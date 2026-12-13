@@ -30,7 +30,7 @@ public class SeriesMaterializer {
     private void materialize(UUID walletId, YearMonth month, UUID selectedSeries, Integer selectedIndex) {
         List<Series> series = jdbc.query("select id, description, kind, amount, first_date, "
                         + "interval_unit, interval_count, occurrence_count, until_date, "
-                        + "goal_code, category_id, subcategory_id, suggested_account_id "
+                        + "goal_code, category_id, suggested_account_id "
                         + "from transaction_series where wallet_id = ? and mode = 'RECURRING' "
                         + "and cancelled_at is null "
                         + "and (?::uuid is null or id = ?::uuid) order by id for update",
@@ -39,8 +39,7 @@ public class SeriesMaterializer {
                         rs.getDate(5).toLocalDate(), rs.getString(6), rs.getInt(7),
                         (Integer) rs.getObject(8), rs.getDate(9) == null ? null
                                 : rs.getDate(9).toLocalDate(), rs.getString(10),
-                        (UUID) rs.getObject(11), (UUID) rs.getObject(12),
-                        (UUID) rs.getObject(13)), walletId, selectedSeries, selectedSeries);
+                        (UUID) rs.getObject(11), (UUID) rs.getObject(12)), walletId, selectedSeries, selectedSeries);
         for (Series item : series) {
             List<SeriesSchedule.Revision> revisions = jdbc.query(
                     "select start_index, action, amount, anchor_date, interval_unit, "
@@ -104,30 +103,30 @@ public class SeriesMaterializer {
 
     private void insert(UUID walletId, Series item, int index, LocalDate date,
             BigDecimal amount) {
-        List<Metadata> revisions = jdbc.query("select description, goal_code, category_id, subcategory_id "
+        List<Metadata> revisions = jdbc.query("select description, goal_code, category_id "
                         + "from cash_series_metadata_revision where wallet_id = ? and series_id = ? and start_index <= ? "
                         + "order by revision_number desc limit 1", (rs, row) -> new Metadata(rs.getString(1), rs.getString(2),
-                        (UUID) rs.getObject(3), (UUID) rs.getObject(4)), walletId, item.id(), index);
-        Metadata metadata = revisions.isEmpty() ? new Metadata(item.description(), item.goalCode(), item.categoryId(),
-                item.subcategoryId()) : revisions.getFirst();
+                        (UUID) rs.getObject(3)), walletId, item.id(), index);
+        Metadata metadata = revisions.isEmpty() ? new Metadata(item.description(), item.goalCode(), item.categoryId())
+                : revisions.getFirst();
         jdbc.update("insert into cash_transaction (id, wallet_id, description, "
                                 + "kind, amount, planned_date, suggested_account_id, "
-                                + "goal_code, category_id, subcategory_id, series_id, "
-                                + "occurrence_index) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                                + "goal_code, category_id, series_id, "
+                                + "occurrence_index) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                                 + "on conflict (wallet_id, series_id, occurrence_index) "
                                 + "do nothing",
                 UUID.randomUUID(), walletId, metadata.description(), item.type(), amount, date,
                 item.suggestedAccountId(), metadata.goalCode(), metadata.categoryId(),
-                metadata.subcategoryId(), item.id(), index);
+                item.id(), index);
     }
 
-    private record Metadata(String description, String goalCode, UUID categoryId, UUID subcategoryId) {
+    private record Metadata(String description, String goalCode, UUID categoryId) {
     }
 
     private record Series(UUID id, String description, String type, BigDecimal amount,
                           LocalDate firstDate, String intervalUnit, int intervalCount,
                           Integer count, LocalDate untilDate, String goalCode,
-                          UUID categoryId, UUID subcategoryId, UUID suggestedAccountId) {
+                          UUID categoryId, UUID suggestedAccountId) {
     }
 
     private record ExceptionRow(String action, BigDecimal amount, LocalDate plannedDate) {

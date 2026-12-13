@@ -7,6 +7,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import java.util.List;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.UUID;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -99,13 +101,18 @@ class CardController {
             @RequestBody CardPurchaseService.Input input) {
         UUID actor = (UUID) authentication.getPrincipal();
         var result = idempotency.execute(actor, walletId, "CREATE_CARD_PURCHASE", key,
-                cardId + ":" + json(input), () -> {
+                cardId + ":" + json(new LegacyPurchaseInput(input.description(), input.amount(), input.purchaseDate(),
+                        input.goalCode(), input.categoryId(), null, input.installments(), input.targetClosingMonth())), () -> {
                     access.requireMember(actor, walletId);
                     access.requireActive(walletId);
                 }, () -> new IdempotencyService.Result(201,
                         json(purchases.create(actor, walletId, cardId, input))));
         return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
                 .body(result.body());
+    }
+
+    private record LegacyPurchaseInput(String description, BigDecimal amount, LocalDate purchaseDate,
+            String goalCode, UUID categoryId, UUID subcategoryId, Integer installments, String targetClosingMonth) {
     }
 
     @PostMapping("/{cardId}/purchases/{purchaseId}/move-invoice")

@@ -57,7 +57,7 @@ class TransactionSeriesService {
             throw invalid();
         }
         classifications.validate(walletId, input.type(), input.goalCode(),
-                input.categoryId(), input.subcategoryId());
+                input.categoryId());
         if (input.suggestedAccountId() != null) {
             accounts.requireActive(walletId, input.suggestedAccountId());
         }
@@ -77,21 +77,21 @@ class TransactionSeriesService {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into transaction_series (id, wallet_id, description, kind, "
                         + "mode, amount, first_date, interval_unit, interval_count, "
-                        + "occurrence_count, goal_code, category_id, subcategory_id, "
+                        + "occurrence_count, goal_code, category_id, "
                         + "suggested_account_id) values (?, ?, ?, ?, 'INSTALLMENTS', ?, ?, "
-                        + "'MONTH', 1, ?, ?, ?, ?, ?)",
+                        + "'MONTH', 1, ?, ?, ?, ?)",
                 id, walletId, input.description().trim(), input.type(), input.totalAmount(),
                 input.firstDate(), input.count(), input.goalCode(), input.categoryId(),
-                input.subcategoryId(), input.suggestedAccountId());
+                input.suggestedAccountId());
         for (int index = 1; index <= amounts.size(); index++) {
             jdbc.update("insert into cash_transaction (id, wallet_id, description, kind, "
                             + "amount, planned_date, suggested_account_id, goal_code, "
-                            + "category_id, subcategory_id, series_id, occurrence_index) "
-                            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "category_id, series_id, occurrence_index) "
+                            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     UUID.randomUUID(), walletId, input.description().trim(), input.type(),
                     amounts.get(index - 1), SeriesCalendar.occurrenceDate(input.firstDate(),
                             "MONTH", 1, index), input.suggestedAccountId(), input.goalCode(),
-                    input.categoryId(), input.subcategoryId(), id, index);
+                    input.categoryId(), id, index);
         }
         audit.record(actor, walletId, "TRANSACTION_SERIES_CREATED", "transaction_series",
                 id, "{}");
@@ -111,13 +111,12 @@ class TransactionSeriesService {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into transaction_series (id, wallet_id, description, kind, "
                         + "mode, amount, first_date, interval_unit, interval_count, "
-                        + "occurrence_count, until_date, goal_code, category_id, subcategory_id, "
+                        + "occurrence_count, until_date, goal_code, category_id, "
                         + "suggested_account_id) values (?, ?, ?, ?, 'RECURRING', ?, ?, ?, "
-                        + "?, ?, ?, ?, ?, ?, ?)",
+                        + "?, ?, ?, ?, ?, ?)",
                 id, walletId, input.description().trim(), input.type(), input.amount(),
                 input.firstDate(), input.intervalUnit(), input.intervalCount(), input.count(),
-                input.untilDate(), input.goalCode(), input.categoryId(),
-                input.subcategoryId(), input.suggestedAccountId());
+                input.untilDate(), input.goalCode(), input.categoryId(), input.suggestedAccountId());
         audit.record(actor, walletId, "TRANSACTION_SERIES_CREATED", "transaction_series",
                 id, "{}");
         return get(actor, walletId, id);
@@ -161,7 +160,7 @@ class TransactionSeriesService {
         }
         View changed = editOccurrence(actor, walletId, seriesId, affectedIndex, ifMatch,
                 new OccurrenceEdit("THIS_AND_FUTURE", "EDIT", newAmount, plan.date(),
-                        plan.intervalUnit(), plan.intervalCount(), null, null, null, null, null));
+                        plan.intervalUnit(), plan.intervalCount(), null, null, null, null));
         alerts.recordIncrease(walletId, seriesId, changed.version(), affectedIndex,
                 plan.date(), plan.amount(), newAmount);
         return new PriceChange(plan.amount(), newAmount,
@@ -243,7 +242,7 @@ class TransactionSeriesService {
         }
         if ("THIS_AND_FUTURE".equals(edit.scope())) {
             if ("EDIT".equals(edit.action()) && (edit.description() != null || edit.goalCode() != null
-                    || edit.categoryId() != null || edit.subcategoryId() != null)) {
+                    || edit.categoryId() != null)) {
                 BigDecimal base = jdbc.queryForObject("select amount from transaction_series where wallet_id = ? and id = ?",
                         BigDecimal.class, walletId, seriesId);
                 SeriesSchedule.Plan plan = SeriesSchedule.resolve(row.firstDate(), row.intervalUnit(),
@@ -256,12 +255,12 @@ class TransactionSeriesService {
                         edit.plannedDate() == null ? plan.date() : edit.plannedDate(),
                         edit.intervalUnit() == null ? plan.intervalUnit() : edit.intervalUnit(),
                         edit.intervalCount() == null ? plan.intervalCount() : edit.intervalCount(), edit.futureTotalAmount(),
-                        edit.description(), edit.goalCode(), edit.categoryId(), edit.subcategoryId());
+                        edit.description(), edit.goalCode(), edit.categoryId());
             }
             return reviseFuture(actor, walletId, seriesId, index, row, edit, originalDate);
         }
         if ("EDIT".equals(edit.action()) && (edit.description() != null || edit.goalCode() != null
-                || edit.categoryId() != null || edit.subcategoryId() != null)) {
+                || edit.categoryId() != null)) {
             return editIndividualMetadata(actor, walletId, seriesId, index, edit, originalDate);
         }
         Integer persisted = jdbc.queryForObject("select count(*) from cash_transaction "
@@ -296,40 +295,38 @@ class TransactionSeriesService {
 
     private void reviseMetadata(UUID walletId, UUID seriesId, int index, long version, OccurrenceEdit edit) {
         List<SeriesMetadata> rows = jdbc.query("select s.kind, coalesce(r.description, s.description), "
-                        + "coalesce(r.goal_code, s.goal_code), coalesce(r.category_id, s.category_id), "
-                        + "coalesce(r.subcategory_id, s.subcategory_id) from transaction_series s "
-                        + "left join lateral (select description, goal_code, category_id, subcategory_id "
+                        + "coalesce(r.goal_code, s.goal_code), coalesce(r.category_id, s.category_id) from transaction_series s "
+                        + "left join lateral (select description, goal_code, category_id "
                         + "from cash_series_metadata_revision where wallet_id = s.wallet_id and series_id = s.id "
                         + "and start_index <= ? order by revision_number desc limit 1) r on true "
                         + "where s.wallet_id = ? and s.id = ?",
                 (rs, row) -> new SeriesMetadata(rs.getString(1), rs.getString(2), rs.getString(3),
-                        (UUID) rs.getObject(4), (UUID) rs.getObject(5)), index, walletId, seriesId);
+                        (UUID) rs.getObject(4)), index, walletId, seriesId);
         SeriesMetadata old = rows.getFirst();
         String description = edit.description() == null ? old.description() : edit.description().trim();
         String goal = edit.goalCode() == null ? old.goalCode() : edit.goalCode();
         UUID category = edit.categoryId() == null ? old.categoryId() : edit.categoryId();
-        UUID subcategory = edit.subcategoryId() == null ? old.subcategoryId() : edit.subcategoryId();
         if (description.isBlank() || description.length() > 255) {
             throw invalid();
         }
-        classifications.validate(walletId, old.type(), goal, category, subcategory);
+        classifications.validate(walletId, old.type(), goal, category);
         jdbc.update("insert into cash_series_metadata_revision (id, wallet_id, series_id, start_index, revision_number, "
-                        + "description, goal_code, category_id, subcategory_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                UUID.randomUUID(), walletId, seriesId, index, version, description, goal, category, subcategory);
-        jdbc.update("update cash_transaction t set description = ?, goal_code = ?, category_id = ?, subcategory_id = ?, "
+                        + "description, goal_code, category_id) values (?, ?, ?, ?, ?, ?, ?, ?)",
+                UUID.randomUUID(), walletId, seriesId, index, version, description, goal, category);
+        jdbc.update("update cash_transaction t set description = ?, goal_code = ?, category_id = ?, "
                         + "version = version + 1 where t.wallet_id = ? and t.series_id = ? and t.occurrence_index >= ? "
                         + "and t.planned_date > ? and t.cancelled_at is null and not exists (select 1 from cash_settlement s "
                         + "where s.wallet_id = t.wallet_id and s.transaction_id = t.id and s.reversed_at is null) "
                         + "and not exists (select 1 from series_exception e where e.wallet_id = t.wallet_id "
                         + "and e.series_id = t.series_id and e.occurrence_index = t.occurrence_index)",
-                description, goal, category, subcategory, walletId, seriesId, index, LocalDate.now(clock.withZone(
+                description, goal, category, walletId, seriesId, index, LocalDate.now(clock.withZone(
                         ZoneId.of(jdbc.queryForObject("select zone_id from wallet where id = ?", String.class, walletId)))));
     }
 
     private record Materialized(UUID id, int index) {
     }
 
-    private record SeriesMetadata(String type, String description, String goalCode, UUID categoryId, UUID subcategoryId) {
+    private record SeriesMetadata(String type, String description, String goalCode, UUID categoryId) {
     }
 
     private View editIndividualMetadata(UUID actor, UUID walletId, UUID seriesId, int index,
@@ -356,19 +353,18 @@ class TransactionSeriesService {
         if (paid != null && paid > 0) {
             throw new ApiException(HttpStatus.CONFLICT, "OCCURRENCE_PROTECTED", "Settled occurrence is protected");
         }
-        List<Metadata> values = jdbc.query("select kind, goal_code, category_id, subcategory_id from cash_transaction "
+        List<Metadata> values = jdbc.query("select kind, goal_code, category_id from cash_transaction "
                         + "where wallet_id = ? and id = ?", (rs, row) -> new Metadata(rs.getString(1), rs.getString(2),
-                        (UUID) rs.getObject(3), (UUID) rs.getObject(4)), walletId, transactionId);
+                        (UUID) rs.getObject(3)), walletId, transactionId);
         Metadata current = values.getFirst();
         String goal = edit.goalCode() == null ? current.goalCode() : edit.goalCode();
         UUID category = edit.categoryId() == null ? current.categoryId() : edit.categoryId();
-        UUID subcategory = edit.subcategoryId() == null ? current.subcategoryId() : edit.subcategoryId();
-        classifications.validate(walletId, current.type(), goal, category, subcategory);
+        classifications.validate(walletId, current.type(), goal, category);
         jdbc.update("update cash_transaction set description = coalesce(?, description), amount = coalesce(?, amount), "
-                        + "planned_date = coalesce(?, planned_date), goal_code = ?, category_id = ?, subcategory_id = ?, "
+                        + "planned_date = coalesce(?, planned_date), goal_code = ?, category_id = ?, "
                         + "version = version + 1 where wallet_id = ? and id = ?",
                 edit.description() == null ? null : edit.description().trim(), edit.amount(), edit.plannedDate(),
-                goal, category, subcategory, walletId, transactionId);
+                goal, category, walletId, transactionId);
         jdbc.update("insert into series_exception (wallet_id, series_id, occurrence_index, action) "
                         + "values (?, ?, ?, 'EDIT') on conflict (wallet_id, series_id, occurrence_index) do nothing",
                 walletId, seriesId, index);
@@ -377,7 +373,7 @@ class TransactionSeriesService {
         return get(actor, walletId, seriesId);
     }
 
-    private record Metadata(String type, String goalCode, UUID categoryId, UUID subcategoryId) {
+    private record Metadata(String type, String goalCode, UUID categoryId) {
     }
 
     private View changeInstallment(UUID actor, UUID walletId, UUID seriesId,
@@ -661,13 +657,13 @@ class TransactionSeriesService {
     record Input(String mode, String type, String description, BigDecimal totalAmount,
                  BigDecimal amount, Integer count, LocalDate firstDate, String intervalUnit,
                  Integer intervalCount, LocalDate untilDate, String goalCode, UUID categoryId,
-                 UUID subcategoryId, UUID suggestedAccountId) {
+                 UUID suggestedAccountId) {
     }
 
     record OccurrenceEdit(String scope, String action, BigDecimal amount,
                           LocalDate plannedDate, String intervalUnit,
                           Integer intervalCount, BigDecimal futureTotalAmount, String description, String goalCode,
-                          UUID categoryId, UUID subcategoryId) {
+                          UUID categoryId) {
     }
 
     record PriceChange(@JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal previousAmount,

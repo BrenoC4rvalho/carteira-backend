@@ -971,273 +971,10 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
               example: { status: 409, code: VERSION_CONFLICT }
-  /api/v1/wallets/{walletId}/categories/{categoryId}/subcategories:
-    get:
-      operationId: listSubcategories
-      summary: List subcategories of a category; owner and members may read
-      security: [{ accessCookie: [] }]
-      parameters:
-        - name: walletId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-        - name: categoryId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-        - name: includeArchived
-          in: query
-          schema: { type: boolean, default: false }
-        - name: page
-          in: query
-          schema: { type: integer, minimum: 0, default: 0 }
-        - name: size
-          in: query
-          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
-      responses:
-        '200':
-          description: Paginated subcategories sorted by normalized name
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [items, total, page, size]
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: '#/components/schemas/Subcategory' }
-                  total: { type: integer, format: int64 }
-                  page: { type: integer }
-                  size: { type: integer }
-              example:
-                items:
-                  - { id: 626cf96a-3789-490a-aa49-42f6f6438bc3, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, categoryId: 620be10e-30cd-4afd-b95b-6fbe34236338, name: Café, archived: false, version: 0 }
-                total: 1
-                page: 0
-                size: 20
-        '400':
-          description: Invalid pagination
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 400, code: INVALID_PAGE }
-        '401':
-          description: No valid access cookie
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 401, code: UNAUTHENTICATED }
-        '404':
-          description: Wallet inaccessible or category not in wallet
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 404, code: CATEGORY_NOT_FOUND }
-    post:
-      operationId: createSubcategory
-      summary: Create a subcategory in an active parent category; owner only
-      security: [{ accessCookie: [] }]
-      parameters:
-        - name: walletId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-        - name: categoryId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-        - name: X-XSRF-TOKEN
-          in: header
-          required: true
-          schema: { type: string }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [name]
-              properties:
-                name: { type: string, minLength: 1, maxLength: 100 }
-            example: { name: Café }
-      responses:
-        '201':
-          description: Subcategory created with version 0
-          headers:
-            ETag:
-              schema: { type: string, example: '"0"' }
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Subcategory' }
-              example: { id: 626cf96a-3789-490a-aa49-42f6f6438bc3, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, categoryId: 620be10e-30cd-4afd-b95b-6fbe34236338, name: Café, archived: false, version: 0 }
-        '400':
-          description: Name empty or too long after trim
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 400, code: INVALID_CATEGORY_NAME }
-        '401':
-          description: No valid access cookie
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 401, code: UNAUTHENTICATED }
-        '403':
-          description: Member lacks owner role or CSRF invalid
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 403, code: OWNER_REQUIRED }
-        '404':
-          description: Wallet inaccessible or category not in wallet
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 404, code: CATEGORY_NOT_FOUND }
-        '409':
-          description: Normalized name already exists or category/wallet archived
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 409, code: SUBCATEGORY_EXISTS }
-  /api/v1/wallets/{walletId}/categories/{categoryId}/subcategories/{subcategoryId}:
-    patch:
-      operationId: renameSubcategory
-      summary: Rename an active subcategory; owner only
-      security: [{ accessCookie: [] }]
-      parameters:
-        - name: walletId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-        - name: categoryId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-        - name: subcategoryId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-        - name: X-XSRF-TOKEN
-          in: header
-          required: true
-          schema: { type: string }
-        - name: If-Match
-          in: header
-          required: true
-          schema: { type: string, example: '"0"' }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [name]
-              properties:
-                name: { type: string, minLength: 1, maxLength: 100 }
-            example: { name: Feira }
-      responses:
-        '200':
-          description: Renamed subcategory and incremented version
-          headers:
-            ETag:
-              schema: { type: string, example: '"1"' }
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Subcategory' }
-              example: { id: 626cf96a-3789-490a-aa49-42f6f6438bc3, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, categoryId: 620be10e-30cd-4afd-b95b-6fbe34236338, name: Feira, archived: false, version: 1 }
-        '400':
-          description: Invalid name or malformed If-Match
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 400, code: INVALID_CATEGORY_NAME }
-        '401':
-          description: No valid access cookie
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 401, code: UNAUTHENTICATED }
-        '403':
-          description: Member lacks owner role or CSRF invalid
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 403, code: OWNER_REQUIRED }
-        '404':
-          description: Wallet/category inaccessible or subcategory not in category
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 404, code: SUBCATEGORY_NOT_FOUND }
-        '409':
-          description: Duplicate name, archived parent/resource, or stale version
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 409, code: VERSION_CONFLICT }
-    delete:
-      operationId: archiveSubcategory
-      summary: Archive a subcategory without removing historical links; owner only
-      security: [{ accessCookie: [] }]
-      parameters:
-        - name: walletId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-        - name: categoryId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-        - name: subcategoryId
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
-        - name: X-XSRF-TOKEN
-          in: header
-          required: true
-          schema: { type: string }
-        - name: If-Match
-          in: header
-          required: true
-          schema: { type: string, example: '"1"' }
-      responses:
-        '204':
-          description: Archived; no response body
-        '400':
-          description: Malformed If-Match
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 400, code: INVALID_VERSION }
-        '401':
-          description: No valid access cookie
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 401, code: UNAUTHENTICATED }
-        '403':
-          description: Member lacks owner role or CSRF invalid
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 403, code: OWNER_REQUIRED }
-        '404':
-          description: Wallet/category inaccessible or subcategory not in category
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 404, code: SUBCATEGORY_NOT_FOUND }
-        '409':
-          description: Archived parent/resource or stale version
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-              example: { status: 409, code: VERSION_CONFLICT }
   /api/v1/wallets/{walletId}/category-exports:
     post:
       operationId: createCategoryExport
-      summary: Create a category and active subcategory name snapshot; source owner only
+      summary: Create a category name snapshot; source owner only
       security: [{ accessCookie: [] }]
       parameters:
         - name: walletId
@@ -1361,7 +1098,8 @@ paths:
   /api/v1/wallets/{walletId}/category-imports:
     post:
       operationId: importCategories
-      summary: Copy snapshot category hierarchy to a different wallet; destination owner only
+      summary: Copy snapshot categories to a different wallet; destination owner only
+      description: Legacy nested subcategories are ignored; only parent category names are imported.
       security: [{ accessCookie: [] }]
       parameters:
         - name: walletId
@@ -1395,18 +1133,8 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [created, ignored, subcategories]
+                required: [created, ignored]
                 properties:
-                  subcategories:
-                    type: array
-                    items:
-                      type: object
-                      required: [id, categoryId, name, status]
-                      properties:
-                        id: { type: string, format: uuid }
-                        categoryId: { type: string, format: uuid }
-                        name: { type: string }
-                        status: { type: string, enum: [created, existing, archived] }
                   created:
                     type: array
                     items: { $ref: '#/components/schemas/ImportedCategory' }
@@ -2243,7 +1971,6 @@ paths:
                 suggestedAccountId: { type: string, format: uuid }
                 goalCode: { type: string, enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM], description: Required for EXPENSE }
                 categoryId: { type: string, format: uuid }
-                subcategoryId: { type: string, format: uuid, description: Requires its active parent categoryId }
                 initialSettlement:
                   type: object
                   required: [accountId, amount, effectiveDate]
@@ -2267,7 +1994,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CashTransaction' }
-              example: { id: 688eeb4c-befe-4282-b4e9-4ce3d84a5eab, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, description: Café, type: EXPENSE, amount: '10.00', plannedDate: '2026-12-06', suggestedAccountId: null, goalCode: COMFORT, categoryId: null, subcategoryId: null, status: PENDING, settledAmount: '0.00', remainingAmount: '10.00', overdue: false, settledLate: false, lastSettlementDate: null, settledDate: null, version: 0 }
+              example: { id: 688eeb4c-befe-4282-b4e9-4ce3d84a5eab, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, description: Café, type: EXPENSE, amount: '10.00', plannedDate: '2026-12-06', suggestedAccountId: null, goalCode: COMFORT, categoryId: null, status: PENDING, settledAmount: '0.00', remainingAmount: '10.00', overdue: false, settledLate: false, lastSettlementDate: null, settledDate: null, version: 0 }
         '400':
           description: Invalid description/type/amount/date/goal or Idempotency-Key
           content:
@@ -2327,7 +2054,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CashTransaction' }
-              example: { id: 688eeb4c-befe-4282-b4e9-4ce3d84a5eab, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, description: Despesa, type: EXPENSE, amount: '120.00', plannedDate: '2026-11-01', suggestedAccountId: null, goalCode: FIXED_COSTS, categoryId: null, subcategoryId: null, status: SETTLED, settledAmount: '120.00', remainingAmount: '0.00', overdue: false, settledLate: true, lastSettlementDate: '2026-12-06', settledDate: '2026-12-06', version: 2 }
+              example: { id: 688eeb4c-befe-4282-b4e9-4ce3d84a5eab, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, description: Despesa, type: EXPENSE, amount: '120.00', plannedDate: '2026-11-01', suggestedAccountId: null, goalCode: FIXED_COSTS, categoryId: null, status: SETTLED, settledAmount: '120.00', remainingAmount: '0.00', overdue: false, settledLate: true, lastSettlementDate: '2026-12-06', settledDate: '2026-12-06', version: 2 }
         '401':
           description: No valid access cookie
           content:
@@ -2375,7 +2102,6 @@ paths:
                 suggestedAccountId: { type: string, format: uuid, nullable: true }
                 goalCode: { type: string, enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM], nullable: true }
                 categoryId: { type: string, format: uuid, nullable: true }
-                subcategoryId: { type: string, format: uuid, nullable: true }
                 amount: { type: string, description: Final positive transaction amount }
                 settlementCorrection:
                   type: object
@@ -2397,7 +2123,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CashTransaction' }
-              example: { id: 688eeb4c-befe-4282-b4e9-4ce3d84a5eab, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, description: Renomeada, type: EXPENSE, amount: '10.00', plannedDate: '2026-12-06', suggestedAccountId: null, goalCode: FIXED_COSTS, categoryId: null, subcategoryId: null, status: PENDING, settledAmount: '0.00', remainingAmount: '10.00', overdue: false, settledLate: false, lastSettlementDate: null, settledDate: null, version: 1 }
+              example: { id: 688eeb4c-befe-4282-b4e9-4ce3d84a5eab, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, description: Renomeada, type: EXPENSE, amount: '10.00', plannedDate: '2026-12-06', suggestedAccountId: null, goalCode: FIXED_COSTS, categoryId: null, status: PENDING, settledAmount: '0.00', remainingAmount: '10.00', overdue: false, settledLate: false, lastSettlementDate: null, settledDate: null, version: 1 }
         '400':
           description: Invalid edit, field value or If-Match
           content:
@@ -2529,7 +2255,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CashTransaction' }
-              example: { id: 688eeb4c-befe-4282-b4e9-4ce3d84a5eab, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, description: 'Estorno - Mercado', type: INCOME, amount: '120.00', plannedDate: '2026-12-13', suggestedAccountId: null, goalCode: FIXED_COSTS, categoryId: null, subcategoryId: null, status: SETTLED, settledAmount: '120.00', remainingAmount: '0.00', overdue: false, settledLate: false, lastSettlementDate: '2026-12-13', settledDate: '2026-12-13', version: 0, reversalOfId: 9f8b274e-9628-4c2b-9b5c-e7d39bb15784, seriesId: null, occurrenceIndex: null, installmentCount: null }
+              example: { id: 688eeb4c-befe-4282-b4e9-4ce3d84a5eab, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, description: 'Estorno - Mercado', type: INCOME, amount: '120.00', plannedDate: '2026-12-13', suggestedAccountId: null, goalCode: FIXED_COSTS, categoryId: null, status: SETTLED, settledAmount: '120.00', remainingAmount: '0.00', overdue: false, settledLate: false, lastSettlementDate: '2026-12-13', settledDate: '2026-12-13', version: 0, reversalOfId: 9f8b274e-9628-4c2b-9b5c-e7d39bb15784, seriesId: null, occurrenceIndex: null, installmentCount: null }
         '404': { description: Transaction not found }
         '409': { description: Original not settled or already reversed }
         '422': { description: Invalid reversal date or account unavailable }
@@ -2948,7 +2674,6 @@ paths:
                 untilDate: { type: string, format: date, description: Optional inclusive recurrence end }
                 goalCode: { type: string, description: Required for expenses }
                 categoryId: { type: string, format: uuid }
-                subcategoryId: { type: string, format: uuid }
                 suggestedAccountId: { type: string, format: uuid }
             example: { mode: INSTALLMENTS, type: EXPENSE, description: Curso, totalAmount: '100.00', count: 3, firstDate: '2027-01-31', goalCode: KNOWLEDGE }
       responses:
@@ -3082,7 +2807,6 @@ paths:
                 description: { type: string, maxLength: 255, description: Individual or future occurrence edit }
                 goalCode: { type: string }
                 categoryId: { type: string, format: uuid }
-                subcategoryId: { type: string, format: uuid }
                 plannedDate: { type: string, format: date, description: Replacement date or new anchor on EDIT; future anchor cannot precede pivot }
                 intervalUnit: { type: string, enum: [MONTH, YEAR], description: Required for THIS_AND_FUTURE EDIT }
                 intervalCount: { type: integer, minimum: 1, description: Required for THIS_AND_FUTURE EDIT }
@@ -3466,7 +3190,6 @@ paths:
                 purchaseDate: { type: string, format: date }
                 goalCode: { type: string, enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM] }
                 categoryId: { type: [string, 'null'], format: uuid }
-                subcategoryId: { type: [string, 'null'], format: uuid }
                 installments: { type: integer, minimum: 1, maximum: 120, default: 1, description: Split total amount across consecutive invoice cycles; remainder cents go to earliest installments }
                 targetClosingMonth: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$', description: Optional explicit first invoice month; its invoice and subsequent installment invoices must have no active payments }
             example: { description: Notebook, amount: '300.01', purchaseDate: '2027-02-03', goalCode: KNOWLEDGE, installments: 3 }
@@ -3592,7 +3315,6 @@ paths:
                 amount: { type: string, description: Positive BRL amount }
                 goalCode: { type: string, enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM] }
                 categoryId: { type: string, format: uuid }
-                subcategoryId: { type: string, format: uuid }
             example: { amount: '70.00' }
       responses:
         '200':
@@ -3724,7 +3446,6 @@ paths:
                 untilDate: { type: string, format: date }
                 goalCode: { type: string, enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM] }
                 categoryId: { type: string, format: uuid }
-                subcategoryId: { type: string, format: uuid }
             example: { mode: RECURRING, description: Streaming, amount: '30.00', firstDate: '2027-02-02', intervalUnit: MONTH, intervalCount: 1, count: 3, goalCode: COMFORT }
       responses:
         '201':
@@ -3829,7 +3550,6 @@ paths:
                 description: { type: string, maxLength: 255 }
                 goalCode: { type: string }
                 categoryId: { type: string, format: uuid }
-                subcategoryId: { type: string, format: uuid }
                 purchaseDate: { type: string, format: date }
                 targetClosingMonth: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', description: Manual invoice month for THIS_ONLY }
                 intervalUnit: { type: string, enum: [MONTH, YEAR], description: Future scope only; recurrence interval unit }
@@ -4410,7 +4130,7 @@ components:
                   status: { type: string, enum: [PREDICTED] }
     CardPurchaseSeries:
       type: object
-      required: [id, cardId, description, mode, amount, firstDate, intervalUnit, intervalCount, count, untilDate, goalCode, categoryId, subcategoryId, version, occurrences]
+      required: [id, cardId, description, mode, amount, firstDate, intervalUnit, intervalCount, count, untilDate, goalCode, categoryId, version, occurrences]
       properties:
         id: { type: string, format: uuid }
         cardId: { type: string, format: uuid }
@@ -4424,7 +4144,6 @@ components:
         untilDate: { type: [string, 'null'], format: date }
         goalCode: { type: string }
         categoryId: { type: [string, 'null'], format: uuid }
-        subcategoryId: { type: [string, 'null'], format: uuid }
         version: { type: integer, format: int64 }
         occurrences:
           type: array
@@ -4465,7 +4184,7 @@ components:
         overdue: { type: boolean }
     CardInvoicePurchase:
       type: object
-      required: [id, description, amount, purchaseDate, goalCode, categoryId, subcategoryId, version, purchaseGroupId, installmentNumber, installments]
+      required: [id, description, amount, purchaseDate, goalCode, categoryId, version, purchaseGroupId, installmentNumber, installments]
       properties:
         seriesId: { type: [string, "null"], format: uuid }
         occurrenceIndex: { type: [integer, "null"] }
@@ -4475,14 +4194,13 @@ components:
         purchaseDate: { type: string, format: date }
         goalCode: { type: string }
         categoryId: { type: [string, 'null'], format: uuid }
-        subcategoryId: { type: [string, 'null'], format: uuid }
         version: { type: integer, format: int64 }
         purchaseGroupId: { type: [string, 'null'], format: uuid }
         installmentNumber: { type: integer }
         installments: { type: integer }
     CardPurchase:
       type: object
-      required: [id, cardId, invoiceId, description, amount, purchaseDate, closingMonth, closingDate, dueDate, goalCode, categoryId, subcategoryId, version, purchaseGroupId, installmentNumber, installments]
+      required: [id, cardId, invoiceId, description, amount, purchaseDate, closingMonth, closingDate, dueDate, goalCode, categoryId, version, purchaseGroupId, installmentNumber, installments]
       properties:
         id: { type: string, format: uuid }
         cardId: { type: string, format: uuid }
@@ -4495,7 +4213,6 @@ components:
         dueDate: { type: string, format: date }
         goalCode: { type: string }
         categoryId: { type: [string, 'null'], format: uuid }
-        subcategoryId: { type: [string, 'null'], format: uuid }
         version: { type: integer, format: int64 }
         purchaseGroupId: { type: string, format: uuid }
         installmentNumber: { type: integer, minimum: 1 }
@@ -4580,16 +4297,6 @@ components:
         name: { type: string, minLength: 1, maxLength: 100 }
         archived: { type: boolean }
         version: { type: integer, format: int64 }
-    Subcategory:
-      type: object
-      required: [id, walletId, categoryId, name, archived, version]
-      properties:
-        id: { type: string, format: uuid }
-        walletId: { type: string, format: uuid }
-        categoryId: { type: string, format: uuid }
-        name: { type: string, minLength: 1, maxLength: 100 }
-        archived: { type: boolean }
-        version: { type: integer, format: int64 }
     ImportedCategory:
       type: object
       required: [id, name, status]
@@ -4654,7 +4361,6 @@ components:
         suggestedAccountId: { type: string, format: uuid, nullable: true }
         goalCode: { type: string, nullable: true }
         categoryId: { type: string, format: uuid, nullable: true }
-        subcategoryId: { type: string, format: uuid, nullable: true }
         status: { type: string, enum: [PENDING, PARTIAL, SETTLED, CANCELLED] }
         settledAmount: { type: string }
         remainingAmount: { type: string }

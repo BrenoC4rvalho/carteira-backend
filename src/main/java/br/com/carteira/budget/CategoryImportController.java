@@ -4,6 +4,7 @@ import br.com.carteira.IdempotencyService;
 import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.UUID;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -44,7 +45,20 @@ class CategoryImportController {
                 }, () -> new IdempotencyService.Result(200,
                         json(imports.importNames(actor, walletId, request.token()))));
         return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
-                .body(result.body());
+                .body(withoutLegacySubcategories(result.body()));
+    }
+
+    private static String withoutLegacySubcategories(String body) {
+        try {
+            var node = JSON.readTree(body);
+            if (node instanceof ObjectNode object && object.has("subcategories")) {
+                object.remove("subcategories");
+                return JSON.writeValueAsString(object);
+            }
+            return body;
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not decode import response", exception);
+        }
     }
 
     private static String json(Object value) {

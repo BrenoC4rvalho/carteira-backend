@@ -54,7 +54,7 @@ class CardPurchaseService {
                     "Description, positive amount and purchase date are required");
         }
         classification.validate(walletId, "EXPENSE", input.goalCode(),
-                input.categoryId(), input.subcategoryId());
+                input.categoryId());
         YearMonth selectedMonth = null;
         if (input.targetClosingMonth() != null) {
             try {
@@ -104,18 +104,17 @@ class CardPurchaseService {
             UUID id = UUID.randomUUID();
             jdbc.update("insert into card_purchase (id, wallet_id, card_id, invoice_id, "
                             + "description, amount, purchase_date, goal_code, category_id, "
-                            + "subcategory_id, purchase_group_id, installment_number, "
-                            + "installment_count) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "purchase_group_id, installment_number, "
+                            + "installment_count) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     id, walletId, cardId, invoice, input.description().trim(),
                     amounts.get(index), input.purchaseDate(), input.goalCode(),
-                    input.categoryId(), input.subcategoryId(), group, index + 1, count);
+                    input.categoryId(), group, index + 1, count);
             audit.record(actor, walletId, "CARD_PURCHASE_CREATED", "card_purchase", id, "{}");
             if (first == null) {
                 first = new Purchase(id, cardId, invoice, input.description().trim(),
                         amounts.get(index), input.purchaseDate(), closingMonth,
                         dates.closingDate(), dates.dueDate(), input.goalCode(),
-                        input.categoryId(),
-                        input.subcategoryId(), 0, group, index + 1, count);
+                        input.categoryId(), 0, group, index + 1, count);
             }
         }
         return first;
@@ -145,7 +144,7 @@ class CardPurchaseService {
                     "Expected YYYY-MM closing month");
         }
         List<PurchaseRow> rows = jdbc.query("select p.invoice_id, p.description, p.amount, "
-                        + "p.purchase_date, p.goal_code, p.category_id, p.subcategory_id, "
+                        + "p.purchase_date, p.goal_code, p.category_id, "
                         + "p.version, p.purchase_group_id, p.installment_number, "
                         + "p.installment_count, i.closing_month "
                         + "from card_purchase p join invoice i on i.id = p.invoice_id "
@@ -153,9 +152,9 @@ class CardPurchaseService {
                         + "and p.cancelled_at is null for update of p",
                 (rs, row) -> new PurchaseRow((UUID) rs.getObject(1), rs.getString(2),
                         rs.getBigDecimal(3), rs.getDate(4).toLocalDate(), rs.getString(5),
-                        (UUID) rs.getObject(6), (UUID) rs.getObject(7), rs.getLong(8),
-                        (UUID) rs.getObject(9), rs.getInt(10), rs.getInt(11),
-                        rs.getString(12)), walletId, cardId, purchaseId);
+                        (UUID) rs.getObject(6), rs.getLong(7),
+                        (UUID) rs.getObject(8), rs.getInt(9), rs.getInt(10),
+                        rs.getString(11)), walletId, cardId, purchaseId);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "PURCHASE_NOT_FOUND",
                     "Purchase not found");
@@ -212,7 +211,7 @@ class CardPurchaseService {
                 row.amount(), row.purchaseDate(), target,
                 targetDates.getFirst().closingDate(), targetDates.getFirst().dueDate(),
                 row.goalCode(),
-                row.categoryId(), row.subcategoryId(), row.version() + 1,
+                row.categoryId(), row.version() + 1,
                 row.groupId(), row.installmentNumber(), row.installments());
     }
 
@@ -225,7 +224,6 @@ class CardPurchaseService {
         VersionGuard.check(ifMatch, row.version());
         if (input == null || input.description() == null && input.amount() == null
                 && input.goalCode() == null && input.categoryId() == null
-                && input.subcategoryId() == null
                 || input.description() != null && (input.description().isBlank()
                     || input.description().length() > 255)
                 || input.amount() != null && (input.amount().signum() <= 0
@@ -239,19 +237,17 @@ class CardPurchaseService {
         BigDecimal amount = input.amount() == null ? row.amount() : input.amount();
         String goal = input.goalCode() == null ? row.goalCode() : input.goalCode();
         UUID category = input.categoryId() == null ? row.categoryId() : input.categoryId();
-        UUID subcategory = input.subcategoryId() == null
-                ? row.subcategoryId() : input.subcategoryId();
-        classification.validate(walletId, "EXPENSE", goal, category, subcategory);
+        classification.validate(walletId, "EXPENSE", goal, category);
         jdbc.update("update card_purchase set description = ?, amount = ?, goal_code = ?, "
-                        + "category_id = ?, subcategory_id = ?, version = version + 1 "
+                        + "category_id = ?, version = version + 1 "
                         + "where wallet_id = ? and id = ?",
-                description, amount, goal, category, subcategory, walletId, purchaseId);
+                description, amount, goal, category, walletId, purchaseId);
         audit.record(actor, walletId, "CARD_PURCHASE_UPDATED", "card_purchase",
                 purchaseId, "{}");
         InvoiceDates dates = invoiceDates(walletId, row.invoiceId());
         return new Purchase(purchaseId, cardId, row.invoiceId(), description,
                 amount.setScale(2), row.purchaseDate(), row.closingMonth(),
-                dates.closingDate(), dates.dueDate(), goal, category, subcategory,
+                dates.closingDate(), dates.dueDate(), goal, category,
                 row.version() + 1, row.groupId(), row.installmentNumber(),
                 row.installments());
     }
@@ -281,7 +277,7 @@ class CardPurchaseService {
             throw new ApiException(HttpStatus.NOT_FOUND, "CARD_NOT_FOUND", "Card not found");
         }
         List<PurchaseRow> rows = jdbc.query("select p.invoice_id, p.description, p.amount, "
-                        + "p.purchase_date, p.goal_code, p.category_id, p.subcategory_id, "
+                        + "p.purchase_date, p.goal_code, p.category_id, "
                         + "p.version, p.purchase_group_id, p.installment_number, "
                         + "p.installment_count, i.closing_month "
                         + "from card_purchase p join invoice i on i.id = p.invoice_id "
@@ -289,9 +285,9 @@ class CardPurchaseService {
                         + "and p.cancelled_at is null for update of p",
                 (rs, number) -> new PurchaseRow((UUID) rs.getObject(1), rs.getString(2),
                         rs.getBigDecimal(3), rs.getDate(4).toLocalDate(), rs.getString(5),
-                        (UUID) rs.getObject(6), (UUID) rs.getObject(7), rs.getLong(8),
-                        (UUID) rs.getObject(9), rs.getInt(10), rs.getInt(11),
-                        rs.getString(12)), walletId, cardId, purchaseId);
+                        (UUID) rs.getObject(6), rs.getLong(7),
+                        (UUID) rs.getObject(8), rs.getInt(9), rs.getInt(10),
+                        rs.getString(11)), walletId, cardId, purchaseId);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "PURCHASE_NOT_FOUND",
                     "Purchase not found");
@@ -317,7 +313,7 @@ class CardPurchaseService {
     }
 
     record Input(String description, BigDecimal amount, LocalDate purchaseDate,
-                 String goalCode, UUID categoryId, UUID subcategoryId,
+                 String goalCode, UUID categoryId,
                  Integer installments, String targetClosingMonth) {
     }
 
@@ -325,14 +321,14 @@ class CardPurchaseService {
     }
 
     record ChangeInput(String description, BigDecimal amount, String goalCode,
-                       UUID categoryId, UUID subcategoryId) {
+                       UUID categoryId) {
     }
 
     record Purchase(UUID id, UUID cardId, UUID invoiceId, String description,
                     @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
                     LocalDate purchaseDate, String closingMonth, LocalDate closingDate,
                     LocalDate dueDate, String goalCode, UUID categoryId,
-                    UUID subcategoryId, long version, UUID purchaseGroupId,
+                    long version, UUID purchaseGroupId,
                     int installmentNumber, int installments) {
     }
 
@@ -341,7 +337,7 @@ class CardPurchaseService {
 
     private record PurchaseRow(UUID invoiceId, String description, BigDecimal amount,
                                LocalDate purchaseDate, String goalCode, UUID categoryId,
-                               UUID subcategoryId, long version, UUID groupId,
+                               long version, UUID groupId,
                                int installmentNumber, int installments,
                                String closingMonth) {
     }

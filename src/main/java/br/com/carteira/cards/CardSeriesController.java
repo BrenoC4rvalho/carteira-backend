@@ -7,6 +7,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import java.time.LocalDate;
+import java.math.BigDecimal;
 import java.util.UUID;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -45,13 +46,20 @@ class CardSeriesController {
             @RequestBody CardSeriesService.Input input) {
         UUID actor = (UUID) authentication.getPrincipal();
         var result = idempotency.execute(actor, walletId, "CREATE_CARD_SERIES", key,
-                cardId + ":" + json(input), () -> {
+                cardId + ":" + json(new LegacyCanonicalInput(input.mode(), input.description(), input.amount(),
+                        input.firstDate(), input.intervalUnit(), input.intervalCount(), input.count(),
+                        input.untilDate(), input.goalCode(), input.categoryId(), null)), () -> {
                     access.requireMember(actor, walletId);
                     access.requireActive(walletId);
                 }, () -> new IdempotencyService.Result(201,
                         json(series.create(actor, walletId, cardId, input))));
         return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
                 .body(result.body());
+    }
+
+    private record LegacyCanonicalInput(String mode, String description, BigDecimal amount, LocalDate firstDate,
+            String intervalUnit, Integer intervalCount, Integer count, LocalDate untilDate, String goalCode,
+            UUID categoryId, UUID subcategoryId) {
     }
 
     @GetMapping("/{seriesId}")

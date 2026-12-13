@@ -59,7 +59,37 @@ class TransactionsIT {
     br.com.carteira.schedule.SeriesMaterializer materializer;
 
     @Test
-    void expenseRequiresGoalAndCategoryPairMustBelongToWallet() throws Exception {
+    void cashTransactionUsesOnlyParentCategory() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String category = id(owner.post("wallets/" + wallet + "/categories", "{\"name\":\"Mercado\"}").body());
+        String today = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo"))).toString();
+        String route = "wallets/" + wallet + "/transactions";
+        String key = UUID.randomUUID().toString();
+        String createBody = "{\"description\":\"Mercado\",\"type\":\"EXPENSE\","
+                + "\"amount\":\"20.00\",\"plannedDate\":\"" + today + "\",\"goalCode\":\"COMFORT\","
+                + "\"categoryId\":\"" + category + "\"}";
+        owner.csrf();
+        var created = owner.post(route, createBody, key);
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        assertThat(created.body()).contains(category).doesNotContain("subcategoryId");
+        var read = owner.get(route + "/" + id(created.body()));
+        assertThat(read.body()).contains(category).doesNotContain("subcategoryId");
+        jdbc.update("update idempotency_record set response_body = (response_body::jsonb || "
+                        + "'{\"subcategoryId\":null}'::jsonb)::text where wallet_id = ? and idempotency_key = ?",
+                UUID.fromString(wallet), key);
+        owner.csrf();
+        var replay = owner.post(route, createBody, key);
+        assertThat(replay.statusCode()).isEqualTo(201);
+        assertThat(replay.body()).contains(category).doesNotContain("subcategoryId");
+        owner.csrf();
+        assertThat(owner.patch(route + "/" + id(created.body()),
+                "{\"subcategoryId\":\"" + UUID.randomUUID() + "\"}", "\"0\"").statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void expenseRequiresGoalAndCategoryMustBelongToWallet() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
         String route = "wallets/" + wallet + "/transactions";
@@ -80,27 +110,19 @@ class TransactionsIT {
         String category = id(owner.post("wallets/" + wallet + "/categories",
                 "{\"name\":\"Alimentação\"}").body());
         owner.csrf();
-        String subcategory = id(owner.post("wallets/" + wallet + "/categories/"
-                + category + "/subcategories", "{\"name\":\"Café\"}").body());
-        owner.csrf();
         var expense = owner.post(route, "{\"description\":\"Café\","
                 + "\"type\":\"EXPENSE\",\"amount\":\"10.00\","
                 + "\"plannedDate\":\"" + date + "\","
-                + "\"goalCode\":\"COMFORT\",\"categoryId\":\"" + category
-                + "\",\"subcategoryId\":\"" + subcategory + "\"}");
+                + "\"goalCode\":\"COMFORT\",\"categoryId\":\"" + category + "\"}");
         assertThat(expense.statusCode()).as(expense.body()).isEqualTo(201);
         assertThat(owner.get(route + "?type=EXPENSE").body()).contains("Café")
                 .doesNotContain("Salário");
 
         owner.csrf();
-        String differentCategory = id(owner.post("wallets/" + wallet + "/categories",
-                "{\"name\":\"Transporte\"}").body());
-        owner.csrf();
         var wrongParent = owner.post(route, "{\"description\":\"Invalida\","
                 + "\"type\":\"EXPENSE\",\"amount\":\"10.00\","
                 + "\"plannedDate\":\"" + date + "\",\"goalCode\":\"COMFORT\","
-                + "\"categoryId\":\"" + differentCategory + "\","
-                + "\"subcategoryId\":\"" + subcategory + "\"}");
+                + "\"categoryId\":\"" + UUID.randomUUID() + "\"}");
         assertThat(wrongParent.statusCode()).as(wrongParent.body()).isEqualTo(422);
         assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
                 + "where wallet_id = ?", Integer.class, UUID.fromString(wallet)))
@@ -112,8 +134,7 @@ class TransactionsIT {
         var invalid = owner.post("wallets/" + foreignWallet + "/transactions",
                 "{\"description\":\"Invalida\",\"type\":\"EXPENSE\","
                         + "\"amount\":\"10.00\",\"plannedDate\":\"" + date + "\","
-                        + "\"goalCode\":\"COMFORT\",\"categoryId\":\"" + category
-                        + "\",\"subcategoryId\":\"" + subcategory + "\"}");
+                        + "\"goalCode\":\"COMFORT\",\"categoryId\":\"" + category + "\"}");
         assertThat(invalid.statusCode()).isBetween(400, 422);
         assertThat(jdbc.queryForObject("select count(*) from cash_transaction "
                 + "where wallet_id = ?", Integer.class, UUID.fromString(foreignWallet)))

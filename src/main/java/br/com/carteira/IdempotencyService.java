@@ -1,5 +1,9 @@
 package br.com.carteira;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -14,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class IdempotencyService {
 
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final JdbcTemplate jdbc;
 
     public IdempotencyService(JdbcTemplate jdbc) {
@@ -46,7 +51,7 @@ public class IdempotencyService {
             throw new IdempotencyConflictException();
         }
         if (prior.status() != null) {
-            return new Result(prior.status(), prior.body());
+            return new Result(prior.status(), withoutLegacySubcategories(prior.body()));
         }
 
         Result result = command.get();
@@ -65,6 +70,30 @@ public class IdempotencyService {
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 unavailable", ex);
         }
+    }
+
+    private static String withoutLegacySubcategories(String body) {
+        if (body == null || !body.contains("subcategory")) {
+            return body;
+        }
+        try {
+            JsonNode root = JSON.readTree(body);
+            return removeLegacyFields(root) ? JSON.writeValueAsString(root) : body;
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not decode stored idempotent response", exception);
+        }
+    }
+
+    private static boolean removeLegacyFields(JsonNode node) {
+        boolean changed = false;
+        if (node instanceof ObjectNode object) {
+            changed = object.remove("subcategoryId") != null;
+            changed |= object.remove("subcategories") != null;
+        }
+        for (JsonNode child : node) {
+            changed |= removeLegacyFields(child);
+        }
+        return changed;
     }
 
     private record StoredResult(String hash, Integer status, String body) {

@@ -48,7 +48,7 @@ class CashTransactionController {
         UUID actor = (UUID) authentication.getPrincipal();
         var input = new CashTransactionService.Input(request.description(), request.type(),
                 request.amount(), request.plannedDate(), request.suggestedAccountId(),
-                request.goalCode(), request.categoryId(), request.subcategoryId(),
+                request.goalCode(), request.categoryId(),
                 request.initialSettlement() == null ? null
                         : new CashTransactionService.InitialSettlement(
                                 request.initialSettlement().accountId(),
@@ -58,7 +58,7 @@ class CashTransactionController {
                 : request.description().trim(), request.type(), request.amount() == null ? null
                 : request.amount().stripTrailingZeros().toPlainString(),
                 request.plannedDate(), request.suggestedAccountId(), request.goalCode(),
-                request.categoryId(), request.subcategoryId(),
+                request.categoryId(), null,
                 request.initialSettlement()});
         var result = idempotency.execute(actor, walletId, "TRANSACTION_CREATE", key,
                 canonical, () -> {
@@ -67,7 +67,7 @@ class CashTransactionController {
                 }, () -> new IdempotencyService.Result(201,
                         json(transactions.create(actor, walletId, input))));
         return ResponseEntity.status(result.status()).eTag("0")
-                .contentType(MediaType.APPLICATION_JSON).body(result.body());
+                .contentType(MediaType.APPLICATION_JSON).body(withoutLegacySubcategory(result.body()));
     }
 
     @GetMapping
@@ -123,7 +123,7 @@ class CashTransactionController {
                 }, () -> new IdempotencyService.Result(201,
                         reversalJson(transactions.reverseTransaction(actor, walletId, transactionId, request.reversalDate()))));
         return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
-                .body(normalizeLegacyReversalDate(result.body()));
+                .body(withoutLegacySubcategory(normalizeLegacyReversalDate(result.body())));
     }
 
     @PostMapping("/{transactionId}/settlements")
@@ -183,6 +183,19 @@ class CashTransactionController {
         }
     }
 
+    private static String withoutLegacySubcategory(String body) {
+        try {
+            var root = JSON.readTree(body);
+            if (root instanceof ObjectNode object && object.has("subcategoryId")) {
+                object.remove("subcategoryId");
+                return JSON.writeValueAsString(object);
+            }
+            return body;
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not decode transaction response", exception);
+        }
+    }
+
     private static String normalizeLegacyReversalDate(String body) {
         try {
             var root = JSON.readTree(body);
@@ -200,7 +213,7 @@ class CashTransactionController {
 
     record CreateRequest(String description, String type, BigDecimal amount,
                          LocalDate plannedDate, UUID suggestedAccountId, String goalCode,
-                         UUID categoryId, UUID subcategoryId,
+                         UUID categoryId,
                          InitialSettlementRequest initialSettlement) {
     }
 

@@ -265,52 +265,13 @@ const archivedCategory = await authenticatedFetch(categoryRoute, {
 if (archivedCategory.status !== 204) throw await archivedCategory.json();
 ```
 
-## Subcategorias
+## Migração para categoria única
 
-`listSubcategories` exige participação na carteira e categoria correspondente; aceita `includeArchived=false`, `page=0` e `size=20` (1–100) e devolve `{ items, total, page, size }`. `createSubcategory` exige dono, CSRF, carteira e categoria ativas. O nome é NFC, 1–100 caracteres após trim e único sem distinção de caixa dentro da categoria. A resposta é `201`, ETag `"0"`, UUID e IDs da carteira/categoria. Erros: `400 INVALID_PAGE`/`INVALID_CATEGORY_NAME`, `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED`/`CSRF_INVALID`, `404 WALLET_NOT_FOUND`/`CATEGORY_NOT_FOUND`, `409 SUBCATEGORY_EXISTS`/`CATEGORY_ARCHIVED`/`WALLET_ARCHIVED`.
-
-```ts
-type Subcategory = { id: string; walletId: string; categoryId: string;
-  name: string; archived: boolean; version: number };
-type SubcategoryPage = { items: Subcategory[]; total: number; page: number; size: number };
-
-const subcategoryRoute = `wallets/${walletId}/categories/${category.id}/subcategories`;
-const createdSubcategory = await authenticatedFetch(subcategoryRoute, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf() },
-  body: JSON.stringify({ name: 'Café' }),
-});
-if (createdSubcategory.status !== 201) throw await createdSubcategory.json();
-const subcategory = await createdSubcategory.json() as Subcategory;
-const subcategoryResponse = await authenticatedFetch(
-  `${subcategoryRoute}?includeArchived=false&page=0&size=20`);
-if (!subcategoryResponse.ok) throw await subcategoryResponse.json();
-const subcategories = await subcategoryResponse.json() as SubcategoryPage;
-```
-
-`renameSubcategory` e `archiveSubcategory` exigem dono, CSRF e a versão atual da subcategoria em `If-Match`. PATCH retorna `200`, dados e ETag atualizados; DELETE retorna `204` e preserva vínculos históricos. A listagem padrão a oculta após o arquivo, mas `includeArchived=true` a devolve. Categoria ou subcategoria arquivada impede novas alterações. Erros: `400 INVALID_CATEGORY_NAME`/`INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED`/`CSRF_INVALID`, `404 CATEGORY_NOT_FOUND`/`SUBCATEGORY_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 SUBCATEGORY_EXISTS`/`VERSION_CONFLICT`/`CATEGORY_ARCHIVED`/`SUBCATEGORY_ARCHIVED`/`WALLET_ARCHIVED`.
-
-```ts
-const subcategoryItemRoute = `${subcategoryRoute}/${subcategory.id}`;
-const renamedSubcategory = await authenticatedFetch(subcategoryItemRoute, {
-  method: 'PATCH',
-  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
-    'If-Match': createdSubcategory.headers.get('ETag') ?? '"0"' },
-  body: JSON.stringify({ name: 'Feira' }),
-});
-if (!renamedSubcategory.ok) throw await renamedSubcategory.json();
-const subcategoryEtag = renamedSubcategory.headers.get('ETag');
-if (!subcategoryEtag) throw new Error('ETag ausente');
-const archivedSubcategory = await authenticatedFetch(subcategoryItemRoute, {
-  method: 'DELETE',
-  headers: { 'X-XSRF-TOKEN': await getCsrf(), 'If-Match': subcategoryEtag },
-});
-if (archivedSubcategory.status !== 204) throw await archivedSubcategory.json();
-```
+A Spec 11 remove as rotas de subcategoria e o campo `subcategoryId` de requisições e respostas. Interrompa escritas durante a atualização coordenada: valide os vínculos existentes, aplique as migrações e atualize o frontend para enviar apenas `categoryId` antes de retomar. Se houver vínculo sem categoria pai confiável, a migração aborta e o banco anterior permanece preservado. Links antigos continuam importando somente as categorias principais; nomes históricos de subcategoria permanecem na auditoria.
 
 ## Link de categorias
 
-`createCategoryExport` exige dono da origem e CSRF. Envie IDs únicos de categorias ativas; `expiresInDays` vale 7 por padrão e aceita 1–30. A resposta `201` traz `id`, `sourceWalletId`, token aleatório de 256 bits e `expiresAt`; o servidor guarda apenas o hash do token e um snapshot dos nomes das categorias e subcategorias ativas. O token só aparece nessa resposta: preserve-o no cliente apenas pelo tempo necessário para compartilhar. O link do frontend pode colocá-lo no fragmento (`#token=...`), nunca na query da API. Alterar nomes na origem depois da emissão não muda o snapshot. `revokeCategoryExport` exige dono e CSRF, retorna `204` sem corpo e impede futuras importações, sem afetar cópias já concluídas. Erros: `400 INVALID_EXPORT`, `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED`/`CSRF_INVALID`, `404 WALLET_NOT_FOUND`/`EXPORT_NOT_FOUND`, `409 WALLET_ARCHIVED`, `422 CATEGORY_UNAVAILABLE`.
+`createCategoryExport` exige dono da origem e CSRF. Envie IDs únicos de categorias ativas; `expiresInDays` vale 7 por padrão e aceita 1–30. A resposta `201` traz `id`, `sourceWalletId`, token aleatório de 256 bits e `expiresAt`; o servidor guarda apenas o hash do token e um snapshot dos nomes das categorias ativas. O token só aparece nessa resposta: preserve-o no cliente apenas pelo tempo necessário para compartilhar. O link do frontend pode colocá-lo no fragmento (`#token=...`), nunca na query da API. Alterar nomes na origem depois da emissão não muda o snapshot. `revokeCategoryExport` exige dono e CSRF, retorna `204` sem corpo e impede futuras importações, sem afetar cópias já concluídas. Erros: `400 INVALID_EXPORT`, `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED`/`CSRF_INVALID`, `404 WALLET_NOT_FOUND`/`EXPORT_NOT_FOUND`, `409 WALLET_ARCHIVED`, `422 CATEGORY_UNAVAILABLE`.
 
 ```ts
 const exportResponse = await authenticatedFetch(`wallets/${walletId}/category-exports`, {
@@ -332,7 +293,7 @@ const revokeResponse = await authenticatedFetch(
 if (revokeResponse.status !== 204) throw await revokeResponse.json();
 ```
 
-`importCategories` exige ser dono da carteira de destino, CSRF, `Idempotency-Key` e o token recebido no corpo, nunca na URL da API. O dono da origem não precisa participar do destino e o importador não ganha acesso à origem. A importação copia a hierarquia de nomes do snapshot, em uma transação: cria UUIDs novos onde faltar nome normalizado e retorna `{ created, ignored, subcategories }`, com status `created`, `existing` ou `archived`. Repetir com a mesma chave e token devolve a resposta original; outra chave faz uma nova tentativa sem duplicar nomes. Uma carga diferente na mesma chave retorna `409 IDEMPOTENCY_KEY_CONFLICT`. O mesmo link serve para outras carteiras. Destino igual à origem retorna `409 SAME_WALLET_IMPORT`. Token inválido, vencido ou revogado, ou origem arquivada, retorna `410 EXPORT_UNAVAILABLE` sem criar categorias. Outros erros: `400 INVALID_EXPORT_TOKEN`/`IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED`/`CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`.
+`importCategories` exige ser dono da carteira de destino, CSRF, `Idempotency-Key` e o token recebido no corpo, nunca na URL da API. O dono da origem não precisa participar do destino e o importador não ganha acesso à origem. A importação copia apenas os nomes das categorias principais do snapshot, em uma transação; links antigos continuam válidos e suas subcategorias aninhadas são ignoradas. Cria UUIDs novos onde faltar nome normalizado e retorna `{ created, ignored }`, com status `created`, `existing` ou `archived`. Repetir com a mesma chave e token devolve a resposta original; outra chave faz uma nova tentativa sem duplicar nomes. Uma carga diferente na mesma chave retorna `409 IDEMPOTENCY_KEY_CONFLICT`. O mesmo link serve para outras carteiras. Destino igual à origem retorna `409 SAME_WALLET_IMPORT`. Token inválido, vencido ou revogado, ou origem arquivada, retorna `410 EXPORT_UNAVAILABLE` sem criar categorias. Outros erros: `400 INVALID_EXPORT_TOKEN`/`IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 OWNER_REQUIRED`/`CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`.
 
 ```ts
 const destinationWalletId = '61100000-0000-4000-8000-000000000001'; // ID retornado por createWallet
@@ -479,13 +440,13 @@ const reversedTransfer = await reversedResponse.json() as Transfer;
 
 ## Movimentações pendentes
 
-`createTransaction` exige participação, CSRF e `Idempotency-Key`. Envie `description` (1–255 caracteres), `type` (`INCOME`/`EXPENSE`), `amount` positivo como string BRL e `plannedDate`. `goalCode` é obrigatório para despesa, opcional para receita e independente de `categoryId`; `subcategoryId` só é válido com sua categoria ativa na mesma carteira. `suggestedAccountId` é opcional e deve apontar para conta ativa da carteira. Sem `initialSettlement`, a criação não move saldo e retorna `PENDING`; com `{accountId, amount, effectiveDate}`, grava a primeira baixa e seu efeito bancário no mesmo commit. Pode retornar `PARTIAL` ou `SETTLED`; conta/data/valor inválido desfaz toda a criação. A resposta `201` traz `settledAmount`, `remainingAmount`, `overdue`, `settledLate`, datas de liquidação, versão 0 e ETag `"0"`. `listTransactions` aceita `plannedFrom`, `plannedTo`, `type`, `status`, `suggestedAccountId`, `page=0` e `size=20` (1–100), ordenando por data prevista e ID. Erros: `400 INVALID_DESCRIPTION`/`INVALID_TYPE`/`INVALID_AMOUNT`/`INVALID_PLANNED_DATE`/`INVALID_GOAL_CODE`/`INVALID_FILTER`/`IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 GOAL_REQUIRED`/`INVALID_CLASSIFICATION`/`ACCOUNT_UNAVAILABLE`/`INVALID_SETTLEMENT_AMOUNT`/`INVALID_SETTLEMENT_DATE`.
+`createTransaction` exige participação, CSRF e `Idempotency-Key`. Envie `description` (1–255 caracteres), `type` (`INCOME`/`EXPENSE`), `amount` positivo como string BRL e `plannedDate`. `goalCode` é obrigatório para despesa, opcional para receita e independente de `categoryId`. `suggestedAccountId` é opcional e deve apontar para conta ativa da carteira. Sem `initialSettlement`, a criação não move saldo e retorna `PENDING`; com `{accountId, amount, effectiveDate}`, grava a primeira baixa e seu efeito bancário no mesmo commit. Pode retornar `PARTIAL` ou `SETTLED`; conta/data/valor inválido desfaz toda a criação. A resposta `201` traz `settledAmount`, `remainingAmount`, `overdue`, `settledLate`, datas de liquidação, versão 0 e ETag `"0"`. `listTransactions` aceita `plannedFrom`, `plannedTo`, `type`, `status`, `suggestedAccountId`, `page=0` e `size=20` (1–100), ordenando por data prevista e ID. Erros: `400 INVALID_DESCRIPTION`/`INVALID_TYPE`/`INVALID_AMOUNT`/`INVALID_PLANNED_DATE`/`INVALID_GOAL_CODE`/`INVALID_FILTER`/`IDEMPOTENCY_KEY_REQUIRED`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 GOAL_REQUIRED`/`INVALID_CLASSIFICATION`/`ACCOUNT_UNAVAILABLE`/`INVALID_SETTLEMENT_AMOUNT`/`INVALID_SETTLEMENT_DATE`.
 
 ```ts
 type CashTransaction = { id: string; walletId: string; description: string;
   type: 'INCOME' | 'EXPENSE'; amount: string; plannedDate: string;
   suggestedAccountId: string | null; goalCode: TargetCode | null;
-  categoryId: string | null; subcategoryId: string | null;
+  categoryId: string | null;
   status: 'PENDING' | 'PARTIAL' | 'SETTLED' | 'CANCELLED';
   settledAmount: string; remainingAmount: string; overdue: boolean;
   settledLate: boolean; lastSettlementDate: string | null;
@@ -496,8 +457,7 @@ const transactionResponse = await authenticatedFetch(`wallets/${walletId}/transa
   headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': await getCsrf(),
     'Idempotency-Key': transactionKey },
   body: JSON.stringify({ description: 'Café', type: 'EXPENSE', amount: '10.00',
-    plannedDate: '2026-12-06', goalCode: 'COMFORT', categoryId: category.id,
-    subcategoryId: subcategory.id }),
+    plannedDate: '2026-12-06', goalCode: 'COMFORT', categoryId: category.id }),
 });
 if (transactionResponse.status !== 201) throw await transactionResponse.json();
 const transaction = await transactionResponse.json() as CashTransaction;
@@ -556,7 +516,7 @@ if (!reversedSettlementResponse.ok) throw await reversedSettlementResponse.json(
 const reversedSettlement = await reversedSettlementResponse.json() as CashSettlement;
 ```
 
-`editTransactionClassification` aceita edição parcial de `description`, `plannedDate`, `suggestedAccountId`, `goalCode`, `categoryId` e `subcategoryId` em item pendente, parcial ou quitado. Também aceita `amount` final e `settlementCorrection` com `settlementId`, `accountId`, `amount` e `effectiveDate`. Exige participação, CSRF e o ETag atual em `If-Match`; devolve `200` com novo ETag. Campos omitidos permanecem, `null` remove classificação opcional. O valor final não pode ficar abaixo das baixas ativas. Uma correção de baixa reverte o efeito antigo na data original e cria substituição na data informada, na mesma transação, preservando a linha antiga. Se mudar categoria, envie também `subcategoryId: null` ou uma subcategoria pertencente à nova categoria. Erros: `400 INVALID_EDIT`/`INVALID_DESCRIPTION`/`INVALID_PLANNED_DATE`/`INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 TRANSACTION_NOT_FOUND`/`SETTLEMENT_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 VERSION_CONFLICT`/`WALLET_ARCHIVED`, `422 SETTLEMENTS_EXCEED_AMOUNT`/`INVALID_SETTLEMENT_AMOUNT`/`INVALID_CLASSIFICATION`/`ACCOUNT_UNAVAILABLE`/`GOAL_REQUIRED`.
+`editTransactionClassification` aceita edição parcial de `description`, `plannedDate`, `suggestedAccountId`, `goalCode` e `categoryId` em item pendente, parcial ou quitado. Também aceita `amount` final e `settlementCorrection` com `settlementId`, `accountId`, `amount` e `effectiveDate`. Exige participação, CSRF e o ETag atual em `If-Match`; devolve `200` com novo ETag. Campos omitidos permanecem, `null` remove classificação opcional. O valor final não pode ficar abaixo das baixas ativas. Uma correção de baixa reverte o efeito antigo na data original e cria substituição na data informada, na mesma transação, preservando a linha antiga. Erros: `400 INVALID_EDIT`/`INVALID_DESCRIPTION`/`INVALID_PLANNED_DATE`/`INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 TRANSACTION_NOT_FOUND`/`SETTLEMENT_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 VERSION_CONFLICT`/`WALLET_ARCHIVED`, `422 SETTLEMENTS_EXCEED_AMOUNT`/`INVALID_SETTLEMENT_AMOUNT`/`INVALID_CLASSIFICATION`/`ACCOUNT_UNAVAILABLE`/`GOAL_REQUIRED`.
 
 ```ts
 const beforeEdit = await authenticatedFetch(
@@ -635,7 +595,7 @@ Em `overrides`, cada elemento deve ser um objeto com `id`; `null` ou ID fora do 
 
 Antes de selecionar um mês no lote, o backend materializa somente as ocorrências recorrentes projetadas daquele mês. Criar ou consultar a série não lança no diário bancário; apenas a liquidação efetiva o altera. Ao repetir o lote com a mesma chave, nem a ocorrência nem a baixa são duplicadas.
 
-`createTransactionSeries` cria parcelamento finito ou recorrência para dono ou membro em carteira ativa. No modo `INSTALLMENTS`, envie `type`, `description`, `totalAmount` decimal, `count` (1–360), `firstDate` e `goalCode` em despesa. O total precisa ter centavos suficientes para todas as parcelas. A primeira parcela recebe a sobra de centavos; o dia original volta após meses curtos. Todas as parcelas são criadas como pendentes na mesma transação, sem alterar o banco. No modo `RECURRING`, envie `amount` por ocorrência, `intervalUnit` (`MONTH`/`YEAR`) e `intervalCount` positivo; `count` ou `untilDate` inclusiva limitam a série. Frequência bimestral é `MONTH/2`. A leitura projeta datas/valores sem gravar novas movimentações (`id: null`, `projected: true`); para série sem limite, a leitura inicial mostra doze projeções. Categoria, subcategoria e conta sugerida são opcionais, mas devem estar ativas e pertencer à carteira. A resposta `201` e `getTransactionSeries` contêm índices, datas e valores. Em `totalAmount`, a recorrência retorna o valor unitário, enquanto o parcelamento retorna o total contratado. Erros: `400 IDEMPOTENCY_KEY_REQUIRED`/`INVALID_GOAL_CODE`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`/`SERIES_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 INVALID_SERIES`/`GOAL_REQUIRED`/`INVALID_CLASSIFICATION`/`ACCOUNT_UNAVAILABLE`.
+`createTransactionSeries` cria parcelamento finito ou recorrência para dono ou membro em carteira ativa. No modo `INSTALLMENTS`, envie `type`, `description`, `totalAmount` decimal, `count` (1–360), `firstDate` e `goalCode` em despesa. O total precisa ter centavos suficientes para todas as parcelas. A primeira parcela recebe a sobra de centavos; o dia original volta após meses curtos. Todas as parcelas são criadas como pendentes na mesma transação, sem alterar o banco. No modo `RECURRING`, envie `amount` por ocorrência, `intervalUnit` (`MONTH`/`YEAR`) e `intervalCount` positivo; `count` ou `untilDate` inclusiva limitam a série. Frequência bimestral é `MONTH/2`. A leitura projeta datas/valores sem gravar novas movimentações (`id: null`, `projected: true`); para série sem limite, a leitura inicial mostra doze projeções. Categoria e conta sugerida são opcionais, mas devem estar ativas e pertencer à carteira. A resposta `201` e `getTransactionSeries` contêm índices, datas e valores. Em `totalAmount`, a recorrência retorna o valor unitário, enquanto o parcelamento retorna o total contratado. Erros: `400 IDEMPOTENCY_KEY_REQUIRED`/`INVALID_GOAL_CODE`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 WALLET_NOT_FOUND`/`SERIES_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`, `422 INVALID_SERIES`/`GOAL_REQUIRED`/`INVALID_CLASSIFICATION`/`ACCOUNT_UNAVAILABLE`.
 
 ```ts
 const installmentBody = JSON.stringify({ mode: 'INSTALLMENTS', type: 'EXPENSE',
@@ -826,7 +786,7 @@ if (updatedCycle.configurationEffectiveFrom !== cyclePreview.effectiveFrom) {
 }
 ```
 
-`createCardPurchase` (`POST W/cards/{cardId}/purchases`) cria uma compra avulsa já confirmada, sem lançar saída bancária. Requer membro ou dono, cookie de acesso, CSRF, `Idempotency-Key`, descrição, valor BRL positivo, `purchaseDate` local e `goalCode`; `categoryId` e `subcategoryId` são opcionais, mas precisam pertencer à carteira e a subcategoria à categoria. `installments` opcional (1–120) reparte o valor total em faturas consecutivas; centavos excedentes ficam nas primeiras parcelas. `targetClosingMonth` (`YYYY-MM`) opcional escolhe manualmente a primeira fatura, mesmo que a data original pertença a outro ciclo; as faturas de destino não podem ter pagamentos ativos. A resposta `201` representa a primeira parcela e contém `id`, `purchaseGroupId`, `installmentNumber`, `installments`, `invoiceId`, `closingMonth`, `closingDate`, `dueDate`, classificação e versão. O fechamento é inclusivo: cartão que fecha dia 3 aloca compras de 2 e 3 de fevereiro à fatura `2027-02`, mas a de 4 de fevereiro à `2027-03`. O valor total compromete o limite imediatamente, inclusive acima do limite configurado (`overLimit: true`). Falhas: `400 IDEMPOTENCY_KEY_REQUIRED`/`INVALID_GOAL_CODE`/`INVALID_CLOSING_MONTH`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 CARD_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`/`INVOICE_HAS_PAYMENTS`, `422 INVALID_PURCHASE`/`GOAL_REQUIRED`/`INVALID_CLASSIFICATION`.
+`createCardPurchase` (`POST W/cards/{cardId}/purchases`) cria uma compra avulsa já confirmada, sem lançar saída bancária. Requer membro ou dono, cookie de acesso, CSRF, `Idempotency-Key`, descrição, valor BRL positivo, `purchaseDate` local e `goalCode`; `categoryId` é opcional e deve pertencer à carteira. `installments` opcional (1–120) reparte o valor total em faturas consecutivas; centavos excedentes ficam nas primeiras parcelas. `targetClosingMonth` (`YYYY-MM`) opcional escolhe manualmente a primeira fatura, mesmo que a data original pertença a outro ciclo; as faturas de destino não podem ter pagamentos ativos. A resposta `201` representa a primeira parcela e contém `id`, `purchaseGroupId`, `installmentNumber`, `installments`, `invoiceId`, `closingMonth`, `closingDate`, `dueDate`, classificação e versão. O fechamento é inclusivo: cartão que fecha dia 3 aloca compras de 2 e 3 de fevereiro à fatura `2027-02`, mas a de 4 de fevereiro à `2027-03`. O valor total compromete o limite imediatamente, inclusive acima do limite configurado (`overLimit: true`). Falhas: `400 IDEMPOTENCY_KEY_REQUIRED`/`INVALID_GOAL_CODE`/`INVALID_CLOSING_MONTH`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 CARD_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 WALLET_ARCHIVED`/`IDEMPOTENCY_KEY_CONFLICT`/`INVOICE_HAS_PAYMENTS`, `422 INVALID_PURCHASE`/`GOAL_REQUIRED`/`INVALID_CLASSIFICATION`.
 
 ```ts
 const purchaseResponse = await authenticatedFetch(
@@ -863,7 +823,7 @@ const manualInvoice = await authenticatedFetch(
 if (!manualInvoice.ok) throw await manualInvoice.json();
 ```
 
-`listCardInvoices` (`GET W/cards/{cardId}/invoices`) e `getCardInvoice` (`GET W/cards/{cardId}/invoices/{closingMonth}`) exigem cookie de acesso e permissão de membro ou dono; não exigem CSRF. A lista traz totais por fatura (`confirmedTotal`, `openBalance`), `closingMonth`, `dueMonth`, `cycleStatus` (`OPEN`/`CLOSED`), `paymentStatus` (`EMPTY`/`UNPAID`/`PARTIAL`/`PAID`) e `overdue` quando há saldo após o vencimento. Use `dueMonth` na visão mensal; `closingMonth` identifica a fatura. O ciclo atual vazio é calculado sem gravar cobrança e tem `id: null`. O detalhe traz `invoice`, `purchases` e `payments` com meta, categoria, subcategoria e metadados de parcelamento. `closingMonth` usa `YYYY-MM`; mês inválido retorna `400 INVALID_CLOSING_MONTH`, falta de sessão `401 UNAUTHENTICATED`, carteira/cartão alheio `404 WALLET_NOT_FOUND`/`CARD_NOT_FOUND`. O `currentCycle` de `getCard` e `listCards` reflete a cobrança confirmada do ciclo aberto.
+`listCardInvoices` (`GET W/cards/{cardId}/invoices`) e `getCardInvoice` (`GET W/cards/{cardId}/invoices/{closingMonth}`) exigem cookie de acesso e permissão de membro ou dono; não exigem CSRF. A lista traz totais por fatura (`confirmedTotal`, `openBalance`), `closingMonth`, `dueMonth`, `cycleStatus` (`OPEN`/`CLOSED`), `paymentStatus` (`EMPTY`/`UNPAID`/`PARTIAL`/`PAID`) e `overdue` quando há saldo após o vencimento. Use `dueMonth` na visão mensal; `closingMonth` identifica a fatura. O ciclo atual vazio é calculado sem gravar cobrança e tem `id: null`. O detalhe traz `invoice`, `purchases` e `payments` com meta, categoria e metadados de parcelamento. `closingMonth` usa `YYYY-MM`; mês inválido retorna `400 INVALID_CLOSING_MONTH`, falta de sessão `401 UNAUTHENTICATED`, carteira/cartão alheio `404 WALLET_NOT_FOUND`/`CARD_NOT_FOUND`. O `currentCycle` de `getCard` e `listCards` reflete a cobrança confirmada do ciclo aberto.
 
 ```ts
 const invoicesResponse = await authenticatedFetch(
@@ -930,7 +890,7 @@ const moved = await moveResponse.json() as {
   id: string; purchaseDate: string; closingMonth: string; version: number };
 ```
 
-`updateCardPurchase` (`PATCH W/cards/{cardId}/purchases/{purchaseId}`) aceita `description`, `amount`, `goalCode`, `categoryId` e/ou `subcategoryId`; campos omitidos ficam iguais. `cancelCardPurchase` (`DELETE` da mesma rota) marca a compra cancelada, retira-a dos totais e libera o limite. As duas rotas exigem membro ou dono, cookie de acesso, CSRF e `If-Match` forte da versão atual (`"0"`, `"1"`); PATCH retorna a compra atualizada e o novo `ETag`, DELETE retorna `204`. Não é permitido editar nem cancelar com pagamento ativo na fatura (`409 INVOICE_HAS_PAYMENTS`), mesmo que o novo valor ainda cubra o pagamento. Uma compra cancelada deixa de aparecer no detalhe e retorna `404 PURCHASE_NOT_FOUND` para nova edição/exclusão. Outros erros: `400 INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 CARD_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 VERSION_CONFLICT`/`WALLET_ARCHIVED`, `422 INVALID_PURCHASE`/`INVALID_CLASSIFICATION`.
+`updateCardPurchase` (`PATCH W/cards/{cardId}/purchases/{purchaseId}`) aceita `description`, `amount`, `goalCode` e `categoryId`; campos omitidos ficam iguais. `cancelCardPurchase` (`DELETE` da mesma rota) marca a compra cancelada, retira-a dos totais e libera o limite. As duas rotas exigem membro ou dono, cookie de acesso, CSRF e `If-Match` forte da versão atual (`"0"`, `"1"`); PATCH retorna a compra atualizada e o novo `ETag`, DELETE retorna `204`. Não é permitido editar nem cancelar com pagamento ativo na fatura (`409 INVOICE_HAS_PAYMENTS`), mesmo que o novo valor ainda cubra o pagamento. Uma compra cancelada deixa de aparecer no detalhe e retorna `404 PURCHASE_NOT_FOUND` para nova edição/exclusão. Outros erros: `400 INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 CARD_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 VERSION_CONFLICT`/`WALLET_ARCHIVED`, `422 INVALID_PURCHASE`/`INVALID_CLASSIFICATION`.
 
 ```ts
 const updatePurchase = await authenticatedFetch(

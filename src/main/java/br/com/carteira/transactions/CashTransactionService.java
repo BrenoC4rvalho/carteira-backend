@@ -53,17 +53,17 @@ class CashTransactionService {
         access.requireActive(walletId);
         validate(input);
         classifications.validate(walletId, input.type(), input.goalCode(),
-                input.categoryId(), input.subcategoryId());
+                input.categoryId());
         if (input.suggestedAccountId() != null) {
             accounts.requireActive(walletId, input.suggestedAccountId());
         }
         UUID id = UUID.randomUUID();
         jdbc.update("insert into cash_transaction (id, wallet_id, description, kind, "
-                        + "amount, planned_date, suggested_account_id, goal_code, category_id, "
-                        + "subcategory_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "amount, planned_date, suggested_account_id, goal_code, category_id) "
+                        + "values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 id, walletId, input.description().trim(), input.type(), input.amount(),
                 input.plannedDate(), input.suggestedAccountId(), input.goalCode(),
-                input.categoryId(), input.subcategoryId());
+                input.categoryId());
         BigDecimal settled = BigDecimal.ZERO.setScale(2);
         LocalDate lastDate = null;
         if (input.initialSettlement() != null) {
@@ -91,7 +91,7 @@ class CashTransactionService {
                 : settled.signum() > 0 ? "PARTIAL" : "PENDING";
         return new View(id, walletId, input.description().trim(), input.type(),
                 input.amount(), input.plannedDate(), input.suggestedAccountId(),
-                input.goalCode(), input.categoryId(), input.subcategoryId(),
+                input.goalCode(), input.categoryId(),
                 status, settled, remaining,
                 remaining.signum() > 0 && input.plannedDate().isBefore(today(walletId)),
                 remaining.signum() == 0 && lastDate != null
@@ -138,7 +138,7 @@ class CashTransactionService {
         LocalDate today = today(walletId);
         List<View> items = jdbc.query("select t.id, t.wallet_id, t.description, t.kind, "
                         + "t.amount, t.planned_date, t.suggested_account_id, t.goal_code, "
-                        + "t.category_id, t.subcategory_id, t.version, "
+                        + "t.category_id, null::uuid, t.version, "
                         + "agg.settled, agg.last_date, t.cancelled_at is not null, t.reversal_of_id, t.series_id, t.occurrence_index, "
                         + "(select case when s.mode = 'INSTALLMENTS' then s.occurrence_count end "
                         + "from transaction_series s where s.wallet_id = t.wallet_id and s.id = t.series_id)" + where
@@ -152,7 +152,7 @@ class CashTransactionService {
         LocalDate today = today(walletId);
         List<View> found = jdbc.query("select t.id, t.wallet_id, t.description, t.kind, "
                         + "t.amount, t.planned_date, t.suggested_account_id, t.goal_code, "
-                        + "t.category_id, t.subcategory_id, t.version, "
+                        + "t.category_id, null::uuid, t.version, "
                         + "agg.settled, agg.last_date, t.cancelled_at is not null, t.reversal_of_id, t.series_id, t.occurrence_index, "
                         + "(select case when s.mode = 'INSTALLMENTS' then s.occurrence_count end "
                         + "from transaction_series s where s.wallet_id = t.wallet_id and s.id = t.series_id) "
@@ -196,19 +196,17 @@ class CashTransactionService {
         String opposite = original.type().equals("INCOME") ? "EXPENSE" : "INCOME";
         UUID id = UUID.randomUUID();
         UUID category = original.categoryId();
-        UUID subcategory = original.subcategoryId();
         if (category != null) {
             try {
-                classifications.validate(walletId, "INCOME", null, category, subcategory);
+                classifications.validate(walletId, "INCOME", null, category);
             } catch (ApiException exception) {
                 category = null;
-                subcategory = null;
             }
         }
         jdbc.update("insert into cash_transaction (id, wallet_id, description, kind, amount, planned_date, "
-                        + "reversal_of_id, goal_code, category_id, subcategory_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "reversal_of_id, goal_code, category_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 id, walletId, "Estorno - " + original.description(), opposite, original.amount(), reversalDate,
-                transactionId, original.goalCode(), category, subcategory);
+                transactionId, original.goalCode(), category);
         List<SettlementView> settlements = jdbc.query("select id, transaction_id, account_id, amount, effective_date, "
                         + "false, null::date from cash_settlement where wallet_id = ? and transaction_id = ? "
                         + "and reversed_at is null order by account_id, id",
@@ -313,7 +311,7 @@ class CashTransactionService {
         access.requireMember(actor, walletId);
         access.requireActive(walletId);
         if (changes == null || changes.isEmpty() || !Set.of("description", "plannedDate",
-                "suggestedAccountId", "goalCode", "categoryId", "subcategoryId",
+                "suggestedAccountId", "goalCode", "categoryId",
                 "amount", "settlementCorrection")
                 .containsAll(changes.keySet())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EDIT",
@@ -338,20 +336,17 @@ class CashTransactionService {
                 ? string(changes.get("goalCode")) : current.goalCode();
         UUID category = changes.containsKey("categoryId")
                 ? uuid(changes.get("categoryId")) : current.categoryId();
-        UUID subcategory = changes.containsKey("subcategoryId")
-                ? uuid(changes.get("subcategoryId")) : current.subcategoryId();
         BigDecimal amount = changes.containsKey("amount")
                 ? decimal(changes.get("amount")) : current.amount();
         Correction correction = changes.containsKey("settlementCorrection")
                 ? correction(changes.get("settlementCorrection")) : null;
         validate(new Input(description, current.type(), amount, planned,
-                suggested, goal, category, subcategory, null));
-        if (changes.containsKey("goalCode") || changes.containsKey("categoryId")
-                || changes.containsKey("subcategoryId")) {
+                suggested, goal, category, null));
+        if (changes.containsKey("goalCode") || changes.containsKey("categoryId")) {
             if (current.reversalOfId() != null && goal == null && "EXPENSE".equals(current.type())) {
-                classifications.validate(walletId, "INCOME", null, category, subcategory);
+                classifications.validate(walletId, "INCOME", null, category);
             } else {
-                classifications.validate(walletId, current.type(), goal, category, subcategory);
+                classifications.validate(walletId, current.type(), goal, category);
             }
         }
         if (changes.containsKey("suggestedAccountId") && suggested != null) {
@@ -403,10 +398,9 @@ class CashTransactionService {
                     correction.amount(), correction.effectiveDate(), actor, original.id());
         }
         jdbc.update("update cash_transaction set description = ?, amount = ?, planned_date = ?, "
-                        + "suggested_account_id = ?, goal_code = ?, category_id = ?, "
-                        + "subcategory_id = ?, version = version + 1 "
+                        + "suggested_account_id = ?, goal_code = ?, category_id = ?, version = version + 1 "
                         + "where wallet_id = ? and id = ?", description.trim(), amount, planned,
-                suggested, goal, category, subcategory, walletId, transactionId);
+                suggested, goal, category, walletId, transactionId);
         audit.record(actor, walletId, "TRANSACTION_EDITED", "cash_transaction",
                 transactionId, "{}");
         return get(actor, walletId, transactionId);
@@ -525,7 +519,7 @@ class CashTransactionService {
         return new View((UUID) rs.getObject(1), (UUID) rs.getObject(2),
                 rs.getString(3), rs.getString(4), amount, planned,
                 (UUID) rs.getObject(7), rs.getString(8),
-                (UUID) rs.getObject(9), (UUID) rs.getObject(10), state,
+                (UUID) rs.getObject(9), state,
                 settled, remaining, remaining.signum() > 0 && planned.isBefore(today),
                 remaining.signum() == 0 && last != null && last.isAfter(planned),
                 last, remaining.signum() == 0 ? last : null, rs.getLong(11), (UUID) rs.getObject(15), (UUID) rs.getObject(16),
@@ -562,7 +556,7 @@ class CashTransactionService {
 
     record Input(String description, String type, BigDecimal amount,
                  LocalDate plannedDate, UUID suggestedAccountId, String goalCode,
-                 UUID categoryId, UUID subcategoryId, InitialSettlement initialSettlement) {
+                 UUID categoryId, InitialSettlement initialSettlement) {
     }
 
     record InitialSettlement(UUID accountId, BigDecimal amount, LocalDate effectiveDate) {
@@ -571,7 +565,7 @@ class CashTransactionService {
     record View(UUID id, UUID walletId, String description, String type,
                 @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
                 LocalDate plannedDate, UUID suggestedAccountId, String goalCode,
-                UUID categoryId, UUID subcategoryId, String status,
+                UUID categoryId, String status,
                 @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal settledAmount,
                 @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal remainingAmount,
                 boolean overdue, boolean settledLate, LocalDate lastSettlementDate,

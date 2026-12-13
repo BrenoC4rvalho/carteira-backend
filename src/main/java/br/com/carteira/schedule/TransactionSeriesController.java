@@ -47,10 +47,11 @@ class TransactionSeriesController {
         var input = new TransactionSeriesService.Input(request.mode(), request.type(),
                 request.description(), request.totalAmount(), request.amount(), request.count(),
                 request.firstDate(), request.intervalUnit(), request.intervalCount(),
-                request.untilDate(), request.goalCode(), request.categoryId(),
-                request.subcategoryId(), request.suggestedAccountId());
+                request.untilDate(), request.goalCode(), request.categoryId(), request.suggestedAccountId());
         var result = idempotency.execute(actor, walletId, "CREATE_TRANSACTION_SERIES", key,
-                json(input), () -> {
+                json(new LegacyCanonicalInput(input.mode(), input.type(), input.description(), input.totalAmount(),
+                        input.amount(), input.count(), input.firstDate(), input.intervalUnit(), input.intervalCount(),
+                        input.untilDate(), input.goalCode(), input.categoryId(), null, input.suggestedAccountId())), () -> {
                     access.requireMember(actor, walletId);
                     access.requireActive(walletId);
                 }, () -> new IdempotencyService.Result(201,
@@ -76,7 +77,7 @@ class TransactionSeriesController {
                         request.scope(), request.action(), request.amount(),
                         request.plannedDate(), request.intervalUnit(),
                         request.intervalCount(), request.futureTotalAmount(), request.description(), request.goalCode(),
-                        request.categoryId(), request.subcategoryId()));
+                        request.categoryId()));
         return ResponseEntity.ok().eTag(VersionGuard.etag(result.version())).body(result);
     }
 
@@ -103,13 +104,18 @@ class TransactionSeriesController {
     record Request(String mode, String type, String description, BigDecimal totalAmount,
                    BigDecimal amount, Integer count, LocalDate firstDate, String intervalUnit,
                    Integer intervalCount, LocalDate untilDate, String goalCode, UUID categoryId,
-                   UUID subcategoryId, UUID suggestedAccountId) {
+                   UUID suggestedAccountId) {
+    }
+
+    private record LegacyCanonicalInput(String mode, String type, String description, BigDecimal totalAmount,
+            BigDecimal amount, Integer count, LocalDate firstDate, String intervalUnit, Integer intervalCount,
+            LocalDate untilDate, String goalCode, UUID categoryId, UUID subcategoryId, UUID suggestedAccountId) {
     }
 
     record OccurrenceRequest(String scope, String action, BigDecimal amount,
                              LocalDate plannedDate, String intervalUnit,
                              Integer intervalCount, BigDecimal futureTotalAmount, String description, String goalCode,
-                             UUID categoryId, UUID subcategoryId) {
+                             UUID categoryId) {
     }
 
     record PriceRequest(BigDecimal newAmount, Integer fromOccurrenceIndex,

@@ -57,6 +57,33 @@ class CardsIT {
     PasswordEncoder passwords;
 
     @Test
+    void cardPurchaseUsesOnlyParentCategory() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String category = id(owner.post("wallets/" + wallet + "/categories", "{\"name\":\"Compras\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\","
+                + "\"creditLimit\":\"100.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        String key = UUID.randomUUID().toString();
+        String body = "{\"description\":\"Livro\",\"amount\":\"10.00\","
+                + "\"purchaseDate\":\"2026-12-15\",\"goalCode\":\"KNOWLEDGE\",\"categoryId\":\"" + category + "\"}";
+        owner.csrf();
+        var purchase = owner.post(route + "/purchases", body, key);
+        assertThat(purchase.statusCode()).as(purchase.body()).isEqualTo(201);
+        assertThat(purchase.body()).contains(category).doesNotContain("subcategoryId");
+        assertThat(owner.get(route + "/invoices/2026-12").body()).contains(category).doesNotContain("subcategoryId");
+        jdbc.update("update idempotency_record set response_body = (response_body::jsonb || "
+                        + "'{\"subcategoryId\":null}'::jsonb)::text where wallet_id = ? and idempotency_key = ?",
+                UUID.fromString(wallet), key);
+        owner.csrf();
+        var replay = owner.post(route + "/purchases", body, key);
+        assertThat(replay.statusCode()).isEqualTo(201);
+        assertThat(replay.body()).contains(category).doesNotContain("subcategoryId");
+    }
+
+    @Test
     void cardCreationShowsCurrentCycleAndIsIsolatedByWallet() throws Exception {
         Browser owner = login(user());
         Browser stranger = login(user());
@@ -876,10 +903,14 @@ class CardsIT {
         }
 
         HttpResponse<String> post(String path, String json) throws Exception {
+            return post(path, json, UUID.randomUUID().toString());
+        }
+
+        HttpResponse<String> post(String path, String json, String key) throws Exception {
             return client.send(HttpRequest.newBuilder(base.resolve(path))
                     .header("Content-Type", "application/json")
                     .header("X-XSRF-TOKEN", csrf)
-                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .header("Idempotency-Key", key)
                     .POST(HttpRequest.BodyPublishers.ofString(json)).build(),
                     HttpResponse.BodyHandlers.ofString());
         }

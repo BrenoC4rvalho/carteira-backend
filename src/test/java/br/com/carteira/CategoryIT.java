@@ -1,7 +1,6 @@
 package br.com.carteira;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.CookieManager;
 import java.net.CookiePolicy;
@@ -98,72 +97,17 @@ class CategoryIT {
     }
 
     @Test
-    void subcategoriesAreScopedToTheirParentAndWallet() throws Exception {
-        UUID ownerId = user();
-        UUID memberId = user();
-        Browser owner = login(ownerId);
-        Browser member = login(memberId);
-        String firstWallet = owner.post("wallets", "{\"name\":\"Primeira\"}").body()
-                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
-        owner.csrf();
-        String secondWallet = owner.post("wallets", "{\"name\":\"Segunda\"}").body()
-                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
-        owner.csrf();
-        assertThat(owner.post("wallets/" + firstWallet + "/members",
-                "{\"email\":\"" + memberId + "@example.test\"}", "\"0\"")
-                .statusCode()).isEqualTo(201);
-        owner.csrf();
-        String categoryId = owner.post("wallets/" + firstWallet + "/categories",
-                "{\"name\":\"Alimentação\"}").body()
-                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
-        String path = "wallets/" + firstWallet + "/categories/" + categoryId
-                + "/subcategories";
-        owner.csrf();
-        var created = owner.post(path, "{\"name\":\"  Caf\\u00e9  \"}");
-        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
-        assertThat(created.body()).contains("Café", categoryId);
-        assertThat(member.get(path).body()).contains("Café");
-        owner.csrf();
-        assertThat(owner.post(path, "{\"name\":\"CAFE\\u0301\"}").statusCode())
-                .isEqualTo(409);
-        member.csrf();
-        assertThat(member.post(path, "{\"name\":\"Outra\"}").statusCode())
-                .isEqualTo(403);
-        assertThatThrownBy(() -> jdbc.update("insert into subcategory "
-                        + "(id, wallet_id, category_id, name, normalized_name) "
-                        + "values (?, ?, ?, ?, ?)", UUID.randomUUID(),
-                UUID.fromString(secondWallet), UUID.fromString(categoryId), "X", "x"))
-                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
-    }
-
-    @Test
-    void ownerRenamesAndArchivesSubcategoryWithVersion() throws Exception {
+    void removedSubcategoryRoutesAreUnavailable() throws Exception {
         Browser owner = login(user());
-        String walletId = owner.post("wallets", "{\"name\":\"Casa\"}").body()
+        String wallet = owner.post("wallets", "{\"name\":\"Casa\"}").body()
                 .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
         owner.csrf();
-        String categoryId = owner.post("wallets/" + walletId + "/categories",
-                "{\"name\":\"Alimentação\"}").body()
+        String category = owner.post("wallets/" + wallet + "/categories", "{\"name\":\"Mercado\"}").body()
                 .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
-        String listPath = "wallets/" + walletId + "/categories/" + categoryId
-                + "/subcategories";
+        String route = "wallets/" + wallet + "/categories/" + category + "/subcategories";
+        assertThat(owner.get(route).statusCode()).isIn(401, 404);
         owner.csrf();
-        var created = owner.post(listPath, "{\"name\":\"Café\"}");
-        assertThat(created.statusCode()).isEqualTo(201);
-        String id = created.body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
-        String path = listPath + "/" + id;
-        owner.csrf();
-        var renamed = owner.patch(path, "{\"name\":\"Feira\"}", "\"0\"");
-        assertThat(renamed.statusCode()).as(renamed.body()).isEqualTo(200);
-        assertThat(renamed.body()).contains("Feira", "\"version\":1");
-        owner.csrf();
-        assertThat(owner.patch(path, "{\"name\":\"Outro\"}", "\"0\"")
-                .statusCode()).isEqualTo(409);
-        owner.csrf();
-        assertThat(owner.delete(path, "\"1\"").statusCode()).isEqualTo(204);
-        assertThat(owner.get(listPath).body()).doesNotContain(id);
-        assertThat(owner.get(listPath + "?includeArchived=true").body())
-                .contains(id, "\"archived\":true");
+        assertThat(owner.post(route, "{\"name\":\"Frutas\"}").statusCode()).isIn(401, 404);
     }
 
     @Test
@@ -202,6 +146,44 @@ class CategoryIT {
     }
 
     @Test
+    void exportsAndImportsOnlyParentCategoriesFromLegacySnapshots() throws Exception {
+        Browser owner = login(user());
+        String source = owner.post("wallets", "{\"name\":\"Origem\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        String destination = owner.post("wallets", "{\"name\":\"Destino\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        String category = owner.post("wallets/" + source + "/categories", "{\"name\":\"Mercado\"}").body()
+                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        owner.csrf();
+        var exported = owner.post("wallets/" + source + "/category-exports",
+                "{\"categoryIds\":[\"" + category + "\"]}");
+        assertThat(exported.statusCode()).isEqualTo(201);
+        String exportId = exported.body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
+        String token = exported.body().replaceAll(".*\"token\":\"([^\"]+)\".*", "$1");
+        assertThat(jdbc.queryForObject("select snapshot::text from category_export where id = ?",
+                String.class, UUID.fromString(exportId))).contains("Mercado").doesNotContain("Frutas", "subcategories");
+        jdbc.update("update category_export set snapshot = cast(? as jsonb) where id = ?",
+                "[{\"name\":\"Mercado\",\"subcategories\":[\"Frutas\"]}]", UUID.fromString(exportId));
+        String key = UUID.randomUUID().toString();
+        String importBody = "{\"token\":\"" + token + "\"}";
+        owner.csrf();
+        var imported = owner.post("wallets/" + destination + "/category-imports", importBody, null, key);
+        assertThat(imported.statusCode()).as(imported.body()).isEqualTo(200);
+        assertThat(imported.body()).contains("Mercado").doesNotContain("Frutas", "subcategories");
+        assertThat(jdbc.queryForObject("select count(*) from category where wallet_id = ?", Integer.class,
+                UUID.fromString(destination))).isEqualTo(1);
+        jdbc.update("update idempotency_record set response_body = (response_body::jsonb || "
+                        + "'{\"subcategories\":[{\"name\":\"Frutas\"}]}'::jsonb)::text "
+                        + "where wallet_id = ? and idempotency_key = ?", UUID.fromString(destination), key);
+        owner.csrf();
+        var replay = owner.post("wallets/" + destination + "/category-imports", importBody, null, key);
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(replay.body()).contains("Mercado").doesNotContain("Frutas", "subcategories");
+    }
+
+    @Test
     void importUsesNameSnapshotAndPreservesExistingCategory() throws Exception {
         Browser owner = login(user());
         Browser destinationOwner = login(user());
@@ -213,10 +195,6 @@ class CategoryIT {
         String sourceCategory = owner.post("wallets/" + source + "/categories",
                 "{\"name\":\"Mercado\"}").body()
                 .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
-        owner.csrf();
-        var child = owner.post("wallets/" + source + "/categories/" + sourceCategory + "/subcategories",
-                "{\"name\":\"Frutas\"}");
-        assertThat(child.statusCode()).as(child.body()).isEqualTo(201);
         owner.csrf();
         var export = owner.post("wallets/" + source + "/category-exports",
                 "{\"categoryIds\":[\"" + sourceCategory + "\"]}");
@@ -232,7 +210,7 @@ class CategoryIT {
         var first = destinationOwner.post(route, "{\"token\":\"" + token + "\"}",
                 null, importKey);
         assertThat(first.statusCode()).as(first.body()).isEqualTo(200);
-        assertThat(first.body()).contains("Mercado", "Frutas", "created").doesNotContain("Feira");
+        assertThat(first.body()).contains("Mercado", "created").doesNotContain("Feira", "Frutas");
         assertThat(first.body()).doesNotContain(sourceCategory);
         destinationOwner.csrf();
         var replay = destinationOwner.post(route, "{\"token\":\"" + token + "\"}",
@@ -241,7 +219,7 @@ class CategoryIT {
         destinationOwner.csrf();
         var repeated = destinationOwner.post(route, "{\"token\":\"" + token + "\"}");
         assertThat(repeated.statusCode()).isEqualTo(200);
-        assertThat(repeated.body()).contains("existing", "Frutas");
+        assertThat(repeated.body()).contains("existing", "Mercado");
         assertThat(destinationOwner.get("wallets/" + destination + "/categories")
                 .body()).contains("Mercado").doesNotContain("Feira");
 
@@ -278,7 +256,7 @@ class CategoryIT {
     }
 
     @Test
-    void hierarchyMergesExistingCategoryAndAcceptsLegacySnapshot() throws Exception {
+    void importMergesExistingCategoryAndAcceptsLegacySnapshot() throws Exception {
         Browser owner = login(user());
         String source = owner.post("wallets", "{\"name\":\"Origem\"}").body()
                 .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
@@ -288,11 +266,6 @@ class CategoryIT {
         owner.csrf();
         String sourceId = owner.post("wallets/" + source + "/categories", "{\"name\":\"Mercado\"}")
                 .body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
-        String sourceChildren = "wallets/" + source + "/categories/" + sourceId + "/subcategories";
-        owner.csrf();
-        assertThat(owner.post(sourceChildren, "{\"name\":\"Frutas\"}").statusCode()).isEqualTo(201);
-        owner.csrf();
-        assertThat(owner.post(sourceChildren, "{\"name\":\"Bebidas\"}").statusCode()).isEqualTo(201);
         owner.csrf();
         var export = owner.post("wallets/" + source + "/category-exports", "{\"categoryIds\":[\"" + sourceId + "\"]}");
         String token = export.body().replaceAll(".*\"token\":\"([^\"]+)\".*", "$1");
@@ -300,17 +273,12 @@ class CategoryIT {
         owner.csrf();
         String targetId = owner.post("wallets/" + destination + "/categories", "{\"name\":\"mercado\"}")
                 .body().replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
-        String targetChildren = "wallets/" + destination + "/categories/" + targetId + "/subcategories";
-        owner.csrf();
-        String archived = owner.post(targetChildren, "{\"name\":\"Frutas\"}").body()
-                .replaceAll(".*\"id\":\"([^\"]+)\".*", "$1");
-        owner.csrf();
-        assertThat(owner.delete(targetChildren + "/" + archived, "\"0\"").statusCode()).isEqualTo(204);
+        jdbc.update("update category_export set snapshot = cast(? as jsonb) where id = ?",
+                "[{\"name\":\"Mercado\",\"subcategories\":[\"Frutas\",\"Bebidas\"]}]", UUID.fromString(exportId));
         owner.csrf();
         var imported = owner.post("wallets/" + destination + "/category-imports", "{\"token\":\"" + token + "\"}");
         assertThat(imported.statusCode()).as(imported.body()).isEqualTo(200);
-        assertThat(imported.body()).contains("existing", "archived", "Bebidas", targetId);
-        assertThat(owner.get(targetChildren).body()).contains("Bebidas").doesNotContain("Frutas");
+        assertThat(imported.body()).contains("existing", targetId).doesNotContain("Frutas", "Bebidas");
         jdbc.update("update category_export set snapshot = cast(? as jsonb) where id = ?",
                 "[\"Legado\"]", UUID.fromString(exportId));
         owner.csrf();
