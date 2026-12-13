@@ -3876,6 +3876,54 @@ paths:
         '422':
           description: Invalid reversal date or unavailable account
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_REVERSAL_DATE } } }
+  /api/v1/wallets/{walletId}/budget/months/{month}:
+    get:
+      operationId: getMonthlyBudget
+      summary: Read the monthly budget or its unsaved suggestion
+      security: [{ accessCookie: [] }]
+      parameters:
+        - { name: walletId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: month, in: path, required: true, schema: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' } }
+      responses:
+        '200':
+          description: Configured flag distinguishes no budget from saved zero; ETag is the current version
+          headers: { ETag: { schema: { type: string, example: '"0"' } } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/MonthlyBudget' } } }
+        '400': { description: Invalid month }
+        '401': { description: Unauthenticated }
+        '404': { description: Wallet inaccessible }
+    put:
+      operationId: putMonthlyBudget
+      summary: Configure a wallet budget for a month; wallet owner only
+      security: [{ accessCookie: [] }]
+      parameters:
+        - { name: walletId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: month, in: path, required: true, schema: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' } }
+        - { name: If-Match, in: header, required: true, schema: { type: string, example: '"0"' } }
+        - { name: X-XSRF-TOKEN, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                mode: { type: string, enum: [CUSTOM, INCOME, PREVIOUS] }
+                amount: { type: string, description: Nonnegative BRL value required only for CUSTOM }
+                percentages: { type: object, additionalProperties: { type: string }, description: Six goal codes totaling 100; omitted keeps the saved distribution or wallet default }
+            example: { mode: CUSTOM, amount: '7000.00' }
+      responses:
+        '200':
+          description: Saved budget with a new ETag
+          headers: { ETag: { schema: { type: string, example: '"1"' } } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/MonthlyBudget' } } }
+        '400': { description: Invalid month or version }
+        '401': { description: Unauthenticated }
+        '403': { description: Owner permission or CSRF required }
+        '404': { description: Wallet inaccessible }
+        '409': { description: Stale version or archived wallet }
+        '422': { description: Invalid budget or missing previous month }
   /api/v1/wallets/{walletId}/budget/targets:
     get:
       operationId: getBudgetTargets
@@ -4170,6 +4218,27 @@ components:
                   dueMonth: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
                   goalCode: { type: string }
                   status: { type: string, enum: [PREDICTED] }
+    MonthlyBudget:
+      type: object
+      required: [month, configured, mode, plannedAmount, predictedIncome, suggestedAmount, previousAvailable, targets, authorId, version]
+      properties:
+        month: { type: string, example: '2027-01' }
+        configured: { type: boolean }
+        mode: { type: string, enum: [CUSTOM, INCOME, PREVIOUS] }
+        plannedAmount: { type: [string, 'null'], example: '7000.00' }
+        predictedIncome: { type: string, example: '5000.00' }
+        suggestedAmount: { type: string, example: '5000.00' }
+        previousAvailable: { type: boolean }
+        targets:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: string }
+              percentage: { type: string }
+              budgeted: { type: string }
+        authorId: { type: [string, 'null'], format: uuid }
+        version: { type: integer }
     CardPurchaseSeries:
       type: object
       required: [id, cardId, description, mode, amount, firstDate, intervalUnit, intervalCount, count, untilDate, goalCode, categoryId, version, occurrences]

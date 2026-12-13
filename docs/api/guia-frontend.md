@@ -1095,3 +1095,9 @@ Entradas, saídas, recorrências de caixa e compras ou recorrências de cartão 
 Na criação de `purchase-series`, `installments` opcional (1 a 120, padrão 1) divide o `amount` total de cada ocorrência. Por exemplo, `amount: "300.00", installments: 3` cria previsões de três parcelas de R$ 100,00 por ocorrência em faturas consecutivas. A confirmação pelo endpoint existente cria uma única compra parcelada; a mesma `Idempotency-Key` repete a resposta, e outra chave para a ocorrência já confirmada retorna `409 OCCURRENCE_ALREADY_CONFIRMED`. As previsões não consomem limite.
 
 `GET W/cards/{cardId}/invoices/{closingMonth}/recurring-occurrences` lista parcelas previstas e confirmadas na fatura, com `seriesId`, `occurrenceIndex`, `installmentNumber`, categoria, meta e estado. Para itens confirmados, `purchaseId` e `purchaseGroupId` identificam a compra existente; previsões usam esses campos nulos. O mês da fatura é o de fechamento; na visão mensal, despesas de cartão usam o mês de vencimento.
+
+### Orçamento por mês (Spec 12)
+
+`GET W/budget/months/{YYYY-MM}` retorna `configured: false` para um mês ainda não salvo, com `suggestedAmount` igual às receitas previstas e `previousAvailable` indicando se é possível repetir. Esse GET não grava orçamento. Um orçamento salvo com zero retorna `configured: true` e `plannedAmount: "0.00"`.
+
+O proprietário usa `PUT` na mesma rota com CSRF e `If-Match` da leitura: `{ "mode": "CUSTOM", "amount": "7000.00" }`, `{ "mode": "INCOME" }` ou `{ "mode": "PREVIOUS" }`. INCOME acompanha as receitas previstas e PREVIOUS copia o valor do mês anterior na gravação; ausência do mês anterior retorna `422 PREVIOUS_BUDGET_MISSING`. `percentages`, quando fornecido, é um objeto com os seis códigos de meta somando 100; omitido, preserva a distribuição do mês ou usa o padrão da carteira no primeiro salvamento. `targets` apresenta o rateio em centavos, `authorId` o último autor e o ETag a versão.

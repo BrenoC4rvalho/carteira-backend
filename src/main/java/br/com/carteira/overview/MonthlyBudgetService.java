@@ -1,0 +1,134 @@
+package br.com.carteira.overview;
+
+import br.com.carteira.ApiException;
+import br.com.carteira.AuditService;
+import br.com.carteira.VersionGuard;
+import br.com.carteira.budget.BudgetTargetReader;
+import br.com.carteira.wallets.WalletAccess;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import java.math.BigDecimal;
+import java.time.YearMonth;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+class MonthlyBudgetService {
+    private final JdbcTemplate jdbc;
+    private final WalletAccess access;
+    private final BudgetTargetReader targets;
+    private final MonthlyOverviewService overview;
+    private final AuditService audit;
+
+    MonthlyBudgetService(JdbcTemplate jdbc, WalletAccess access, BudgetTargetReader targets,
+            MonthlyOverviewService overview, AuditService audit) {
+        this.jdbc = jdbc;
+        this.access = access;
+        this.targets = targets;
+        this.overview = overview;
+        this.audit = audit;
+    }
+
+    View get(UUID actor, UUID walletId, String text) {
+        access.requireMember(actor, walletId);
+        YearMonth month = month(text);
+        Row row = row(walletId, month);
+        BigDecimal income = overview.get(actor, walletId, text).plannedIncome();
+        Map<String, BigDecimal> percentages = row == null ? targets.current(walletId).percentages() : row.percentages();
+        BigDecimal planned = row == null ? null : "INCOME".equals(row.mode()) ? income : row.amount();
+        Map<String, BigDecimal> allocated = GoalAllocator.allocate(planned == null ? income : planned, percentages);
+        List<Target> result = GoalAllocator.ORDER.stream().map(code -> new Target(code,
+                percentages.get(code), allocated.get(code))).toList();
+        return new View(text, row != null, row == null ? "CUSTOM" : row.mode(), planned,
+                income, income, row(walletId, month.minusMonths(1)) != null, result,
+                row == null ? null : row.author(), row == null ? 0 : row.version());
+    }
+
+    @Transactional
+    View put(UUID actor, UUID walletId, String text, String ifMatch, Input input) {
+        access.requireOwner(actor, walletId);
+        access.requireActive(walletId);
+        YearMonth month = month(text);
+        jdbc.queryForObject("select version from wallet where id = ? for update", Long.class, walletId);
+        Row old = row(walletId, month);
+        long version = old == null ? 0 : old.version();
+        VersionGuard.check(ifMatch, version);
+        if (input == null || input.mode() == null || !List.of("CUSTOM", "INCOME", "PREVIOUS").contains(input.mode())) {
+            throw invalid();
+        }
+        Map<String, BigDecimal> values = input.percentages() == null
+                ? old == null ? targets.current(walletId).percentages() : old.percentages() : input.percentages();
+        try {
+            GoalAllocator.allocate(BigDecimal.ZERO.setScale(2), values);
+        } catch (RuntimeException error) {
+            throw invalid();
+        }
+        BigDecimal amount = switch (input.mode()) {
+            case "CUSTOM" -> input.amount();
+            case "PREVIOUS" -> {
+                Row previous = row(walletId, month.minusMonths(1));
+                if (previous == null) {
+                    throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "PREVIOUS_BUDGET_MISSING", "Previous month has no budget");
+                }
+                yield "INCOME".equals(previous.mode())
+                        ? overview.get(actor, walletId, month.minusMonths(1).toString()).plannedIncome() : previous.amount();
+            }
+            default -> null;
+        };
+        if ("CUSTOM".equals(input.mode()) && (amount == null || amount.signum() < 0 || amount.scale() > 2
+                || amount.precision() - amount.scale() > 17) || !"CUSTOM".equals(input.mode()) && input.amount() != null) {
+            throw invalid();
+        }
+        jdbc.update("insert into monthly_budget (wallet_id,month,mode,amount,fixed_costs,comfort,goals,pleasures,knowledge,financial_freedom,author_user_id,version) "
+                        + "values (?,?,?,?,?,?,?,?,?,?,?,?) on conflict(wallet_id,month) do update set mode=excluded.mode,amount=excluded.amount, "
+                        + "fixed_costs=excluded.fixed_costs,comfort=excluded.comfort,goals=excluded.goals,pleasures=excluded.pleasures, "
+                        + "knowledge=excluded.knowledge,financial_freedom=excluded.financial_freedom,author_user_id=excluded.author_user_id, "
+                        + "version=excluded.version,updated_at=now()",
+                walletId, month.atDay(1), input.mode(), amount, values.get("FIXED_COSTS"), values.get("COMFORT"),
+                values.get("GOALS"), values.get("PLEASURES"), values.get("KNOWLEDGE"), values.get("FINANCIAL_FREEDOM"), actor, version + 1);
+        audit.record(actor, walletId, "MONTHLY_BUDGET_UPDATED", "wallet", walletId, "{}");
+        return get(actor, walletId, text);
+    }
+
+    private Row row(UUID walletId, YearMonth month) {
+        List<Row> rows = jdbc.query("select mode,amount,fixed_costs,comfort,goals,pleasures,knowledge,financial_freedom,author_user_id,version "
+                        + "from monthly_budget where wallet_id = ? and month = ?", (rs, number) -> {
+                    Map<String, BigDecimal> values = new LinkedHashMap<>();
+                    for (int i = 0; i < GoalAllocator.ORDER.size(); i++) {
+                        values.put(GoalAllocator.ORDER.get(i), rs.getBigDecimal(i + 3));
+                    }
+                    return new Row(rs.getString(1), rs.getBigDecimal(2), values, (UUID) rs.getObject(9), rs.getLong(10));
+                }, walletId, month.atDay(1));
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private YearMonth month(String text) {
+        try {
+            if (!text.matches("[0-9]{4}-(0[1-9]|1[0-2])")) {
+                throw new IllegalArgumentException();
+            }
+            return YearMonth.parse(text);
+        } catch (RuntimeException error) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_MONTH", "Expected YYYY-MM");
+        }
+    }
+
+    private ApiException invalid() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_MONTHLY_BUDGET", "Provide a valid mode, amount and six percentages totaling 100");
+    }
+
+    record Input(String mode, BigDecimal amount, Map<String, BigDecimal> percentages) { }
+    private record Row(String mode, BigDecimal amount, Map<String, BigDecimal> percentages, UUID author, long version) { }
+    record Target(String code, @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal percentage,
+                  @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal budgeted) { }
+    record View(String month, boolean configured, String mode,
+                @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal plannedAmount,
+                @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal predictedIncome,
+                @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal suggestedAmount,
+                boolean previousAvailable, List<Target> targets, UUID authorId, long version) { }
+}
