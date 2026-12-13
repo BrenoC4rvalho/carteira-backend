@@ -185,6 +185,12 @@ class CardController {
                 closingMonth);
     }
 
+    @GetMapping("/{cardId}/invoices/{closingMonth}/recurring-occurrences")
+    List<CardSeriesService.InvoiceOccurrence> recurringInvoiceOccurrences(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID cardId, @PathVariable String closingMonth) {
+        return series.invoiceOccurrences((UUID) authentication.getPrincipal(), walletId, cardId, closingMonth);
+    }
+
     @PostMapping("/{cardId}/invoices/{closingMonth}/payments")
     ResponseEntity<String> payInvoice(Authentication authentication,
             @PathVariable UUID walletId, @PathVariable UUID cardId,

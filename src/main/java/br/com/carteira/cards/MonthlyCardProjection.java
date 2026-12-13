@@ -98,7 +98,7 @@ public class MonthlyCardProjection {
         BigDecimal projected = BigDecimal.ZERO;
         for (UUID cardId : cards) {
             for (CardSeriesService.Forecast forecast : series.forecasts(actor, walletId,
-                    cardId, month.minusMonths(2).atDay(1), month.atEndOfMonth())) {
+                    cardId, month.minusMonths(121).atDay(1), month.atEndOfMonth())) {
                 if (forecast.dueMonth().equals(month.toString())) {
                     projected = projected.add(forecast.amount());
                 }
@@ -121,7 +121,7 @@ public class MonthlyCardProjection {
                 (rs, row) -> (UUID) rs.getObject(1), walletId);
         for (UUID cardId : cards) {
             for (CardSeriesService.Forecast forecast : series.forecasts(actor, walletId,
-                    cardId, month.minusMonths(2).atDay(1), month.atEndOfMonth())) {
+                    cardId, month.minusMonths(121).atDay(1), month.atEndOfMonth())) {
                 if (forecast.dueMonth().equals(month.toString())) {
                     projected.merge(forecast.goalCode(), forecast.amount(), BigDecimal::add);
                 }
@@ -150,7 +150,7 @@ public class MonthlyCardProjection {
                 (rs, row) -> (UUID) rs.getObject(1), walletId);
         for (UUID cardId : cards) {
             for (CardSeriesService.Forecast forecast : series.forecasts(actor, walletId,
-                    cardId, month.minusMonths(2).atDay(1), month.atEndOfMonth())) {
+                    cardId, month.minusMonths(121).atDay(1), month.atEndOfMonth())) {
                 if (!forecast.dueMonth().equals(month.toString())) {
                     continue;
                 }

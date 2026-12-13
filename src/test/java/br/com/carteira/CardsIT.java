@@ -695,6 +695,80 @@ class CardsIT {
     }
 
     @Test
+    void recurringInstallmentsRollbackWhenAnInvoiceIsPaid() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts", "{\"name\":\"Banco\",\"openingBalance\":\"500.00\",\"confirmOpening\":true}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"2000.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        assertThat(owner.post(route + "/purchases", "{\"description\":\"Existente\",\"amount\":\"20.00\",\"purchaseDate\":\"2027-01-10\",\"goalCode\":\"COMFORT\"}").statusCode()).isEqualTo(201);
+        owner.csrf();
+        var paid = owner.post(route + "/invoices/2027-01/payments", "{\"accountId\":\"" + account + "\",\"amount\":\"20.00\",\"effectiveDate\":\"2026-12-15\"}");
+        assertThat(paid.statusCode()).as(paid.body()).isEqualTo(201);
+        owner.csrf();
+        var series = owner.post(route + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"300.00\",\"firstDate\":\"2026-12-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"installments\":3,\"goalCode\":\"COMFORT\"}");
+        assertThat(series.statusCode()).as(series.body()).isEqualTo(201);
+        String seriesId = id(series.body());
+        owner.csrf();
+        var blocked = owner.post(route + "/purchase-series/" + seriesId + "/occurrences/1/confirm", "{}");
+        assertThat(blocked.statusCode()).as(blocked.body()).isEqualTo(409);
+        assertThat(jdbc.queryForObject("select count(*) from card_purchase where wallet_id = ? and series_id = ?", Integer.class, UUID.fromString(wallet), UUID.fromString(seriesId))).isZero();
+    }
+
+    @Test
+    void recurringInstallmentsCreateOneGroupPerOccurrenceAndOverlap() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"2000.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        var created = owner.post(route + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"300.01\",\"firstDate\":\"2026-12-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":3,\"installments\":3,\"goalCode\":\"KNOWLEDGE\"}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = id(created.body());
+        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().readTree(created.body()).path("installments").asInt()).isEqualTo(3);
+        assertThat(owner.get(route).body()).contains("\"usedLimit\":\"0.00\"");
+        var december = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get("wallets/" + wallet + "/monthly-overview?month=2026-12").body());
+        var january = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get("wallets/" + wallet + "/monthly-overview?month=2027-01").body());
+        assertThat(december.path("plannedInvoicesProjected").asText()).isEqualTo("100.01");
+        assertThat(january.path("plannedInvoicesProjected").asText()).isEqualTo("200.01");
+        var predicted = owner.get(route + "/invoices/2027-01/recurring-occurrences");
+        assertThat(predicted.statusCode()).as(predicted.body()).isEqualTo(200);
+        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().readTree(predicted.body())).hasSize(2);
+        String key = UUID.randomUUID().toString();
+        String confirmation = route + "/purchase-series/" + series + "/occurrences/1/confirm";
+        owner.csrf();
+        var first = owner.post(confirmation, "{}", key);
+        assertThat(first.statusCode()).as(first.body()).isEqualTo(201);
+        owner.csrf();
+        assertThat(owner.post(confirmation, "{}", key).body()).isEqualTo(first.body());
+        owner.csrf();
+        assertThat(owner.post(confirmation, "{}").statusCode()).isEqualTo(409);
+        january = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get("wallets/" + wallet + "/monthly-overview?month=2027-01").body());
+        assertThat(january.path("plannedInvoicesConfirmed").asText()).isEqualTo("100.00");
+        assertThat(january.path("plannedInvoicesProjected").asText()).isEqualTo("100.01");
+        owner.csrf();
+        assertThat(owner.post(route + "/purchase-series/" + series + "/occurrences/2/confirm", "{}").statusCode()).isEqualTo(201);
+        assertThat(jdbc.queryForObject("select count(*) from card_purchase where wallet_id = ? and series_id = ?", Integer.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(6);
+        assertThat(jdbc.queryForObject("select count(distinct purchase_group_id) from card_purchase where wallet_id = ? and series_id = ?", Integer.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select sum(amount) from card_purchase where wallet_id = ? and series_id = ? and occurrence_index = 1", java.math.BigDecimal.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualByComparingTo("300.01");
+        assertThat(owner.get(route).body()).contains("\"usedLimit\":\"600.02\"");
+        var loaded = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get(route + "/purchase-series/" + series).body());
+        assertThat(loaded.path("occurrences").get(0).path("amount").asText()).isEqualTo("300.01");
+        assertThat(loaded.path("occurrences").get(0).path("status").asText()).isEqualTo("CONFIRMED");
+        owner.csrf();
+        var edit = owner.patch(route + "/purchase-series/" + series + "/occurrences/3", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"amount\":\"330.00\"}", "\"2\"");
+        assertThat(edit.statusCode()).as(edit.body()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("select count(*) from card_purchase where wallet_id = ? and series_id = ?", Integer.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(6);
+        var invoice = owner.get(route + "/invoices/2027-01/recurring-occurrences");
+        assertThat(invoice.statusCode()).as(invoice.body()).isEqualTo(200);
+        assertThat(invoice.body()).contains(series, "CONFIRMED");
+    }
+
+    @Test
     void recurringCardSeriesProjectsWithoutCommittingLimitOrCash() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());

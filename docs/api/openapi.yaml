@@ -3450,6 +3450,7 @@ paths:
                 intervalCount: { type: integer, minimum: 1, maximum: 120 }
                 count: { type: integer, minimum: 1, maximum: 360 }
                 untilDate: { type: string, format: date }
+                installments: { type: integer, minimum: 1, maximum: 120, default: 1, description: Number of installments in each recurring purchase }
                 goalCode: { type: string, enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM] }
                 categoryId: { type: string, format: uuid }
             example: { mode: RECURRING, description: Streaming, amount: '30.00', firstDate: '2027-02-02', intervalUnit: MONTH, intervalCount: 1, count: 3, goalCode: COMFORT }
@@ -3719,6 +3720,40 @@ paths:
         '404':
           description: Wallet or card inaccessible
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_NOT_FOUND } } }
+  /api/v1/wallets/{walletId}/cards/{cardId}/invoices/{closingMonth}/recurring-occurrences:
+    get:
+      operationId: listInvoiceRecurringOccurrences
+      summary: List predicted and confirmed recurring purchase installments for a closing month
+      security: [{ accessCookie: [] }]
+      parameters:
+        - { name: walletId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: cardId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: closingMonth, in: path, required: true, schema: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' } }
+      responses:
+        '200':
+          description: Recurring installments; invoiceId and purchase IDs are null before confirmation
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    invoiceId: { type: [string, 'null'], format: uuid }
+                    closingMonth: { type: string }
+                    seriesId: { type: string, format: uuid }
+                    occurrenceIndex: { type: integer }
+                    purchaseId: { type: [string, 'null'], format: uuid }
+                    purchaseGroupId: { type: [string, 'null'], format: uuid }
+                    installmentNumber: { type: integer }
+                    amount: { type: string }
+                    goalCode: { type: string }
+                    categoryId: { type: [string, 'null'], format: uuid }
+                    status: { type: string, enum: [PREDICTED, CONFIRMED] }
+              example: [{ invoiceId: null, closingMonth: '2027-01', seriesId: 3770081c-2740-4c90-98e2-62e8dc6fd323, occurrenceIndex: 1, purchaseId: null, purchaseGroupId: null, installmentNumber: 2, amount: '100.00', goalCode: KNOWLEDGE, categoryId: null, status: PREDICTED }]
+        '400': { description: Invalid month, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: INVALID_CLOSING_MONTH } } } }
+        '401': { description: Unauthenticated }
+        '404': { description: Wallet or card inaccessible }
   /api/v1/wallets/{walletId}/cards/{cardId}/invoices/{closingMonth}/payments:
     post:
       operationId: payCardInvoice
@@ -4152,6 +4187,7 @@ components:
         goalCode: { type: string }
         categoryId: { type: [string, 'null'], format: uuid }
         version: { type: integer, format: int64 }
+        installments: { type: integer, minimum: 1, maximum: 120 }
         occurrences:
           type: array
           items:

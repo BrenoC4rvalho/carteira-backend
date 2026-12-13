@@ -47,9 +47,9 @@ class CardSeriesController {
             @RequestBody CardSeriesService.Input input) {
         UUID actor = (UUID) authentication.getPrincipal();
         var result = idempotency.execute(actor, walletId, "CREATE_CARD_SERIES", key,
-                cardId + ":" + json(new LegacyCanonicalInput(input.mode(), input.description(), input.amount(),
+                cardId + ":" + (input.installments() == null ? json(new LegacyCanonicalInput(input.mode(), input.description(), input.amount(),
                         input.firstDate(), input.intervalUnit(), input.intervalCount(), input.count(),
-                        input.untilDate(), input.goalCode(), input.categoryId(), null)), () -> {
+                        input.untilDate(), input.goalCode(), input.categoryId(), null)) : json(input)), () -> {
                     access.requireMember(actor, walletId);
                     access.requireActive(walletId);
                 }, () -> new IdempotencyService.Result(201,

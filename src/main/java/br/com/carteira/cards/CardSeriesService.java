@@ -57,21 +57,24 @@ class CardSeriesService {
                 || input.intervalCount() > 120 || input.count() != null
                     && (input.count() < 1 || input.count() > 360)
                 || input.untilDate() != null
-                    && input.untilDate().isBefore(input.firstDate())) {
+                    && input.untilDate().isBefore(input.firstDate())
+                || input.installments() != null && (input.installments() < 1 || input.installments() > 120)) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_CARD_SERIES",
                     "Valid recurrence, amount, first date and interval are required");
         }
         classification.validate(walletId, "EXPENSE", input.goalCode(),
                 input.categoryId());
+        int installments = input.installments() == null ? 1 : input.installments();
+        CardPurchaseService.split(input.amount(), installments);
         UUID id = UUID.randomUUID();
         jdbc.update("insert into card_purchase_series (id, wallet_id, card_id, mode, "
                         + "description, amount, first_date, interval_unit, interval_count, "
-                        + "occurrence_count, until_date, goal_code, category_id) "
-                        + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "occurrence_count, until_date, goal_code, category_id, installments) "
+                        + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 id, walletId, cardId, input.mode(), input.description().trim(),
                 input.amount(), input.firstDate(), input.intervalUnit(),
                 input.intervalCount(), input.count(), input.untilDate(),
-                input.goalCode(), input.categoryId());
+                input.goalCode(), input.categoryId(), installments);
         audit.record(actor, walletId, "CARD_SERIES_CREATED", "card_purchase_series",
                 id, "{}");
         return get(actor, walletId, cardId, id, null, null);
@@ -88,14 +91,14 @@ class CardSeriesService {
         requireCard(walletId, cardId);
         List<Row> rows = jdbc.query("select description, mode, amount, first_date, "
                         + "interval_unit, interval_count, occurrence_count, until_date, "
-                        + "goal_code, category_id, version "
+                        + "goal_code, category_id, version, installments "
                         + "from card_purchase_series where wallet_id = ? and card_id = ? "
                         + "and id = ?",
                 (rs, number) -> new Row(rs.getString(1), rs.getString(2),
                         rs.getBigDecimal(3), rs.getDate(4).toLocalDate(), rs.getString(5),
                         rs.getInt(6), rs.getObject(7, Integer.class),
                         rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate(),
-                        rs.getString(9), (UUID) rs.getObject(10), rs.getLong(11)),
+                        rs.getString(9), (UUID) rs.getObject(10), rs.getLong(11), rs.getInt(12)),
                 walletId, cardId, seriesId);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "CARD_SERIES_NOT_FOUND",
@@ -103,9 +106,9 @@ class CardSeriesService {
         }
         Row row = rows.getFirst();
         Map<Integer, Confirmed> confirmed = new HashMap<>();
-        List<Confirmed> charges = jdbc.query("select occurrence_index, id, cancelled_at is not null, "
-                        + "purchase_date, amount, description, goal_code, category_id "
-                        + "from card_purchase where wallet_id = ? and series_id = ?",
+        List<Confirmed> charges = jdbc.query("select p.occurrence_index, p.id, p.cancelled_at is not null, "
+                        + "p.purchase_date, coalesce((select sum(x.amount) from card_purchase x where x.wallet_id = p.wallet_id and x.purchase_group_id = p.purchase_group_id), p.amount), p.description, p.goal_code, p.category_id "
+                        + "from card_purchase p where p.wallet_id = ? and p.series_id = ? and p.installment_number = 1",
                 (rs, number) -> new Confirmed(rs.getInt(1), (UUID) rs.getObject(2), rs.getBoolean(3),
                         rs.getObject(4, LocalDate.class), rs.getBigDecimal(5), rs.getString(6), rs.getString(7),
                         (UUID) rs.getObject(8)),
@@ -191,7 +194,7 @@ class CardSeriesService {
         return new View(seriesId, cardId, row.description(), row.mode(),
                 row.amount().setScale(2), row.firstDate(), row.intervalUnit(),
                 row.intervalCount(), row.count(), row.untilDate(), row.goalCode(),
-                row.categoryId(), row.version(), occurrences);
+                row.categoryId(), row.version(), row.installments(), occurrences);
     }
 
     List<Forecast> forecasts(UUID actor, UUID walletId, UUID cardId) {
@@ -222,15 +225,53 @@ class CardSeriesService {
                 YearMonth target = occurrence.targetClosingMonth() == null ? null : YearMonth.parse(occurrence.targetClosingMonth());
                 LocalDate closing = target == null ? CardCalendar.closingFor(occurrence.purchaseDate(),
                         days.getFirst().closingDay()) : target.atDay(Math.min(target.lengthOfMonth(), days.getFirst().closingDay()));
-                LocalDate due = CardCalendar.dueFor(closing, days.getFirst().dueDay());
-                forecasts.add(new Forecast(occurrence.forecastId(), seriesId,
-                        occurrence.index(), occurrence.purchaseDate(),
-                        occurrence.amount(), YearMonth.from(closing).toString(),
-                        due, YearMonth.from(due).toString(), occurrence.goalCode(),
-                        "PREDICTED"));
+                List<BigDecimal> amounts = CardPurchaseService.split(occurrence.amount(), view.installments());
+                for (int installment = 0; installment < amounts.size(); installment++) {
+                    YearMonth closingMonth = YearMonth.from(closing).plusMonths(installment);
+                    LocalDate installmentClosing = closingMonth.atDay(Math.min(closingMonth.lengthOfMonth(), days.getFirst().closingDay()));
+                    LocalDate due = CardCalendar.dueFor(installmentClosing, days.getFirst().dueDay());
+                    forecasts.add(new Forecast(occurrence.forecastId(), seriesId,
+                            occurrence.index(), occurrence.purchaseDate(), amounts.get(installment), closingMonth.toString(),
+                            due, YearMonth.from(due).toString(), occurrence.goalCode(), "PREDICTED", occurrence.categoryId(), installment + 1));
+                }
             }
         }
         return forecasts;
+    }
+
+    List<InvoiceOccurrence> invoiceOccurrences(UUID actor, UUID walletId, UUID cardId, String monthText) {
+        access.requireMember(actor, walletId);
+        requireCard(walletId, cardId);
+        YearMonth month;
+        try {
+            month = YearMonth.parse(monthText);
+        } catch (RuntimeException error) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CLOSING_MONTH", "Expected YYYY-MM closing month");
+        }
+        List<InvoiceOccurrence> result = new ArrayList<>(jdbc.query("select i.id, p.series_id, p.occurrence_index, "
+                        + "p.id, p.purchase_group_id, p.installment_number, p.amount, p.goal_code, p.category_id "
+                        + "from card_purchase p join invoice i on i.wallet_id = p.wallet_id and i.id = p.invoice_id "
+                        + "where p.wallet_id = ? and p.card_id = ? and i.closing_month = ? and p.series_id is not null "
+                        + "and p.cancelled_at is null order by p.series_id, p.occurrence_index, p.installment_number",
+                (rs, n) -> new InvoiceOccurrence((UUID) rs.getObject(1), monthText, (UUID) rs.getObject(2),
+                        rs.getInt(3), (UUID) rs.getObject(4), (UUID) rs.getObject(5), rs.getInt(6),
+                        rs.getBigDecimal(7), rs.getString(8), (UUID) rs.getObject(9), "CONFIRMED"),
+                walletId, cardId, monthText));
+        UUID invoiceId = jdbc.query("select id from invoice where wallet_id = ? and card_id = ? and closing_month = ?",
+                rs -> rs.next() ? (UUID) rs.getObject(1) : null, walletId, cardId, monthText);
+        for (Forecast forecast : forecasts(actor, walletId, cardId, month.minusMonths(120).atDay(1), month.atEndOfMonth())) {
+            if (forecast.closingMonth().equals(monthText)) {
+                result.add(new InvoiceOccurrence(invoiceId, monthText, forecast.seriesId(), forecast.index(), null, null,
+                        forecast.installmentNumber(), forecast.amount(), forecast.goalCode(), forecast.categoryId(), "PREDICTED"));
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    record InvoiceOccurrence(UUID invoiceId, String closingMonth, UUID seriesId, int occurrenceIndex,
+                             UUID purchaseId, UUID purchaseGroupId, int installmentNumber,
+                             @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
+                             String goalCode, UUID categoryId, String status) {
     }
 
     @Transactional
@@ -246,14 +287,14 @@ class CardSeriesService {
         }
         List<Row> rows = jdbc.query("select description, mode, amount, first_date, "
                         + "interval_unit, interval_count, occurrence_count, until_date, "
-                        + "goal_code, category_id, version "
+                        + "goal_code, category_id, version, installments "
                         + "from card_purchase_series where wallet_id = ? and card_id = ? "
                         + "and id = ? for update",
                 (rs, number) -> new Row(rs.getString(1), rs.getString(2),
                         rs.getBigDecimal(3), rs.getDate(4).toLocalDate(), rs.getString(5),
                         rs.getInt(6), rs.getObject(7, Integer.class),
                         rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate(),
-                        rs.getString(9), (UUID) rs.getObject(10), rs.getLong(11)),
+                        rs.getString(9), (UUID) rs.getObject(10), rs.getLong(11), rs.getInt(12)),
                 walletId, cardId, seriesId);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "CARD_SERIES_NOT_FOUND",
@@ -282,10 +323,16 @@ class CardSeriesService {
         CardPurchaseService.Purchase purchase = purchases.create(actor, walletId, cardId,
                 new CardPurchaseService.Input(occurrence.description(), occurrence.amount(),
                         occurrence.purchaseDate(), occurrence.goalCode(), occurrence.categoryId(),
-                        1, occurrence.targetClosingMonth()));
+                        row.installments(), occurrence.targetClosingMonth()));
+        Integer paidInvoices = jdbc.queryForObject("select count(*) from card_purchase p join invoice_payment ip "
+                        + "on ip.wallet_id = p.wallet_id and ip.invoice_id = p.invoice_id and ip.reversed_at is null "
+                        + "where p.wallet_id = ? and p.purchase_group_id = ?", Integer.class, walletId, purchase.purchaseGroupId());
+        if (paidInvoices != null && paidInvoices > 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVOICE_HAS_PAYMENTS", "Paid invoice cannot receive a recurring purchase");
+        }
         jdbc.update("update card_purchase set series_id = ?, occurrence_index = ? "
-                        + "where wallet_id = ? and id = ?",
-                seriesId, index, walletId, purchase.id());
+                        + "where wallet_id = ? and purchase_group_id = ?",
+                seriesId, index, walletId, purchase.purchaseGroupId());
         jdbc.update("update card_purchase_series set version = version + 1 "
                         + "where wallet_id = ? and id = ?", walletId, seriesId);
         audit.record(actor, walletId, "CARD_OCCURRENCE_CONFIRMED",
@@ -306,14 +353,14 @@ class CardSeriesService {
         }
         List<Row> rows = jdbc.query("select description, mode, amount, first_date, "
                         + "interval_unit, interval_count, occurrence_count, until_date, "
-                        + "goal_code, category_id, version "
+                        + "goal_code, category_id, version, installments "
                         + "from card_purchase_series where wallet_id = ? and card_id = ? "
                         + "and id = ? for update",
                 (rs, number) -> new Row(rs.getString(1), rs.getString(2),
                         rs.getBigDecimal(3), rs.getDate(4).toLocalDate(), rs.getString(5),
                         rs.getInt(6), rs.getObject(7, Integer.class),
                         rs.getDate(8) == null ? null : rs.getDate(8).toLocalDate(),
-                        rs.getString(9), (UUID) rs.getObject(10), rs.getLong(11)),
+                        rs.getString(9), (UUID) rs.getObject(10), rs.getLong(11), rs.getInt(12)),
                 walletId, cardId, seriesId);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "CARD_SERIES_NOT_FOUND",
@@ -343,6 +390,9 @@ class CardSeriesService {
                     || !edit.targetClosingMonth().matches("[0-9]{4}-(0[1-9]|1[0-2])"))) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_OCCURRENCE_EDIT",
                     "Provide a valid occurrence edit or cancellation");
+        }
+        if (edit.amount() != null) {
+            CardPurchaseService.split(edit.amount(), row.installments());
         }
         Occurrence effective = get(actor, walletId, cardId, seriesId, null, null, index)
                 .occurrences().stream().filter(item -> item.index() == index).findFirst()
@@ -462,7 +512,7 @@ class CardSeriesService {
 
     record Input(String mode, String description, BigDecimal amount, LocalDate firstDate,
                  String intervalUnit, Integer intervalCount, Integer count,
-                 LocalDate untilDate, String goalCode, UUID categoryId) {
+                 LocalDate untilDate, String goalCode, UUID categoryId, Integer installments) {
     }
 
     record OccurrenceEdit(String scope, String action, BigDecimal amount,
@@ -482,20 +532,20 @@ class CardSeriesService {
                     LocalDate purchaseDate,
                     @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
                     String closingMonth, LocalDate dueDate, String dueMonth, String goalCode,
-                    String status) {
+                    String status, UUID categoryId, int installmentNumber) {
     }
 
     record View(UUID id, UUID cardId, String description, String mode,
                 @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
                 LocalDate firstDate, String intervalUnit, int intervalCount,
                 Integer count, LocalDate untilDate, String goalCode, UUID categoryId,
-                long version, List<Occurrence> occurrences) {
+                long version, int installments, List<Occurrence> occurrences) {
     }
 
     private record Row(String description, String mode, BigDecimal amount,
                        LocalDate firstDate, String intervalUnit, int intervalCount,
                        Integer count, LocalDate untilDate, String goalCode,
-                       UUID categoryId, long version) {
+                       UUID categoryId, long version, int installments) {
     }
 
     private record Confirmed(int index, UUID purchaseId, boolean cancelled, LocalDate purchaseDate,

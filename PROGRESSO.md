@@ -2,9 +2,11 @@
 
 ## Em andamento
 
+- S12-T02: V45 preserva séries antigas com uma parcela e permite vínculo série/índice/parcela. Testes HTTP reproduziram ausência de parcelas; após a correção validaram divisão de 300,01 em centavos, sobreposição entre faturas e anos, confirmação e replay, recarga, edição sem compra e rollback em fatura paga. `./mvnw -q -Dit.test=CardsIT,DatabaseMigrationIT,MonthlyOverviewIT,ApiContractIT verify` passou com Docker: 44 testes sem falhas; testes dirigidos posteriores também passaram.
+
 - S12-T01: testes HTTP reproduziram rejeição de `categoryId: null` e preservação incorreta; limpeza individual e futura, preservação por omissão e categoria de outra carteira passaram. `./mvnw -q -Dit.test=TransactionsIT,CardsIT,ApiContractIT verify` passou com Docker: 73 testes sem falhas; após ampliar o teste de isolamento e atualizar o contrato, os testes dirigidos e `ApiContractIT` passaram.
 
-- Spec 12 em andamento: S12-T01 validada; S12-T02 em andamento; S12-T02 depende de T01; S12-T03 depende da base existente; S12-T04 depende de T02 e T03. Critérios: testes HTTP e migração, documentação, commits locais e verify com Docker antes da tag.
+- Spec 12 em andamento: S12-T01 validada; S12-T02 validada; S12-T03 em andamento; S12-T02 depende de T01; S12-T03 depende da base existente; S12-T04 depende de T02 e T03. Critérios: testes HTTP e migração, documentação, commits locais e verify com Docker antes da tag.
 
 - Spec 11 concluída: S11-T01–T03, migrações, contrato, verify completo e smoke Compose validados.
 - S11-T01: verificar referências e categorias pai antes da remoção; validar banco vazio e atualização da versão 41, histórico financeiro e links antigos.
@@ -299,6 +301,6 @@
 - Auditoria de contrato detectou que os POSTs de abertura de conta e importação de categorias ainda não aplicavam `Idempotency-Key` de ARQ-03; S04-T01D corrigiu ambos antes de transferências.
 
 | S12-T01 | Categoria opcional e limpeza explícita | S12-T01 | S11-T03 | Concluída | HTTP caixa, recorrência e cartão; 73 regressões sem falhas |
-| S12-T02 | Recorrência parcelada de cartão | S12-T02 | S12-T01 | Em andamento | Grupos, faturas e idempotência |
-| S12-T03 | Orçamento mensal | S12-T03 | S12-T01 | Pendente | Modos, percentuais e centavos |
+| S12-T02 | Recorrência parcelada de cartão | S12-T02 | S12-T01 | Concluída | Grupos, faturas, rollback, migração e idempotência |
+| S12-T03 | Orçamento mensal | S12-T03 | S12-T01 | Em andamento | Modos, percentuais e centavos |
 | S12-T04 | Comprometimento e metas | S12-T04 | S12-T02, S12-T03 | Pendente | Projeções, aportes e reconciliação |

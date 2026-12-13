@@ -345,7 +345,7 @@ class CardPurchaseService {
     private record InvoiceDates(LocalDate closingDate, LocalDate dueDate) {
     }
 
-    private static List<BigDecimal> split(BigDecimal total, int count) {
+    static List<BigDecimal> split(BigDecimal total, int count) {
         BigInteger cents = total.movePointRight(2).toBigIntegerExact();
         if (cents.compareTo(BigInteger.valueOf(count)) < 0) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_PURCHASE",
