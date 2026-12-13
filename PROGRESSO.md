@@ -2,6 +2,10 @@
 
 ## Em andamento
 
+- S12-T01: testes HTTP reproduziram rejeição de `categoryId: null` e preservação incorreta; limpeza individual e futura, preservação por omissão e categoria de outra carteira passaram. `./mvnw -q -Dit.test=TransactionsIT,CardsIT,ApiContractIT verify` passou com Docker: 73 testes sem falhas; após ampliar o teste de isolamento e atualizar o contrato, os testes dirigidos e `ApiContractIT` passaram.
+
+- Spec 12 em andamento: S12-T01 validada; S12-T02 em andamento; S12-T02 depende de T01; S12-T03 depende da base existente; S12-T04 depende de T02 e T03. Critérios: testes HTTP e migração, documentação, commits locais e verify com Docker antes da tag.
+
 - Spec 11 concluída: S11-T01–T03, migrações, contrato, verify completo e smoke Compose validados.
 - S11-T01: verificar referências e categorias pai antes da remoção; validar banco vazio e atualização da versão 41, histórico financeiro e links antigos.
 - Histórico S11-T01, etapa parcial anterior ao commit: testes de `DatabaseMigrationIT` reproduziram a ausência da remoção e da verificação; V42 não destrutiva verifica os seis grupos de vínculos e mapeia categoria ausente para o pai confiável. `./mvnw -q -Dit.test=DatabaseMigrationIT#preflightMapsMissingCardCategoryToSameWalletParent+migrationRejectsIncompatibleSubcategoryBeforeDroppingData verify` passou com Docker. Nessa etapa, a remoção física e o teste completo de migração ainda estavam pendentes.
@@ -293,3 +297,8 @@
 - A tag `spec-03` fica pendente até a Spec 05 testar vínculo de despesa com subcategoria de outra carteira/categoria, critério BUD-03 cruzado. A mesma regra vale para aceites cruzados da Spec 02.
 - ACC-03 da Spec 04 foi comprovado na S05-T02A; a tag local `spec-04` deve ser criada após o commit dessa tarefa.
 - Auditoria de contrato detectou que os POSTs de abertura de conta e importação de categorias ainda não aplicavam `Idempotency-Key` de ARQ-03; S04-T01D corrigiu ambos antes de transferências.
+
+| S12-T01 | Categoria opcional e limpeza explícita | S12-T01 | S11-T03 | Concluída | HTTP caixa, recorrência e cartão; 73 regressões sem falhas |
+| S12-T02 | Recorrência parcelada de cartão | S12-T02 | S12-T01 | Em andamento | Grupos, faturas e idempotência |
+| S12-T03 | Orçamento mensal | S12-T03 | S12-T01 | Pendente | Modos, percentuais e centavos |
+| S12-T04 | Comprometimento e metas | S12-T04 | S12-T02, S12-T03 | Pendente | Projeções, aportes e reconciliação |

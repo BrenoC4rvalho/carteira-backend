@@ -5,6 +5,7 @@ import br.com.carteira.VersionGuard;
 import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Map;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -71,13 +72,14 @@ class TransactionSeriesController {
     ResponseEntity<TransactionSeriesService.View> editOccurrence(Authentication authentication,
             @PathVariable UUID walletId, @PathVariable UUID seriesId,
             @PathVariable int index, @RequestHeader(value = "If-Match", required = false)
-            String ifMatch, @RequestBody OccurrenceRequest request) {
+            String ifMatch, @RequestBody Map<String, Object> body) {
+        var request = JSON.convertValue(body, OccurrenceRequest.class);
         var result = series.editOccurrence((UUID) authentication.getPrincipal(), walletId,
                 seriesId, index, ifMatch, new TransactionSeriesService.OccurrenceEdit(
                         request.scope(), request.action(), request.amount(),
                         request.plannedDate(), request.intervalUnit(),
                         request.intervalCount(), request.futureTotalAmount(), request.description(), request.goalCode(),
-                        request.categoryId(), request.suggestedAccountId()));
+                        request.categoryId(), request.suggestedAccountId(), body.containsKey("categoryId")));
         return ResponseEntity.ok().eTag(VersionGuard.etag(result.version())).body(result);
     }
 

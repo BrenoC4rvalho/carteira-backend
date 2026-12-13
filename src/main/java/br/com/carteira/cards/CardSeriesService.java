@@ -295,7 +295,7 @@ class CardSeriesService {
 
     @Transactional
     View editOccurrence(UUID actor, UUID walletId, UUID cardId, UUID seriesId,
-            int index, String ifMatch, OccurrenceEdit edit) {
+            int index, String ifMatch, OccurrenceEdit edit, boolean categoryPresent) {
         access.requireMember(actor, walletId);
         access.requireActive(walletId);
         List<UUID> cards = jdbc.query("select id from payment_card where wallet_id = ? "
@@ -331,7 +331,7 @@ class CardSeriesService {
                 || "EDIT".equals(edit.action()) && edit.amount() == null
                     && edit.purchaseDate() == null && edit.intervalUnit() == null
                     && edit.intervalCount() == null && edit.targetClosingMonth() == null
-                    && edit.description() == null && edit.goalCode() == null && edit.categoryId() == null
+                    && edit.description() == null && edit.goalCode() == null && !categoryPresent
                 || edit.amount() != null && (edit.amount().signum() <= 0
                     || edit.amount().scale() > 2)
                 || edit.intervalUnit() != null && !validInterval(edit.intervalUnit())
@@ -362,14 +362,14 @@ class CardSeriesService {
             throw new ApiException(HttpStatus.CONFLICT, "CONFIRMED_OCCURRENCE",
                     "Confirmed occurrence cannot be changed by series edit");
         }
-        if (edit.description() != null || edit.goalCode() != null || edit.categoryId() != null) {
+        if (edit.description() != null || edit.goalCode() != null || categoryPresent) {
             if (!"EDIT".equals(edit.action())) {
                 throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_OCCURRENCE_EDIT", "Invalid metadata edit");
             }
             SeriesMetadata old = metadata(walletId, seriesId, index, row);
             String description = edit.description() == null ? old.description() : edit.description().trim();
             String goal = edit.goalCode() == null ? old.goalCode() : edit.goalCode();
-            UUID category = edit.categoryId() == null ? old.categoryId() : edit.categoryId();
+            UUID category = categoryPresent ? edit.categoryId() : old.categoryId();
             if (description.isBlank() || description.length() > 255) {
                 throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_OCCURRENCE_EDIT", "Invalid description");
             }

@@ -57,6 +57,54 @@ class CardsIT {
     PasswordEncoder passwords;
 
     @Test
+    void categoryCanBeClearedOnCardPurchaseAndRecurringOccurrence() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String category = id(owner.post("wallets/" + wallet + "/categories", "{\"name\":\"Compras\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"500.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        var purchase = owner.post(route + "/purchases", "{\"description\":\"Livro\",\"amount\":\"10.00\",\"purchaseDate\":\"2026-12-15\",\"goalCode\":\"KNOWLEDGE\",\"categoryId\":\"" + category + "\"}");
+        assertThat(purchase.statusCode()).as(purchase.body()).isEqualTo(201);
+        String purchaseId = id(purchase.body());
+        owner.csrf();
+        var renamed = owner.patch(route + "/purchases/" + purchaseId, "{\"description\":\"Novo\"}", "\"0\"");
+        assertThat(renamed.statusCode()).as(renamed.body()).isEqualTo(200);
+        assertThat(renamed.body()).contains(category);
+        owner.csrf();
+        var cleared = owner.patch(route + "/purchases/" + purchaseId, "{\"categoryId\":null}", "\"1\"");
+        assertThat(cleared.statusCode()).as(cleared.body()).isEqualTo(200);
+        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().readTree(cleared.body()).path("categoryId").isNull()).isTrue();
+        owner.csrf();
+        var invalid = owner.patch(route + "/purchases/" + purchaseId, "{\"categoryId\":\"" + UUID.randomUUID() + "\"}", "\"2\"");
+        assertThat(invalid.statusCode()).as(invalid.body()).isEqualTo(422);
+        owner.csrf();
+        String foreignWallet = id(owner.post("wallets", "{\"name\":\"Outra\"}").body());
+        owner.csrf();
+        String foreignCategory = id(owner.post("wallets/" + foreignWallet + "/categories", "{\"name\":\"Externa\"}").body());
+        owner.csrf();
+        var foreign = owner.patch(route + "/purchases/" + purchaseId, "{\"categoryId\":\"" + foreignCategory + "\"}", "\"2\"");
+        assertThat(foreign.statusCode()).as(foreign.body()).isEqualTo(422);
+        owner.csrf();
+        var created = owner.post(route + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Plano\",\"amount\":\"20.00\",\"firstDate\":\"2027-01-07\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":3,\"goalCode\":\"COMFORT\",\"categoryId\":\"" + category + "\"}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String detail = route + "/purchase-series/" + id(created.body());
+        owner.csrf();
+        var revision = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"categoryId\":null}", "\"0\"");
+        assertThat(revision.statusCode()).as(revision.body()).isEqualTo(200);
+        var items = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get(detail).body()).path("occurrences");
+        assertThat(items.get(0).path("categoryId").asText()).isEqualTo(category);
+        assertThat(items.get(1).path("categoryId").isNull()).isTrue();
+        assertThat(items.get(2).path("categoryId").isNull()).isTrue();
+        owner.csrf();
+        var single = owner.patch(detail + "/occurrences/1", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"categoryId\":null}", "\"1\"");
+        assertThat(single.statusCode()).as(single.body()).isEqualTo(200);
+        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get(detail).body()).path("occurrences").get(0).path("categoryId").isNull()).isTrue();
+    }
+
+    @Test
     void cardPurchaseUsesOnlyParentCategory() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());

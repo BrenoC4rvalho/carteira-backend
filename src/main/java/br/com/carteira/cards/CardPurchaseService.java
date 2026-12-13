@@ -217,13 +217,13 @@ class CardPurchaseService {
 
     @Transactional
     Purchase change(UUID actor, UUID walletId, UUID cardId, UUID purchaseId,
-            String ifMatch, ChangeInput input) {
+            String ifMatch, ChangeInput input, boolean categoryPresent) {
         access.requireMember(actor, walletId);
         access.requireActive(walletId);
         PurchaseRow row = lockActivePurchase(walletId, cardId, purchaseId);
         VersionGuard.check(ifMatch, row.version());
         if (input == null || input.description() == null && input.amount() == null
-                && input.goalCode() == null && input.categoryId() == null
+                && input.goalCode() == null && !categoryPresent
                 || input.description() != null && (input.description().isBlank()
                     || input.description().length() > 255)
                 || input.amount() != null && (input.amount().signum() <= 0
@@ -236,7 +236,7 @@ class CardPurchaseService {
                 : input.description().trim();
         BigDecimal amount = input.amount() == null ? row.amount() : input.amount();
         String goal = input.goalCode() == null ? row.goalCode() : input.goalCode();
-        UUID category = input.categoryId() == null ? row.categoryId() : input.categoryId();
+        UUID category = categoryPresent ? input.categoryId() : row.categoryId();
         classification.validate(walletId, "EXPENSE", goal, category);
         jdbc.update("update card_purchase set description = ?, amount = ?, goal_code = ?, "
                         + "category_id = ?, version = version + 1 "

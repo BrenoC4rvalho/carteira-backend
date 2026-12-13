@@ -2811,7 +2811,7 @@ paths:
                 amount: { type: string, description: Positive replacement amount on EDIT; omitted fields retain their effective values }
                 description: { type: string, maxLength: 255, description: Individual or future occurrence edit }
                 goalCode: { type: string }
-                categoryId: { type: string, format: uuid }
+                categoryId: { type: [string, 'null'], format: uuid, description: Omitted preserves the category; null removes it }
                 suggestedAccountId: { type: string, format: uuid, description: Active account of this wallet }
                 plannedDate: { type: string, format: date, description: Replacement date or new anchor on EDIT; future anchor cannot precede scheduled pivot }
                 intervalUnit: { type: string, enum: [MONTH, YEAR], description: Future scope only; omitted value preserves effective interval }
@@ -3320,7 +3320,7 @@ paths:
                 description: { type: string, minLength: 1, maxLength: 255 }
                 amount: { type: string, description: Positive BRL amount }
                 goalCode: { type: string, enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM] }
-                categoryId: { type: string, format: uuid }
+                categoryId: { type: [string, 'null'], format: uuid, description: Omitted preserves the category; null removes it }
             example: { amount: '70.00' }
       responses:
         '200':
@@ -3556,7 +3556,7 @@ paths:
                 amount: { type: string, description: Positive BRL amount; EDIT requires at least one editable field }
                 description: { type: string, maxLength: 255 }
                 goalCode: { type: string }
-                categoryId: { type: string, format: uuid }
+                categoryId: { type: [string, 'null'], format: uuid, description: Omitted preserves the category; null removes it }
                 purchaseDate: { type: string, format: date }
                 targetClosingMonth: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', description: Manual invoice month for THIS_ONLY }
                 intervalUnit: { type: string, enum: [MONTH, YEAR], description: Future scope only; recurrence interval unit }

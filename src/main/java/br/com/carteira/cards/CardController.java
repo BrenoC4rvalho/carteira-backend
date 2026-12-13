@@ -5,6 +5,7 @@ import br.com.carteira.VersionGuard;
 import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Map;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import java.util.List;
 import java.math.BigDecimal;
@@ -153,9 +154,10 @@ class CardController {
             Authentication authentication, @PathVariable UUID walletId,
             @PathVariable UUID cardId, @PathVariable UUID purchaseId,
             @RequestHeader(value = "If-Match", required = false) String ifMatch,
-            @RequestBody CardPurchaseService.ChangeInput input) {
+            @RequestBody Map<String, Object> body) {
+        var input = JSON.convertValue(body, CardPurchaseService.ChangeInput.class);
         var purchase = purchases.change((UUID) authentication.getPrincipal(), walletId,
-                cardId, purchaseId, ifMatch, input);
+                cardId, purchaseId, ifMatch, input, body.containsKey("categoryId"));
         return ResponseEntity.ok().eTag(VersionGuard.etag(purchase.version())).body(purchase);
     }
 

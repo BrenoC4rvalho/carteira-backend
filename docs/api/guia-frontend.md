@@ -1085,3 +1085,7 @@ Por exemplo, em 15/02/2027, consulte as ocorrências pelo GET da série e envie 
 | 07/03/2027 | `{ "scope": "THIS_ONLY", "action": "EDIT", "amount": "25.00" }` ou `THIS_AND_FUTURE` |
 
 No caixa, `suggestedAccountId` permite trocar a conta prevista por uma conta ativa da mesma carteira em qualquer escopo. A leitura mensal e o GET da série informam a conta efetiva; o cartão vinculado é exposto nas ocorrências de cartão. Exceções individuais mantêm precedência e lançamentos liquidados ou cobranças confirmadas preservam seus dados; o caixa lista os IDs protegidos na resposta da revisão. Consultar ou editar uma previsão não cria baixa nem cobrança.
+
+### Categoria opcional (Spec 12)
+
+Entradas, saídas, recorrências de caixa e compras ou recorrências de cartão aceitam cadastro sem `categoryId`; despesas continuam exigindo `goalCode`. Na edição de uma movimentação, compra ou ocorrência, omitir `categoryId` preserva a categoria e enviar `"categoryId": null` remove o vínculo. Uma categoria informada deve estar ativa e pertencer à carteira; caso contrário, o backend retorna `422 INVALID_CLASSIFICATION`.
