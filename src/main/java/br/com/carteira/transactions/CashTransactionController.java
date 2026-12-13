@@ -4,6 +4,8 @@ import br.com.carteira.IdempotencyService;
 import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -27,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 class CashTransactionController {
 
     private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
+    private static final ObjectMapper ISO_JSON = JSON.copy().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     private final CashTransactionService transactions;
     private final IdempotencyService idempotency;
     private final WalletAccess access;
@@ -118,8 +121,9 @@ class CashTransactionController {
                     access.requireMember(actor, walletId);
                     access.requireActive(walletId);
                 }, () -> new IdempotencyService.Result(201,
-                        json(transactions.reverseTransaction(actor, walletId, transactionId, request.reversalDate()))));
-        return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON).body(result.body());
+                        reversalJson(transactions.reverseTransaction(actor, walletId, transactionId, request.reversalDate()))));
+        return ResponseEntity.status(result.status()).contentType(MediaType.APPLICATION_JSON)
+                .body(normalizeLegacyReversalDate(result.body()));
     }
 
     @PostMapping("/{transactionId}/settlements")
@@ -168,6 +172,29 @@ class CashTransactionController {
             return JSON.writeValueAsString(value);
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Could not encode transaction response", exception);
+        }
+    }
+
+    private static String reversalJson(Object value) {
+        try {
+            return ISO_JSON.writeValueAsString(value);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not encode reversal response", exception);
+        }
+    }
+
+    private static String normalizeLegacyReversalDate(String body) {
+        try {
+            var root = JSON.readTree(body);
+            var date = root.path("plannedDate");
+            if (root instanceof ObjectNode object && date.isArray() && date.size() == 3) {
+                object.put("plannedDate", LocalDate.of(date.get(0).intValue(), date.get(1).intValue(),
+                        date.get(2).intValue()).toString());
+                return JSON.writeValueAsString(object);
+            }
+            return body;
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not decode reversal response", exception);
         }
     }
 

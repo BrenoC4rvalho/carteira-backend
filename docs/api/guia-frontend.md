@@ -1070,6 +1070,8 @@ O cadastro e a edição de cartão aceitam `brand`, `lastFourDigits` (texto com 
 
 `POST W/transactions/{transactionId}/reverse` recebe `reversalDate` e `Idempotency-Key` e cria um lançamento quitado de tipo oposto, com referência `reversalOfId`. A data deve estar entre a última baixa e hoje. Um estorno de receita pode gerar despesa sem meta: ela não entra em uma meta até receber classificação. Esse comando é distinto do estorno de uma baixa.
 
+O corpo `201` inclui `plannedDate` como string ISO, por exemplo `"plannedDate": "2026-12-13"`. O reenvio da mesma chave e carga retorna o mesmo estorno, sem duplicar efeitos financeiros.
+
 Movimentações materializadas de uma série incluem `seriesId` e `occurrenceIndex`; parcelas incluem também `installmentCount` nas consultas posteriores.
 
 `GET W/recurring-occurrences?month=YYYY-MM&origin=CASH|CARD` consulta ocorrências sem criar lançamentos; `cardId` filtra a origem `CARD`. Cada item traz `seriesId`, `occurrenceIndex`, data prevista e estado; cartões incluem os meses de fechamento e vencimento.

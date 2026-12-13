@@ -2,6 +2,9 @@
 
 ## Em andamento
 
+- Correção de contrato do estorno: o `ObjectMapper` próprio do controller serializava `LocalDate` como array. A resposta de estorno agora usa datas ISO, preservando o payload canônico de idempotência; replays antigos com `plannedDate` em array são normalizados na saída.
+- Teste HTTP com `Clock` controlado reproduziu a falha pelo tipo JSON e passou após a correção, incluindo replay novo, replay legado e um único estorno no banco. `./mvnw -q -Dit.test=TransactionsIT,ApiContractIT verify` e `./mvnw -q verify` passaram com Docker; Failsafe registrou 101 testes, sem falhas ou erros.
+- API local `backend-api-1` atualizada com `docker compose up -d --build --no-deps --wait api`, preservando o PostgreSQL. Teste HTTP isolado recebeu `201` com `plannedDate: "2026-12-12"` na resposta e no replay; consulta SQL confirmou um estorno. A tentativa de acesso HTTP no sandbox não alcançou a porta local e passou com acesso à rede do host.
 - Spec 10 concluída: S10-T00–T08, incluindo as decisões de produto confirmadas. A reabertura após `bd0e4a6` foi resolvida com relógio controlado nos testes financeiros; a tag provisória anterior havia sido removida.
 - Verificação final: `./mvnw -q verify` passou com código 0, Docker e PostgreSQL 17.12; Failsafe registrou 101 testes, zero falhas, erros ou testes ignorados. A tentativa anterior sem acesso ao Docker falhou na inicialização do Testcontainers.
 - `docker build -t carteira-api:local .` e `bash docker/smoke.sh` passaram na revisão final; o smoke validou API, persistência do volume e restauração isolada. `IntegratedScenarioIT` passou no verify.

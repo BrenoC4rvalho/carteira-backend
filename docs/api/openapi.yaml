@@ -2529,6 +2529,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CashTransaction' }
+              example: { id: 688eeb4c-befe-4282-b4e9-4ce3d84a5eab, walletId: 4978e971-56cc-431d-958b-4e8f980f3c95, description: 'Estorno - Mercado', type: INCOME, amount: '120.00', plannedDate: '2026-12-13', suggestedAccountId: null, goalCode: FIXED_COSTS, categoryId: null, subcategoryId: null, status: SETTLED, settledAmount: '120.00', remainingAmount: '0.00', overdue: false, settledLate: false, lastSettlementDate: '2026-12-13', settledDate: '2026-12-13', version: 0, reversalOfId: 9f8b274e-9628-4c2b-9b5c-e7d39bb15784, seriesId: null, occurrenceIndex: null, installmentCount: null }
         '404': { description: Transaction not found }
         '409': { description: Original not settled or already reversed }
         '422': { description: Invalid reversal date or account unavailable }

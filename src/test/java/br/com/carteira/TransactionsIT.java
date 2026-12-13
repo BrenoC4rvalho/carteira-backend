@@ -2,6 +2,7 @@ package br.com.carteira;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.URI;
@@ -322,8 +323,32 @@ class TransactionsIT {
         var reversal = owner.post(reverse, body, key);
         assertThat(reversal.statusCode()).as(reversal.body()).isEqualTo(201);
         assertThat(reversal.body()).contains("EXPENSE", "SETTLED", "\"goalCode\":null", income);
+        var plannedDate = new ObjectMapper().readTree(reversal.body()).get("plannedDate");
+        assertThat(plannedDate.isTextual()).as("plannedDate must be an ISO date string").isTrue();
+        assertThat(plannedDate.asText()).isEqualTo(today);
         owner.csrf();
-        assertThat(owner.post(reverse, body, key).body()).isEqualTo(reversal.body());
+        var replay = owner.post(reverse, body, key);
+        assertThat(replay.statusCode()).isEqualTo(201);
+        assertThat(replay.body()).isEqualTo(reversal.body());
+        assertThat(new ObjectMapper().readTree(replay.body()).get("plannedDate").isTextual()).isTrue();
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction where wallet_id = ? and reversal_of_id = ?",
+                Integer.class, UUID.fromString(wallet), UUID.fromString(income))).isEqualTo(1);
+        LocalDate date = LocalDate.parse(today);
+        String legacyDate = "[" + date.getYear() + "," + date.getMonthValue() + "," + date.getDayOfMonth() + "]";
+        jdbc.update("update idempotency_record set response_body = replace(response_body, ?, ?) "
+                        + "where wallet_id = ? and idempotency_key = ?",
+                "\"plannedDate\":\"" + today + "\"", "\"plannedDate\":" + legacyDate,
+                UUID.fromString(wallet), key);
+        assertThat(jdbc.queryForObject("select response_body from idempotency_record "
+                        + "where wallet_id = ? and idempotency_key = ?", String.class,
+                UUID.fromString(wallet), key)).contains("\"plannedDate\":" + legacyDate);
+        owner.csrf();
+        var legacyReplay = owner.post(reverse, body, key);
+        assertThat(legacyReplay.statusCode()).isEqualTo(201);
+        assertThat(new ObjectMapper().readTree(legacyReplay.body()).get("plannedDate").asText()).isEqualTo(today);
+        assertThat(new ObjectMapper().readTree(legacyReplay.body()).get("plannedDate").isTextual()).isTrue();
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction where wallet_id = ? and reversal_of_id = ?",
+                Integer.class, UUID.fromString(wallet), UUID.fromString(income))).isEqualTo(1);
         String reversed = id(reversal.body());
         owner.csrf();
         var edited = owner.patch(route + "/" + reversed, "{\"description\":\"Estorno corrigido\"}", "\"0\"");
