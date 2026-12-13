@@ -684,6 +684,27 @@ const futureOccurrences = (await futureResponse.json()).occurrences;
 
 Para alterar a agenda a partir de um índice, use a mesma operação com `scope: "THIS_AND_FUTURE"`, `action: "EDIT"`, `amount`, `plannedDate` (nova âncora), `intervalUnit` e `intervalCount`. Os índices anteriores não mudam; o índice pivô deve ter data futura e a nova âncora não pode anteceder sua data prevista. Uma revisão mantém os mesmos índices de ocorrência. Frequência bimestral usa `MONTH`/`2`; a versão da série aumenta uma vez por revisão.
 
+O GET de uma série recorrente retorna `intervalUnit` e `intervalCount` em cada ocorrência, conforme a regra vigente no índice. Uma exceção individual de data ou valor mantém a periodicidade da agenda. Para alterar somente o valor de uma ocorrência futura e das seguintes, reutilize a data e a periodicidade lidas no índice; após uma revisão, índices anteriores podem ter intervalo diferente dos posteriores. Os campos não são retornados para parcelas. O exemplo a seguir usa um pivô sem exceção que antecipe sua data; a âncora da revisão continua sujeita à validação de data da agenda.
+
+Se uma ocorrência materializada continuar visível após o cancelamento futuro da série, sua resposta informa a última periodicidade definida para aquele índice.
+
+```ts
+const detail = await apiFetch(`wallets/${walletId}/transaction-series/${seriesId}`);
+if (!detail.ok) throw await detail.json();
+const series = await detail.json();
+const occurrence = series.occurrences.find((item: { index: number }) => item.index === 4);
+if (!occurrence) throw new Error('Ocorrência não encontrada');
+const token = await getCsrf();
+const response = await apiFetch(`wallets/${walletId}/transaction-series/${seriesId}/occurrences/4`, {
+  method: 'PATCH',
+  headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token, 'If-Match': `"${series.version}"` },
+  body: JSON.stringify({ scope: 'THIS_AND_FUTURE', action: 'EDIT', amount: '40.00',
+    plannedDate: occurrence.plannedDate, intervalUnit: occurrence.intervalUnit,
+    intervalCount: occurrence.intervalCount }),
+});
+if (!response.ok) throw await response.json();
+```
+
 Com `scope: "THIS_AND_FUTURE"` e `action: "CANCEL"`, as projeções a partir do índice pivô deixam a lista ativa. Uma revisão `EDIT` posterior no mesmo pivô pode reativar a agenda; exceções `THIS_ONLY` posteriores permanecem salvas e voltam a ser aplicadas. A ordenação das revisões é pela versão da série, evitando depender do relógio para resolver duas alterações do mesmo índice.
 
 Ao revisar em diante, as ocorrências já materializadas e liquidadas (ou passadas) permanecem com seus valores originais e IDs; a resposta da revisão lista esses IDs em `protectedOccurrenceIds`. O frontend deve sinalizá-los como preservados, não recalculados. Um GET comum devolve `protectedOccurrenceIds: []`.

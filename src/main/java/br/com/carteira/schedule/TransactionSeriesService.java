@@ -7,6 +7,7 @@ import br.com.carteira.accounts.BankAccountAccess;
 import br.com.carteira.budget.ClassificationAccess;
 import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -583,9 +584,16 @@ class TransactionSeriesService {
                         + "planned_date, amount, cancelled_at is not null "
                         + "from cash_transaction "
                         + "where wallet_id = ? and series_id = ? order by occurrence_index",
-                (rs, number) -> new Occurrence((UUID) rs.getObject(1), rs.getInt(2),
-                        rs.getDate(3).toLocalDate(), rs.getBigDecimal(4), false,
-                        rs.getBoolean(5)), walletId, id);
+                (rs, number) -> {
+                    int index = rs.getInt(2);
+                    SeriesSchedule.Plan plan = "RECURRING".equals(row.mode())
+                            ? SeriesSchedule.resolve(row.firstDate(), row.intervalUnit(), row.intervalCount(),
+                                    row.amount(), index, revisions) : null;
+                    return new Occurrence((UUID) rs.getObject(1), index,
+                            rs.getDate(3).toLocalDate(), rs.getBigDecimal(4), false,
+                            rs.getBoolean(5), plan == null ? null : plan.intervalUnit(),
+                            plan == null ? null : plan.intervalCount());
+                }, walletId, id);
         List<Occurrence> occurrences = allOccurrences.stream()
                 .filter(item -> from == null || !item.plannedDate().isBefore(from)
                         && !item.plannedDate().isAfter(to)).toList();
@@ -627,7 +635,8 @@ class TransactionSeriesService {
                 if (allOccurrences.stream().noneMatch(item -> item.index() == occurrenceIndex)) {
                     projections.add(new Occurrence(null, index, date,
                             exception != null && exception.amount() != null
-                                    ? exception.amount() : plan.amount(), true, false));
+                                    ? exception.amount() : plan.amount(), true, false,
+                            plan.intervalUnit(), plan.intervalCount()));
                 }
             }
             projections.addAll(occurrences);
@@ -669,7 +678,9 @@ class TransactionSeriesService {
 
     record Occurrence(UUID id, int index, LocalDate plannedDate,
                       @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
-                      boolean projected, boolean cancelled) {
+                      boolean projected, boolean cancelled,
+                      @JsonInclude(JsonInclude.Include.NON_NULL) String intervalUnit,
+                      @JsonInclude(JsonInclude.Include.NON_NULL) Integer intervalCount) {
     }
 
     record View(UUID id, UUID walletId, String description, String type, String mode,

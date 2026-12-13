@@ -12,9 +12,13 @@ final class SeriesSchedule {
     static Plan resolve(LocalDate firstDate, String unit, int interval,
             BigDecimal amount, int index, List<Revision> revisions) {
         Revision applicable = null;
+        Revision lastEdit = null;
         for (Revision revision : revisions) {
             if (revision.startIndex() <= index) {
                 applicable = revision;
+                if ("EDIT".equals(revision.action())) {
+                    lastEdit = revision;
+                }
             }
         }
         if (applicable == null) {
@@ -22,7 +26,8 @@ final class SeriesSchedule {
                     amount, false, unit, interval);
         }
         if ("CANCEL".equals(applicable.action())) {
-            return new Plan(null, null, true, null, 0);
+            return new Plan(null, null, true, lastEdit == null ? unit : lastEdit.intervalUnit(),
+                    lastEdit == null ? interval : lastEdit.intervalCount());
         }
         return new Plan(SeriesCalendar.occurrenceDate(applicable.anchorDate(),
                 applicable.intervalUnit(), applicable.intervalCount(),

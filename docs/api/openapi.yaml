@@ -3014,7 +3014,25 @@ paths:
       responses:
         '200':
           description: Series with occurrence IDs, dates and exact decimal amounts; unbounded recurrence shows first 12 projections
-          content: { application/json: { schema: { $ref: '#/components/schemas/TransactionSeries' } } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionSeries' }
+              example:
+                id: 3770081c-2740-4c90-98e2-62e8dc6fd323
+                walletId: 4978e971-56cc-431d-958b-4e8f980f3c95
+                description: Aluguel
+                type: INCOME
+                mode: RECURRING
+                totalAmount: '20.00'
+                firstDate: '2027-01-15'
+                count: 4
+                version: 1
+                occurrences:
+                  - { id: null, index: 1, plannedDate: '2027-01-15', amount: '20.00', projected: true, cancelled: false, intervalUnit: MONTH, intervalCount: 2 }
+                  - { id: null, index: 2, plannedDate: '2027-03-15', amount: '20.00', projected: true, cancelled: false, intervalUnit: MONTH, intervalCount: 2 }
+                  - { id: null, index: 3, plannedDate: '2027-05-15', amount: '30.00', projected: true, cancelled: false, intervalUnit: MONTH, intervalCount: 1 }
+                  - { id: null, index: 4, plannedDate: '2027-06-15', amount: '30.00', projected: true, cancelled: false, intervalUnit: MONTH, intervalCount: 1 }
+                protectedOccurrenceIds: []
         '400':
           description: Missing or invalid date range
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: INVALID_FILTER } } }
@@ -4547,6 +4565,8 @@ components:
               amount: { type: string }
               projected: { type: boolean }
               cancelled: { type: boolean, description: True for a cancelled materialized installment }
+              intervalUnit: { type: string, enum: [MONTH, YEAR], description: Effective recurrence interval unit at this index; present for recurring series }
+              intervalCount: { type: integer, minimum: 1, description: Effective recurrence interval count at this index; present for recurring series }
         protectedOccurrenceIds:
           type: array
           description: Populated on future revision response for past or paid materialized occurrences retained unchanged

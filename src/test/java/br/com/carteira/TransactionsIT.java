@@ -3,6 +3,7 @@ package br.com.carteira;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.URI;
@@ -878,6 +879,110 @@ class TransactionsIT {
         assertThat(jdbc.queryForObject("select count(*) from cash_settlement where wallet_id = ?",
                 Integer.class, UUID.fromString(wallet))).isEqualTo(1);
         assertThat(owner.get("wallets/" + wallet + "/bank-accounts/" + account).body()).contains("80.00");
+    }
+
+    @Test
+    void recurringSeriesReturnsEffectiveIntervalPerOccurrence() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        ObjectMapper json = new ObjectMapper();
+        for (String unit : new String[] {"MONTH", "YEAR"}) {
+            owner.csrf();
+            var created = owner.post(route, "{\"mode\":\"RECURRING\",\"type\":\"INCOME\","
+                    + "\"description\":\"Periodicidade\",\"amount\":\"20.00\",\"firstDate\":\"2027-01-15\","
+                    + "\"intervalUnit\":\"" + unit + "\",\"intervalCount\":1,\"count\":2}");
+            assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+            JsonNode occurrences = json.readTree(owner.get(route + "/" + id(created.body())).body()).path("occurrences");
+            assertThat(occurrences).hasSize(2);
+            for (JsonNode occurrence : occurrences) {
+                assertThat(occurrence.path("intervalUnit").asText()).isEqualTo(unit);
+                assertThat(occurrence.path("intervalCount").asInt()).isEqualTo(1);
+            }
+        }
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"RECURRING\",\"type\":\"INCOME\","
+                + "\"description\":\"Bimestral\",\"amount\":\"20.00\",\"firstDate\":\"2027-01-15\","
+                + "\"intervalUnit\":\"MONTH\",\"intervalCount\":2,\"count\":5}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = id(created.body());
+        String detail = route + "/" + series;
+        materializer.materializeMonth(UUID.fromString(wallet), YearMonth.parse("2027-01"));
+        JsonNode initial = json.readTree(owner.get(detail).body()).path("occurrences");
+        assertThat(initial.get(0).path("id").isTextual()).isTrue();
+        assertThat(initial.get(0).path("intervalCount").asInt()).isEqualTo(2);
+        assertThat(initial.get(1).path("intervalCount").asInt()).isEqualTo(2);
+        owner.csrf();
+        assertThat(owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\","
+                + "\"plannedDate\":\"2027-03-16\"}", "\"0\"").statusCode()).isEqualTo(200);
+        owner.csrf();
+        var revised = owner.patch(detail + "/occurrences/3", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\","
+                + "\"amount\":\"30.00\",\"plannedDate\":\"2027-05-15\",\"intervalUnit\":\"MONTH\","
+                + "\"intervalCount\":1}", "\"1\"");
+        assertThat(revised.statusCode()).as(revised.body()).isEqualTo(200);
+        JsonNode occurrences = json.readTree(owner.get(detail).body()).path("occurrences");
+        assertThat(occurrences).hasSize(5);
+        for (int i = 0; i < 5; i++) {
+            assertThat(occurrences.get(i).path("index").asInt()).isEqualTo(i + 1);
+            assertThat(occurrences.get(i).path("intervalUnit").asText()).isEqualTo("MONTH");
+            assertThat(occurrences.get(i).path("intervalCount").asInt()).isEqualTo(i < 2 ? 2 : 1);
+        }
+        assertThat(occurrences.get(1).path("plannedDate").asText()).isEqualTo("2027-03-16");
+        JsonNode fourth = occurrences.get(3);
+        owner.csrf();
+        var amountEdit = owner.patch(detail + "/occurrences/4", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\","
+                + "\"amount\":\"40.00\",\"plannedDate\":\"" + fourth.path("plannedDate").asText()
+                + "\",\"intervalUnit\":\"" + fourth.path("intervalUnit").asText()
+                + "\",\"intervalCount\":" + fourth.path("intervalCount").asInt() + "}", "\"2\"");
+        assertThat(amountEdit.statusCode()).as(amountEdit.body()).isEqualTo(200);
+        occurrences = json.readTree(owner.get(detail).body()).path("occurrences");
+        assertThat(occurrences.get(3).path("plannedDate").asText()).isEqualTo("2027-06-15");
+        assertThat(occurrences.get(4).path("plannedDate").asText()).isEqualTo("2027-07-15");
+        assertThat(occurrences.get(4).path("amount").asText()).isEqualTo("40.00");
+        assertThat(occurrences.get(4).path("intervalCount").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void cancelledMaterializedRecurrenceKeepsLastIntervalAndInstallmentsOmitIt() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        owner.csrf();
+        var recurring = owner.post(route, "{\"mode\":\"RECURRING\",\"type\":\"INCOME\","
+                + "\"description\":\"Plano\",\"amount\":\"20.00\",\"firstDate\":\"2027-01-15\","
+                + "\"intervalUnit\":\"MONTH\",\"intervalCount\":2,\"count\":5}");
+        String series = id(recurring.body());
+        String detail = route + "/" + series;
+        owner.csrf();
+        var revised = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\","
+                + "\"amount\":\"20.00\",\"plannedDate\":\"2027-03-15\",\"intervalUnit\":\"MONTH\","
+                + "\"intervalCount\":1}", "\"0\"");
+        assertThat(revised.statusCode()).as(revised.body()).isEqualTo(200);
+        materializer.materializeMonth(UUID.fromString(wallet), YearMonth.parse("2027-04"));
+        owner.csrf();
+        var cancelled = owner.patch(detail + "/occurrences/2",
+                "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"CANCEL\"}", "\"1\"");
+        assertThat(cancelled.statusCode()).as(cancelled.body()).isEqualTo(200);
+        JsonNode occurrences = new ObjectMapper().readTree(owner.get(detail).body()).path("occurrences");
+        JsonNode third = null;
+        for (JsonNode occurrence : occurrences) {
+            if (occurrence.path("index").asInt() == 3) {
+                third = occurrence;
+            }
+        }
+        assertThat(third).isNotNull();
+        assertThat(third.path("cancelled").asBoolean()).isTrue();
+        assertThat(third.path("intervalUnit").asText()).isEqualTo("MONTH");
+        assertThat(third.path("intervalCount").asInt()).isEqualTo(1);
+        owner.csrf();
+        var installments = owner.post(route, "{\"mode\":\"INSTALLMENTS\",\"type\":\"INCOME\","
+                + "\"description\":\"Parcelas\",\"totalAmount\":\"20.00\",\"firstDate\":\"2027-01-15\",\"count\":2}");
+        assertThat(installments.statusCode()).as(installments.body()).isEqualTo(201);
+        String installmentSeries = new ObjectMapper().readTree(installments.body()).path("id").asText();
+        JsonNode installment = new ObjectMapper().readTree(owner.get(route + "/" + installmentSeries).body())
+                .path("occurrences").get(0);
+        assertThat(installment.has("intervalUnit")).isFalse();
+        assertThat(installment.has("intervalCount")).isFalse();
     }
 
     @Test
