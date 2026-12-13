@@ -262,20 +262,33 @@ class CardSeriesService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_CLOSING_MONTH", "Expected YYYY-MM closing month");
         }
         List<InvoiceOccurrence> result = new ArrayList<>(jdbc.query("select i.id, p.series_id, p.occurrence_index, "
-                        + "p.id, p.purchase_group_id, p.installment_number, p.amount, p.goal_code, p.category_id "
-                        + "from card_purchase p join invoice i on i.wallet_id = p.wallet_id and i.id = p.invoice_id "
+                        + "p.id, p.purchase_group_id, p.installment_number, p.amount, p.goal_code, p.category_id, "
+                        + "origin.description, origin.purchase_date, coalesce((select sum(g.amount) from card_purchase g "
+                        + "where g.wallet_id = p.wallet_id and g.card_id = p.card_id and g.series_id = p.series_id "
+                        + "and g.occurrence_index = p.occurrence_index and g.purchase_group_id = p.purchase_group_id), p.amount) "
+                        + "from card_purchase p join invoice i on i.wallet_id = p.wallet_id and i.id = p.invoice_id and i.card_id = p.card_id "
+                        + "join lateral (select o.description, o.purchase_date from card_purchase o "
+                        + "where o.wallet_id = p.wallet_id and o.card_id = p.card_id and o.series_id = p.series_id "
+                        + "and o.occurrence_index = p.occurrence_index and (o.purchase_group_id = p.purchase_group_id "
+                        + "or (p.purchase_group_id is null and o.id = p.id)) order by o.installment_number, o.id limit 1) origin on true "
                         + "where p.wallet_id = ? and p.card_id = ? and i.closing_month = ? and p.series_id is not null "
                         + "and p.cancelled_at is null order by p.series_id, p.occurrence_index, p.installment_number",
                 (rs, n) -> new InvoiceOccurrence((UUID) rs.getObject(1), monthText, (UUID) rs.getObject(2),
                         rs.getInt(3), (UUID) rs.getObject(4), (UUID) rs.getObject(5), rs.getInt(6),
-                        rs.getBigDecimal(7), rs.getString(8), (UUID) rs.getObject(9), "CONFIRMED"),
+                        rs.getBigDecimal(7), rs.getString(8), (UUID) rs.getObject(9), "CONFIRMED",
+                        rs.getString(10), rs.getObject(11, LocalDate.class), rs.getBigDecimal(12)),
                 walletId, cardId, monthText));
         UUID invoiceId = jdbc.query("select id from invoice where wallet_id = ? and card_id = ? and closing_month = ?",
                 rs -> rs.next() ? (UUID) rs.getObject(1) : null, walletId, cardId, monthText);
+        Map<String, Occurrence> origins = new HashMap<>();
         for (Forecast forecast : forecasts(actor, walletId, cardId, month.minusMonths(120).atDay(1), month.atEndOfMonth())) {
             if (forecast.closingMonth().equals(monthText)) {
+                Occurrence origin = origins.computeIfAbsent(forecast.forecastId(), key ->
+                        get(actor, walletId, cardId, forecast.seriesId(), null, null, forecast.index()).occurrences().stream()
+                                .filter(item -> item.index() == forecast.index()).findFirst().orElseThrow());
                 result.add(new InvoiceOccurrence(invoiceId, monthText, forecast.seriesId(), forecast.index(), null, null,
-                        forecast.installmentNumber(), forecast.amount(), forecast.goalCode(), forecast.categoryId(), "PREDICTED"));
+                        forecast.installmentNumber(), forecast.amount(), forecast.goalCode(), forecast.categoryId(), "PREDICTED",
+                        origin.description(), origin.purchaseDate(), origin.amount()));
             }
         }
         return List.copyOf(result);
@@ -284,7 +297,9 @@ class CardSeriesService {
     record InvoiceOccurrence(UUID invoiceId, String closingMonth, UUID seriesId, int occurrenceIndex,
                              UUID purchaseId, UUID purchaseGroupId, int installmentNumber,
                              @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
-                             String goalCode, UUID categoryId, String status) {
+                             String goalCode, UUID categoryId, String status, String occurrenceDescription,
+                             LocalDate occurrenceDate,
+                             @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal occurrenceTotalAmount) {
     }
 
     @Transactional

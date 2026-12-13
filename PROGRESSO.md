@@ -2,6 +2,8 @@
 
 ## Em andamento
 
+- Correção do contrato `GET /api/v1/wallets/{walletId}/cards/{cardId}/invoices/{closingMonth}/recurring-occurrences`: testes HTTP reproduziram campos de origem ausentes em previsões e compras confirmadas. A resposta expõe descrição e data efetivas e total do grupo, preservando valor da parcela, revisão/exceção, isolamento e realocação distante. `./mvnw -q -Dit.test=CardsIT,ApiContractIT verify`, testes dirigidos e `./mvnw -q verify` passaram com Docker; Failsafe registrou 138 integrações, zero falhas, erros ou ignorados. `ApiContractIT` passou novamente após o ajuste final do OpenAPI. A API local foi atualizada com `docker compose up -d --build --no-deps --wait api`; PostgreSQL e volume `backend_postgres_data` mantiveram a identidade. Teste HTTP com carteira isolada realocou parcela para 2029-03 e recebeu `occurrenceDescription: "Curso de teste"`, `occurrenceDate: "2027-01-10"`, `occurrenceTotalAmount: "300.00"` e `amount: "100.00"`.
+
 - Fechamento Spec 12: `./mvnw verify` retornou código 0 com Docker; Failsafe registrou 137 testes, zero falhas, erros ou ignorados; Surefire executou 9 testes e Checkstyle registrou zero violações. `IntegratedScenarioIT` passou. `docker build -t carteira-api:local .` e `bash docker/smoke.sh` retornaram código 0; o smoke validou fluxo HTTP, persistência e restauração isolada. A spec local não rastreada foi preservada.
 
 - Revisão S12-T02: a confirmação mensal de compra parcelada retornava apenas o valor da primeira parcela. Teste HTTP reproduziu 100,01 em vez de 300,01; o total e o item agora retornam o valor integral da ocorrência. Testes dirigidos e contrato passaram com Docker.

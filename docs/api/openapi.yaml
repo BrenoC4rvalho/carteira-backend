@@ -3738,6 +3738,7 @@ paths:
                 type: array
                 items:
                   type: object
+                  required: [occurrenceDescription, occurrenceDate, occurrenceTotalAmount]
                   properties:
                     invoiceId: { type: [string, 'null'], format: uuid }
                     closingMonth: { type: string }
@@ -3750,7 +3751,10 @@ paths:
                     goalCode: { type: string }
                     categoryId: { type: [string, 'null'], format: uuid }
                     status: { type: string, enum: [PREDICTED, CONFIRMED] }
-              example: [{ invoiceId: null, closingMonth: '2027-01', seriesId: 3770081c-2740-4c90-98e2-62e8dc6fd323, occurrenceIndex: 1, purchaseId: null, purchaseGroupId: null, installmentNumber: 2, amount: '100.00', goalCode: KNOWLEDGE, categoryId: null, status: PREDICTED }]
+                    occurrenceDescription: { type: string, description: Effective description of the originating occurrence }
+                    occurrenceDate: { type: string, format: date, description: Effective purchase date of the originating occurrence; invoice moves do not change it }
+                    occurrenceTotalAmount: { type: string, description: Effective total purchase amount across all installments }
+              example: [{ invoiceId: 7f6b9cbe-652d-48f9-9f06-bfb9cc41cb4e, closingMonth: '2029-02', seriesId: 3770081c-2740-4c90-98e2-62e8dc6fd323, occurrenceIndex: 1, purchaseId: 2c0fc596-8293-40ac-9ae3-538df8d99991, purchaseGroupId: cc6bad5a-c43e-48d7-92e7-54bb2a4f4d42, installmentNumber: 2, amount: '100.00', goalCode: KNOWLEDGE, categoryId: null, status: CONFIRMED, occurrenceDescription: Curso, occurrenceDate: '2026-12-11', occurrenceTotalAmount: '300.00' }]
         '400': { description: Invalid month, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 400, code: INVALID_CLOSING_MONTH } } } }
         '401': { description: Unauthenticated }
         '404': { description: Wallet or card inaccessible }

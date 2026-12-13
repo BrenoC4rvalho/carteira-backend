@@ -712,13 +712,65 @@ class CardsIT {
         assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
         String series = id(created.body());
         owner.csrf();
-        var edit = owner.patch(route + "/purchase-series/" + series + "/occurrences/1", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"targetClosingMonth\":\"2027-01\"}", "\"0\"");
+        var edit = owner.patch(route + "/purchase-series/" + series + "/occurrences/1", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"description\":\"Curso alterado\",\"purchaseDate\":\"2028-07-11\",\"amount\":\"330.00\",\"targetClosingMonth\":\"2027-01\"}", "\"0\"");
         assertThat(edit.statusCode()).as(edit.body()).isEqualTo(200);
         var invoice = owner.get(route + "/invoices/2027-01/recurring-occurrences");
         assertThat(invoice.statusCode()).as(invoice.body()).isEqualTo(200);
-        assertThat(invoice.body()).contains(series, "100.00", "PREDICTED");
+        assertThat(invoice.body()).contains(series, "110.00", "PREDICTED");
+        var predictedItem = new com.fasterxml.jackson.databind.ObjectMapper().readTree(invoice.body()).get(0);
+        assertThat(predictedItem.path("occurrenceDescription").asText()).isEqualTo("Curso alterado");
+        assertThat(predictedItem.path("occurrenceDate").isTextual()).isTrue();
+        assertThat(predictedItem.path("occurrenceDate").asText()).isEqualTo("2028-07-11");
+        assertThat(predictedItem.path("occurrenceTotalAmount").asText()).isEqualTo("330.00");
         var budget = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get("wallets/" + wallet + "/budget/months/2027-01").body());
-        assertThat(budget.path("expenses").asText()).isEqualTo("100.00");
+        assertThat(budget.path("expenses").asText()).isEqualTo("110.00");
+    }
+
+    @Test
+    void invoiceRecurringItemsExposePersistedOriginAfterDistantMove() throws Exception {
+        Browser owner = login(user());
+        Browser outsider = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"2000.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        var created = owner.post(route + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"300.00\",\"firstDate\":\"2026-12-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":2,\"installments\":3,\"goalCode\":\"KNOWLEDGE\"}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = id(created.body());
+        owner.csrf();
+        var edited = owner.patch(route + "/purchase-series/" + series + "/occurrences/1", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"description\":\"Curso revisado\",\"purchaseDate\":\"2026-12-11\"}", "\"0\"");
+        assertThat(edited.statusCode()).as(edited.body()).isEqualTo(200);
+        owner.csrf();
+        var confirmed = owner.post(route + "/purchase-series/" + series + "/occurrences/1/confirm", "{}");
+        assertThat(confirmed.statusCode()).as(confirmed.body()).isEqualTo(201);
+        String firstPurchase = id(confirmed.body());
+        owner.csrf();
+        var renamed = owner.patch(route + "/purchases/" + firstPurchase, "{\"description\":\"Curso persistido\",\"amount\":\"105.00\"}", "\"0\"");
+        assertThat(renamed.statusCode()).as(renamed.body()).isEqualTo(200);
+        String purchase = jdbc.queryForObject("select id from card_purchase where wallet_id = ? and series_id = ? and occurrence_index = 1 and installment_number = 2", UUID.class, UUID.fromString(wallet), UUID.fromString(series)).toString();
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var original = json.readTree(owner.get(route + "/invoices/2026-12/recurring-occurrences").body()).get(0);
+        assertThat(original.path("occurrenceDescription").asText()).isEqualTo("Curso persistido");
+        assertThat(original.path("occurrenceDate").isTextual()).isTrue();
+        assertThat(original.path("occurrenceDate").asText()).isEqualTo("2026-12-11");
+        assertThat(original.path("occurrenceTotalAmount").asText()).isEqualTo("305.00");
+        assertThat(original.path("amount").asText()).isEqualTo("105.00");
+        owner.csrf();
+        var moved = owner.post(route + "/purchases/" + purchase + "/move-invoice", "{\"targetClosingMonth\":\"2029-02\",\"reason\":\"Realocação\",\"version\":0}");
+        assertThat(moved.statusCode()).as(moved.body()).isEqualTo(200);
+        var relocated = owner.get(route + "/invoices/2029-02/recurring-occurrences");
+        assertThat(relocated.statusCode()).as(relocated.body()).isEqualTo(200);
+        var item = json.readTree(relocated.body()).get(0);
+        assertThat(item.path("seriesId").asText()).isEqualTo(series);
+        assertThat(item.path("occurrenceDescription").asText()).isEqualTo("Curso persistido");
+        assertThat(item.path("occurrenceDate").asText()).isEqualTo("2026-12-11");
+        assertThat(item.path("occurrenceTotalAmount").asText()).isEqualTo("305.00");
+        assertThat(item.path("amount").asText()).isEqualTo("100.00");
+        assertThat(outsider.get(route + "/invoices/2029-02/recurring-occurrences").statusCode()).isEqualTo(404);
+        owner.csrf();
+        String otherCard = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Outro\",\"creditLimit\":\"1000.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        assertThat(json.readTree(owner.get("wallets/" + wallet + "/cards/" + otherCard + "/invoices/2029-02/recurring-occurrences").body())).isEmpty();
     }
 
     @Test

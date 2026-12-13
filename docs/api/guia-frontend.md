@@ -1094,7 +1094,19 @@ Entradas, saídas, recorrências de caixa e compras ou recorrências de cartão 
 
 Na criação de `purchase-series`, `installments` opcional (1 a 120, padrão 1) divide o `amount` total de cada ocorrência. Por exemplo, `amount: "300.00", installments: 3` cria previsões de três parcelas de R$ 100,00 por ocorrência em faturas consecutivas. A confirmação pelo endpoint existente cria uma única compra parcelada e retorna a primeira parcela com seu `purchaseGroupId`; a confirmação mensal em lote retorna o valor total da ocorrência. A consulta da série e a fatura permitem carregar as demais parcelas; a mesma `Idempotency-Key` repete a resposta, e outra chave para a ocorrência já confirmada retorna `409 OCCURRENCE_ALREADY_CONFIRMED`. As previsões não consomem limite. Em replay de criação anterior à migração, a resposta preservada pode omitir `installments`; interprete a ausência como 1.
 
-`GET W/cards/{cardId}/invoices/{closingMonth}/recurring-occurrences` lista parcelas previstas e confirmadas na fatura, com `seriesId`, `occurrenceIndex`, `installmentNumber`, categoria, meta e estado. Para itens confirmados, `purchaseId` e `purchaseGroupId` identificam a compra existente; previsões usam esses campos nulos. A consulta inclui ocorrências realocadas manualmente à fatura, mesmo que a data da ocorrência esteja fora do mês selecionado. O mês da fatura é o de fechamento; na visão mensal, despesas de cartão usam o mês de vencimento.
+`GET W/cards/{cardId}/invoices/{closingMonth}/recurring-occurrences` lista parcelas previstas e confirmadas na fatura, com `seriesId`, `occurrenceIndex`, `installmentNumber`, categoria, meta e estado. Para itens confirmados, `purchaseId` e `purchaseGroupId` identificam a compra existente; previsões usam esses campos nulos. Cada item também traz `occurrenceDescription` (descrição efetiva da ocorrência de origem), `occurrenceDate` (data efetiva ISO `YYYY-MM-DD`) e `occurrenceTotalAmount` (valor total da compra, como string decimal). `amount` continua sendo o valor da parcela na fatura. Para compras confirmadas, a descrição e a data vêm da primeira parcela persistida e o total soma o grupo; previsões usam a revisão e as exceções vigentes. A realocação não altera a data de origem.
+
+Por exemplo, uma segunda parcela realocada pode retornar:
+
+```json
+{
+  "closingMonth": "2029-02", "seriesId": "3770081c-2740-4c90-98e2-62e8dc6fd323",
+  "occurrenceIndex": 1, "installmentNumber": 2, "amount": "100.00", "status": "CONFIRMED",
+  "occurrenceDescription": "Curso", "occurrenceDate": "2026-12-11", "occurrenceTotalAmount": "300.00"
+}
+```
+
+A consulta inclui ocorrências realocadas manualmente à fatura, mesmo que a data da ocorrência esteja fora do mês selecionado. O mês da fatura é o de fechamento; na visão mensal, despesas de cartão usam o mês de vencimento.
 
 ### Orçamento por mês (Spec 12)
 
