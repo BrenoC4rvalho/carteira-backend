@@ -2,6 +2,8 @@
 
 ## Em andamento
 
+- Revisão S12-T02: a confirmação mensal de compra parcelada retornava apenas o valor da primeira parcela. Teste HTTP reproduziu 100,01 em vez de 300,01; o total e o item agora retornam o valor integral da ocorrência. Testes dirigidos e contrato passaram com Docker.
+
 - Revisão S12-T02/T04: teste HTTP reproduziu previsão ausente ao realocar ocorrência para fatura anterior à data da compra; a consulta de fatura e o orçamento agora resolvem a exceção. Testes também comprovaram caixa efetivo negativo/positivo, cancelamento, limite não bloqueante e reconciliação com o detalhamento. Migração da versão 44 preservou compra e grupo existentes. Testes dirigidos e `ApiContractIT` passaram com Docker.
 
 - Revisão S12-T01: UUID de categoria malformado nas edições de compra e de séries era convertido em erro incorreto; testes HTTP reproduziram a falha e passaram com `400 INVALID_REQUEST`, sem gravar alterações, juntamente com `ApiContractIT`.

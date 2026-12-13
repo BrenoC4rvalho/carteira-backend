@@ -746,6 +746,24 @@ class CardsIT {
     }
 
     @Test
+    void monthlyCardConfirmationReturnsTotalOfInstallmentGroup() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"2000.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        owner.csrf();
+        var created = owner.post("wallets/" + wallet + "/cards/" + card + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"300.01\",\"firstDate\":\"2026-12-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":1,\"installments\":3,\"goalCode\":\"KNOWLEDGE\"}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = id(created.body());
+        owner.csrf();
+        var confirmed = owner.post("wallets/" + wallet + "/recurring-occurrences/confirmations", "{\"month\":\"2026-12\",\"origin\":\"CARD\",\"items\":[{\"seriesId\":\"" + series + "\",\"occurrenceIndex\":1,\"cardId\":\"" + card + "\"}]}");
+        assertThat(confirmed.statusCode()).as(confirmed.body()).isEqualTo(200);
+        var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(confirmed.body());
+        assertThat(json.path("totalAmount").asText()).isEqualTo("300.01");
+        assertThat(json.path("items").get(0).path("amount").asText()).isEqualTo("300.01");
+    }
+
+    @Test
     void recurringInstallmentsCreateOneGroupPerOccurrenceAndOverlap() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());

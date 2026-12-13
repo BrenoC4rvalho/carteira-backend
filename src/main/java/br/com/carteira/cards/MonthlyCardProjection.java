@@ -76,7 +76,10 @@ public class MonthlyCardProjection {
 
     public ConfirmedOccurrence confirm(UUID actor, UUID walletId, UUID cardId, UUID seriesId, int index) {
         var purchase = series.confirm(actor, walletId, cardId, seriesId, index);
-        return new ConfirmedOccurrence(purchase.id(), purchase.amount());
+        BigDecimal total = jdbc.queryForObject("select coalesce(sum(amount), 0) from card_purchase "
+                        + "where wallet_id = ? and purchase_group_id = ?", BigDecimal.class,
+                walletId, purchase.purchaseGroupId());
+        return new ConfirmedOccurrence(purchase.id(), total.setScale(2));
     }
 
     public record ConfirmedOccurrence(UUID purchaseId, BigDecimal amount) {
