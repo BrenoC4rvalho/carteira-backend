@@ -2,6 +2,8 @@
 
 ## Em andamento
 
+- Revisão S12-T01: UUID de categoria malformado nas edições de compra e de séries era convertido em erro incorreto; testes HTTP reproduziram a falha e passaram com `400 INVALID_REQUEST`, sem gravar alterações, juntamente com `ApiContractIT`.
+
 - S12-T04: testes HTTP reproduziram a ausência do comprometimento e passaram após implementar despesas por competência, previsões, aporte líquido, metas mínimas/máximas e alertas. Cobertos os dois cenários da spec, pagamentos parciais, parcelas, confirmação, despesa sem meta, histórico de tipo, retirada e estorno. V47 captura os tipos no lançamento e marca transferências antigas como estimadas; o tipo disponível na migração é a aproximação adotada para histórico irrecuperável. `./mvnw -q -Dit.test=MonthlyOverviewIT,CardsIT,DatabaseMigrationIT,ApiContractIT verify` e os testes dirigidos posteriores passaram com Docker.
 
 - S12-T03: V46 cria orçamento por carteira e mês com modo, percentuais, versão e autor. Testes HTTP cobrem sugestão sem gravação, personalizado, receitas dinâmicas, repetição independente, ausência do mês anterior, zero, rateio em centavos, alterações do padrão, acesso e concorrência. `./mvnw -q -Dit.test=MonthlyOverviewIT,BudgetTargetsIT,DatabaseMigrationIT,ApiContractIT verify` passou com Docker: 17 testes sem falhas; teste adicional de concorrência e permissão também passou.

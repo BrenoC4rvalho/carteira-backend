@@ -1018,6 +1018,9 @@ class TransactionsIT {
         assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
         String detail = route + "/" + id(created.body());
         owner.csrf();
+        var malformed = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"categoryId\":\"invalid\"}", "\"0\"");
+        assertThat(malformed.statusCode()).as(malformed.body()).isEqualTo(400);
+        owner.csrf();
         var revision = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"categoryId\":null}", "\"0\"");
         assertThat(revision.statusCode()).as(revision.body()).isEqualTo(200);
         var items = new ObjectMapper().readTree(owner.get(detail).body()).path("occurrences");

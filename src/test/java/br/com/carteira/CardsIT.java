@@ -88,9 +88,15 @@ class CardsIT {
         var foreign = owner.patch(route + "/purchases/" + purchaseId, "{\"categoryId\":\"" + foreignCategory + "\"}", "\"2\"");
         assertThat(foreign.statusCode()).as(foreign.body()).isEqualTo(422);
         owner.csrf();
+        var malformed = owner.patch(route + "/purchases/" + purchaseId, "{\"categoryId\":\"invalid\"}", "\"2\"");
+        assertThat(malformed.statusCode()).as(malformed.body()).isEqualTo(400);
+        owner.csrf();
         var created = owner.post(route + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Plano\",\"amount\":\"20.00\",\"firstDate\":\"2027-01-07\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":3,\"goalCode\":\"COMFORT\",\"categoryId\":\"" + category + "\"}");
         assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
         String detail = route + "/purchase-series/" + id(created.body());
+        owner.csrf();
+        var malformedSeries = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"categoryId\":\"invalid\"}", "\"0\"");
+        assertThat(malformedSeries.statusCode()).as(malformedSeries.body()).isEqualTo(400);
         owner.csrf();
         var revision = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"categoryId\":null}", "\"0\"");
         assertThat(revision.statusCode()).as(revision.body()).isEqualTo(200);

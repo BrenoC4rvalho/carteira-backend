@@ -1,5 +1,6 @@
 package br.com.carteira.cards;
 
+import br.com.carteira.ApiException;
 import br.com.carteira.IdempotencyService;
 import br.com.carteira.VersionGuard;
 import br.com.carteira.wallets.WalletAccess;
@@ -11,6 +12,7 @@ import java.time.LocalDate;
 import java.math.BigDecimal;
 import java.util.UUID;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -94,10 +96,18 @@ class CardSeriesController {
             @PathVariable UUID seriesId, @PathVariable int index,
             @RequestHeader(value = "If-Match", required = false) String ifMatch,
             @RequestBody Map<String, Object> body) {
-        var edit = JSON.convertValue(body, CardSeriesService.OccurrenceEdit.class);
+        var edit = parseEdit(body, CardSeriesService.OccurrenceEdit.class);
         var view = series.editOccurrence((UUID) authentication.getPrincipal(), walletId,
                 cardId, seriesId, index, ifMatch, edit, body.containsKey("categoryId"));
         return ResponseEntity.ok().eTag(VersionGuard.etag(view.version())).body(view);
+    }
+
+    private static <T> T parseEdit(Map<String, Object> body, Class<T> type) {
+        try {
+            return JSON.convertValue(body, type);
+        } catch (IllegalArgumentException error) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "Invalid edit field");
+        }
     }
 
     private static String json(Object value) {
