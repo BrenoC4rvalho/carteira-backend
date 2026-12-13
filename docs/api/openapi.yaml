@@ -4237,8 +4237,30 @@ components:
               code: { type: string }
               percentage: { type: string }
               budgeted: { type: string }
+              expense: { type: string, description: Expenses classified in this goal }
+              actual: { type: string, description: Expenses for consumption goals; net contributions for FINANCIAL_FREEDOM }
+              difference: { type: string }
+              direction: { type: string, enum: [MAXIMUM, MINIMUM] }
+              exceeded: { type: boolean }
         authorId: { type: [string, 'null'], format: uuid }
         version: { type: integer }
+        expenses: { type: string, description: Cash obligations and invoice installments including forecasts }
+        withoutGoal: { type: string, description: Expenses without an applicable goal }
+        netContributions: { type: string, description: Net transfers between checking and investment or reserve }
+        committed: { type: string, description: Expenses plus the positive portion of net contributions }
+        available: { type: [string, 'null'], description: Planned amount minus committed; null if not configured }
+        utilization: { type: [string, 'null'], description: Percentage of budget committed; null when absent or zero }
+        alerts: { type: array, items: { type: string, enum: [BUDGET_EXCEEDED, BUDGET_EXCEEDS_INCOME, GOAL_EXCEEDED] } }
+        contributions:
+          type: array
+          items:
+            type: object
+            properties:
+              transferId: { type: string, format: uuid }
+              date: { type: string, format: date }
+              amount: { type: string, description: Signed contribution or withdrawal }
+              estimated: { type: boolean, description: Historical account type was estimated at migration }
+              reversal: { type: boolean }
     CardPurchaseSeries:
       type: object
       required: [id, cardId, description, mode, amount, firstDate, intervalUnit, intervalCount, count, untilDate, goalCode, categoryId, version, occurrences]

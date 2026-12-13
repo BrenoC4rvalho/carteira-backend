@@ -735,6 +735,8 @@ class CardsIT {
         var january = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get("wallets/" + wallet + "/monthly-overview?month=2027-01").body());
         assertThat(december.path("plannedInvoicesProjected").asText()).isEqualTo("100.01");
         assertThat(january.path("plannedInvoicesProjected").asText()).isEqualTo("200.01");
+        var budgetBefore = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get("wallets/" + wallet + "/budget/months/2027-01").body());
+        assertThat(budgetBefore.path("expenses").asText()).isEqualTo("200.01");
         var predicted = owner.get(route + "/invoices/2027-01/recurring-occurrences");
         assertThat(predicted.statusCode()).as(predicted.body()).isEqualTo(200);
         assertThat(new com.fasterxml.jackson.databind.ObjectMapper().readTree(predicted.body())).hasSize(2);
@@ -750,6 +752,7 @@ class CardsIT {
         january = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get("wallets/" + wallet + "/monthly-overview?month=2027-01").body());
         assertThat(january.path("plannedInvoicesConfirmed").asText()).isEqualTo("100.00");
         assertThat(january.path("plannedInvoicesProjected").asText()).isEqualTo("100.01");
+        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get("wallets/" + wallet + "/budget/months/2027-01").body()).path("expenses").asText()).isEqualTo("200.01");
         owner.csrf();
         assertThat(owner.post(route + "/purchase-series/" + series + "/occurrences/2/confirm", "{}").statusCode()).isEqualTo(201);
         assertThat(jdbc.queryForObject("select count(*) from card_purchase where wallet_id = ? and series_id = ?", Integer.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(6);

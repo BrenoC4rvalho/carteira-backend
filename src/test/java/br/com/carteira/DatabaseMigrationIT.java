@@ -38,6 +38,24 @@ class DatabaseMigrationIT {
     }
 
     @Test
+    void upgradesLegacyTransfersWithEstimatedAccountTypes() {
+        String schema = "upgrade_" + UUID.randomUUID().toString().replace("-", "");
+        Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+                .schemas(schema).target("46").load().migrate();
+        var old = new JdbcTemplate(new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
+        UUID user = UUID.randomUUID(), wallet = UUID.randomUUID(), checking = UUID.randomUUID(), investment = UUID.randomUUID(), transfer = UUID.randomUUID();
+        old.update("insert into " + schema + ".app_user(id,email,password_hash) values (?,?,?)", user, user + "@example.test", "hash");
+        old.update("insert into " + schema + ".wallet(id,owner_user_id,name) values (?,?,?)", wallet, user, "Old");
+        old.update("insert into " + schema + ".bank_account(id,wallet_id,name,account_type) values (?,?,?,'CHECKING')", checking, wallet, "Checking");
+        old.update("insert into " + schema + ".bank_account(id,wallet_id,name,account_type) values (?,?,?,'INVESTMENT')", investment, wallet, "Investment");
+        old.update("insert into " + schema + ".bank_transfer(id,wallet_id,source_account_id,destination_account_id,amount,effective_date,actor_user_id) values (?,?,?,?,20,'2026-12-01',?)", transfer, wallet, checking, investment, user);
+        Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).schemas(schema).load().migrate();
+        assertThat(old.queryForObject("select classification_estimated from " + schema + ".bank_transfer where id = ?", Boolean.class, transfer)).isTrue();
+        old.update("update " + schema + ".bank_account set account_type = 'CHECKING' where id = ?", investment);
+        assertThat(old.queryForObject("select destination_account_type from " + schema + ".bank_transfer where id = ?", String.class, transfer)).isEqualTo("INVESTMENT");
+    }
+
+    @Test
     void upgradesCardRecurrenceToOneInstallmentWithoutChangingExistingPurchases() {
         String schema = "upgrade_" + UUID.randomUUID().toString().replace("-", "");
         Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
