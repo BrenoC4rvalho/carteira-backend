@@ -4,6 +4,7 @@ import br.com.carteira.ApiException;
 import br.com.carteira.AuditService;
 import br.com.carteira.VersionGuard;
 import br.com.carteira.budget.ClassificationAccess;
+import br.com.carteira.schedule.SeriesAlertService;
 import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
@@ -31,16 +32,18 @@ class CardSeriesService {
     private final ClassificationAccess classification;
     private final AuditService audit;
     private final CardPurchaseService purchases;
+    private final SeriesAlertService alerts;
 
     CardSeriesService(JdbcTemplate jdbc, WalletAccess access,
             ClassificationAccess classification, AuditService audit,
-            CardPurchaseService purchases, Clock clock) {
+            CardPurchaseService purchases, Clock clock, SeriesAlertService alerts) {
         this.jdbc = jdbc;
         this.clock = clock;
         this.access = access;
         this.classification = classification;
         this.audit = audit;
         this.purchases = purchases;
+        this.alerts = alerts;
     }
 
     @Transactional
@@ -48,6 +51,9 @@ class CardSeriesService {
         access.requireMember(actor, walletId);
         access.requireActive(walletId);
         requireCard(walletId, cardId);
+        if (input != null && "RECURRING".equals(input.mode()) && input.installments() != null && input.installments() > 1) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_CARD_MODALITY", "Recurring card purchases cannot be combined with installments");
+        }
         if (input == null || !"RECURRING".equals(input.mode())
                 || input.description() == null || input.description().isBlank()
                 || input.description().length() > 255 || input.amount() == null
@@ -351,7 +357,7 @@ class CardSeriesService {
         CardPurchaseService.Purchase purchase = purchases.create(actor, walletId, cardId,
                 new CardPurchaseService.Input(occurrence.description(), occurrence.amount(),
                         occurrence.purchaseDate(), occurrence.goalCode(), occurrence.categoryId(),
-                        row.installments(), occurrence.targetClosingMonth()));
+                        row.installments(), occurrence.targetClosingMonth(), null, null));
         Integer paidInvoices = jdbc.queryForObject("select count(*) from card_purchase p join invoice_payment ip "
                         + "on ip.wallet_id = p.wallet_id and ip.invoice_id = p.invoice_id and ip.reversed_at is null "
                         + "where p.wallet_id = ? and p.purchase_group_id = ?", Integer.class, walletId, purchase.purchaseGroupId());
@@ -396,6 +402,12 @@ class CardSeriesService {
         }
         Row row = rows.getFirst();
         VersionGuard.check(ifMatch, row.version());
+        if (edit != null && edit.installments() != null && edit.installments() > 1) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_CARD_MODALITY", "Recurring card purchases cannot be combined with installments");
+        }
+        if (edit != null && edit.installments() != null && edit.installments() != row.installments()) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_OCCURRENCE_EDIT", "Invalid installments");
+        }
         if (index < 1 || row.count() != null && index > row.count()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_OCCURRENCE_INDEX",
                     "Occurrence index is outside the series");
@@ -498,10 +510,84 @@ class CardSeriesService {
         }
         jdbc.update("update card_purchase_series set version = version + 1 "
                         + "where wallet_id = ? and id = ?", walletId, seriesId);
+        if ("THIS_AND_FUTURE".equals(edit.scope())) {
+            alerts.withdrawCardSuperseded(walletId, seriesId, row.version() + 1);
+        }
         audit.record(actor, walletId, "CARD_OCCURRENCE_EDITED",
                 "card_purchase_series", seriesId, "{}");
         return get(actor, walletId, cardId, seriesId, null, null);
     }
+
+    @Transactional
+    PriceChange changePrice(UUID actor, UUID walletId, UUID cardId, UUID seriesId, String ifMatch,
+            BigDecimal amount, Integer fromIndex, LocalDate effectiveFrom) {
+        access.requireMember(actor, walletId);
+        access.requireActive(walletId);
+        List<UUID> cards = jdbc.query("select id from payment_card where wallet_id = ? and id = ? for update",
+                (rs, n) -> (UUID) rs.getObject(1), walletId, cardId);
+        if (cards.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "CARD_NOT_FOUND", "Card not found");
+        List<Long> versions = jdbc.query("select version from card_purchase_series where wallet_id = ? and card_id = ? and id = ? for update",
+                (rs, n) -> rs.getLong(1), walletId, cardId, seriesId);
+        if (versions.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "CARD_SERIES_NOT_FOUND", "Card purchase series not found");
+        VersionGuard.check(ifMatch, versions.getFirst());
+        if (amount == null || amount.signum() <= 0 || amount.scale() > 2
+                || amount.precision() - amount.scale() > 17
+                || (fromIndex == null) == (effectiveFrom == null) || fromIndex != null && fromIndex < 1) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_CARD_PRICE_CHANGE", "Provide a positive amount and exactly one occurrence selector");
+        }
+        List<Integer> overridden = jdbc.query("select occurrence_index from card_series_exception where wallet_id = ? and series_id = ? and amount is not null",
+                (rs, n) -> rs.getInt(1), walletId, seriesId);
+        Integer last = jdbc.queryForObject("select greatest(coalesce((select max(occurrence_index) from card_series_exception where wallet_id = ? and series_id = ?),0), "
+                        + "coalesce((select max(occurrence_index) from card_purchase where wallet_id = ? and series_id = ?),0), "
+                        + "coalesce((select max(from_index) from card_series_revision where wallet_id = ? and series_id = ?),0))",
+                Integer.class, walletId, seriesId, walletId, seriesId, walletId, seriesId);
+        int lastTracked = last == null ? 0 : last;
+        View initial = get(actor, walletId, cardId, seriesId, null, null);
+        Occurrence pivot = null;
+        if (initial.count() != null) {
+            pivot = eligiblePriceOccurrence(initial.occurrences(), fromIndex, effectiveFrom, overridden);
+        } else if (fromIndex != null) {
+            int bound = Math.max(fromIndex, lastTracked + 1);
+            pivot = eligiblePriceOccurrence(get(actor, walletId, cardId, seriesId, null, null, bound).occurrences(),
+                    fromIndex, null, overridden);
+        } else {
+            List<Boolean> cancellation = jdbc.query("select cancelled from card_series_revision where wallet_id = ? and series_id = ? order by series_version desc limit 1",
+                    (rs, n) -> rs.getBoolean(1), walletId, seriesId);
+            LocalDate horizon = (effectiveFrom.isAfter(initial.firstDate()) ? effectiveFrom : initial.firstDate()).plusYears(120);
+            while (pivot == null) {
+                List<Occurrence> candidates = get(actor, walletId, cardId, seriesId, null, horizon).occurrences();
+                pivot = eligiblePriceOccurrence(candidates, null, effectiveFrom, overridden);
+                int lastSeen = candidates.stream().mapToInt(Occurrence::index).max().orElse(0);
+                if (pivot != null || initial.untilDate() != null && !horizon.isBefore(initial.untilDate())
+                        || !cancellation.isEmpty() && cancellation.getFirst() && lastSeen >= lastTracked) break;
+                try {
+                    horizon = horizon.plusYears(120);
+                } catch (java.time.DateTimeException error) {
+                    break;
+                }
+            }
+        }
+        if (pivot == null) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_CARD_PRICE_CHANGE", "No eligible occurrence");
+        }
+        View changed = editOccurrence(actor, walletId, cardId, seriesId, pivot.index(), ifMatch,
+                new OccurrenceEdit("THIS_AND_FUTURE", "EDIT", amount, null, null, null, null, null, null, null, null), false);
+        alerts.recordCardIncrease(walletId, cardId, seriesId, changed.version(), pivot.index(), pivot.purchaseDate(), pivot.amount(), amount);
+        return new PriceChange(pivot.amount(), amount, amount.subtract(pivot.amount()), pivot.index(), pivot.purchaseDate(), changed.version());
+    }
+
+    private Occurrence eligiblePriceOccurrence(List<Occurrence> candidates, Integer fromIndex,
+            LocalDate effectiveFrom, List<Integer> overridden) {
+        return candidates.stream().filter(item -> (fromIndex == null || item.index() >= fromIndex)
+                        && (effectiveFrom == null || !item.purchaseDate().isBefore(effectiveFrom))
+                        && "PREDICTED".equals(item.status()) && !overridden.contains(item.index()))
+                .findFirst().orElse(null);
+    }
+
+    record PriceChange(@JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal previousAmount,
+                       @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal newAmount,
+                       @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal difference,
+                       int firstOccurrenceIndex, LocalDate firstOccurrenceDate, long version) { }
 
     CardPurchaseService.Purchase confirmForecast(UUID actor, UUID walletId,
             UUID cardId, String forecastId) {
@@ -546,7 +632,7 @@ class CardSeriesService {
     record OccurrenceEdit(String scope, String action, BigDecimal amount,
                           LocalDate purchaseDate, String intervalUnit,
                           Integer intervalCount, String targetClosingMonth, String description, String goalCode,
-                          UUID categoryId) {
+                          UUID categoryId, Integer installments) {
     }
 
     record Occurrence(int index, LocalDate purchaseDate,

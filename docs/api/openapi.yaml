@@ -2936,6 +2936,7 @@ paths:
                   properties:
                     id: { type: string, format: uuid }
                     seriesId: { type: string, format: uuid }
+                    cardId: { type: [string, 'null'], format: uuid, description: Card ID for a card-series alert; null for cash }
                     revisionNumber: { type: integer, format: int64 }
                     firstOccurrenceIndex: { type: integer }
                     firstOccurrenceDate: { type: string, format: date }
@@ -3450,7 +3451,7 @@ paths:
                 intervalCount: { type: integer, minimum: 1, maximum: 120 }
                 count: { type: integer, minimum: 1, maximum: 360 }
                 untilDate: { type: string, format: date }
-                installments: { type: integer, minimum: 1, maximum: 120, default: 1, description: Number of installments in each recurring purchase }
+                installments: { type: integer, minimum: 1, maximum: 1, default: 1, description: New recurring series cannot be combined with installments; legacy series remain readable }
                 goalCode: { type: string, enum: [FIXED_COSTS, COMFORT, GOALS, PLEASURES, KNOWLEDGE, FINANCIAL_FREEDOM] }
                 categoryId: { type: string, format: uuid }
             example: { mode: RECURRING, description: Streaming, amount: '30.00', firstDate: '2027-02-02', intervalUnit: MONTH, intervalCount: 1, count: 3, goalCode: COMFORT }
@@ -3474,8 +3475,8 @@ paths:
           description: Archived wallet or idempotency-key conflict
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: WALLET_ARCHIVED } } }
         '422':
-          description: Invalid series or classification
-          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_CARD_SERIES } } }
+          description: Invalid series, classification or recurring installments
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_CARD_MODALITY } } }
   /api/v1/wallets/{walletId}/cards/{cardId}/purchase-series/{seriesId}:
     get:
       operationId: getCardPurchaseSeries
@@ -3513,6 +3514,53 @@ paths:
         '404':
           description: Wallet, card or series inaccessible
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_SERIES_NOT_FOUND } } }
+  /api/v1/wallets/{walletId}/cards/{cardId}/purchase-series/{seriesId}/price-change:
+    patch:
+      operationId: scheduleCardSeriesPriceChange
+      summary: Schedule a recurring card price change by index or effective date
+      security: [{ accessCookie: [] }]
+      parameters:
+        - { name: walletId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: cardId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: seriesId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: true, schema: { type: string, example: '"0"' } }
+        - { name: X-XSRF-TOKEN, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [newAmount]
+              description: Provide exactly one selector; confirmed and individually overridden amounts are skipped.
+              properties:
+                newAmount: { type: string, example: '120.00' }
+                fromOccurrenceIndex: { type: integer, minimum: 1 }
+                effectiveFrom: { type: string, format: date }
+            example: { newAmount: '120.00', fromOccurrenceIndex: 2 }
+      responses:
+        '200':
+          description: Revision from the first eligible occurrence; previous and confirmed items remain unchanged
+          headers: { ETag: { schema: { type: string, example: '"1"' } } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [previousAmount, newAmount, difference, firstOccurrenceIndex, firstOccurrenceDate, version]
+                properties:
+                  previousAmount: { type: string }
+                  newAmount: { type: string }
+                  difference: { type: string }
+                  firstOccurrenceIndex: { type: integer }
+                  firstOccurrenceDate: { type: string, format: date }
+                  version: { type: integer }
+              example: { previousAmount: '100.00', newAmount: '120.00', difference: '20.00', firstOccurrenceIndex: 2, firstOccurrenceDate: '2027-01-10', version: 1 }
+        '400': { description: Invalid version or date }
+        '401': { description: Unauthenticated }
+        '403': { description: Invalid CSRF token }
+        '404': { description: 'Wallet, card or series inaccessible' }
+        '409': { description: Version conflict or archived wallet }
+        '422': { description: 'Invalid selector, amount, edit scope or no eligible occurrence' }
   /api/v1/wallets/{walletId}/cards/{cardId}/purchase-series/{seriesId}/occurrences/{index}:
     patch:
       operationId: editCardPurchaseSeriesOccurrence
@@ -3558,6 +3606,7 @@ paths:
                 description: { type: string, maxLength: 255 }
                 goalCode: { type: string }
                 categoryId: { type: [string, 'null'], format: uuid, description: Omitted preserves the category; null removes it }
+                installments: { type: integer, description: Values above one are rejected as INVALID_CARD_MODALITY }
                 purchaseDate: { type: string, format: date }
                 targetClosingMonth: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', description: Manual invoice month for THIS_ONLY }
                 intervalUnit: { type: string, enum: [MONTH, YEAR], description: Future scope only; recurrence interval unit }
@@ -3585,7 +3634,7 @@ paths:
           description: Confirmed individual occurrence, stale version or archived wallet
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: CONFIRMED_OCCURRENCE } } }
         '422':
-          description: Invalid edit or THIS_AND_FUTURE for an occurrence in a past month
+          description: Invalid edit, INVALID_CARD_MODALITY or THIS_AND_FUTURE for an occurrence in a past month
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_EDIT_SCOPE } } }
   /api/v1/wallets/{walletId}/cards/{cardId}/purchase-series/{seriesId}/occurrences/{index}/confirm:
     post:

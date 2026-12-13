@@ -44,6 +44,13 @@ class CardPurchaseService {
         if (cards.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "CARD_NOT_FOUND", "Card not found");
         }
+        if (input != null && input.installments() != null && input.installments() > 1
+                && (Boolean.TRUE.equals(input.recurring()) || "RECURRING".equals(input.mode()))) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_CARD_MODALITY", "Recurring card purchases cannot be combined with installments");
+        }
+        if (input != null && (Boolean.TRUE.equals(input.recurring()) || "RECURRING".equals(input.mode()))) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_PURCHASE", "Use the card recurring series endpoint");
+        }
         if (input == null || input.description() == null
                 || input.description().isBlank() || input.description().length() > 255
                 || input.amount() == null || input.amount().signum() <= 0
@@ -222,6 +229,19 @@ class CardPurchaseService {
         access.requireActive(walletId);
         PurchaseRow row = lockActivePurchase(walletId, cardId, purchaseId);
         VersionGuard.check(ifMatch, row.version());
+        Integer recurringCount = jdbc.queryForObject("select count(*) from card_purchase where wallet_id = ? and card_id = ? and id = ? and series_id is not null",
+                Integer.class, walletId, cardId, purchaseId);
+        if (input != null && ((Boolean.TRUE.equals(input.recurring()) || "RECURRING".equals(input.mode()))
+                && (row.installments() > 1 || input.installments() != null && input.installments() > 1)
+                || input.installments() != null && input.installments() > 1 && recurringCount != null && recurringCount > 0)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_CARD_MODALITY", "Recurring card purchases cannot be combined with installments");
+        }
+        if (input != null && (Boolean.TRUE.equals(input.recurring()) || "RECURRING".equals(input.mode()))) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_PURCHASE", "A purchase cannot be converted into a recurring series");
+        }
+        if (input != null && input.installments() != null && input.installments() != row.installments()) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_PURCHASE", "Installments cannot be changed by purchase edit");
+        }
         if (input == null || input.description() == null && input.amount() == null
                 && input.goalCode() == null && !categoryPresent
                 || input.description() != null && (input.description().isBlank()
@@ -314,14 +334,14 @@ class CardPurchaseService {
 
     record Input(String description, BigDecimal amount, LocalDate purchaseDate,
                  String goalCode, UUID categoryId,
-                 Integer installments, String targetClosingMonth) {
+                 Integer installments, String targetClosingMonth, Boolean recurring, String mode) {
     }
 
     record MoveInput(String targetClosingMonth, String reason, Long version) {
     }
 
     record ChangeInput(String description, BigDecimal amount, String goalCode,
-                       UUID categoryId) {
+                       UUID categoryId, Integer installments, Boolean recurring, String mode) {
     }
 
     record Purchase(UUID id, UUID cardId, UUID invoiceId, String description,

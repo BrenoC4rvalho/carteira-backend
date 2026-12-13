@@ -102,6 +102,17 @@ class CardSeriesController {
         return ResponseEntity.ok().eTag(VersionGuard.etag(view.version())).body(view);
     }
 
+    @PatchMapping("/{seriesId}/price-change")
+    ResponseEntity<CardSeriesService.PriceChange> changePrice(Authentication authentication,
+            @PathVariable UUID walletId, @PathVariable UUID cardId, @PathVariable UUID seriesId,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch, @RequestBody PriceRequest request) {
+        var result = series.changePrice((UUID) authentication.getPrincipal(), walletId, cardId, seriesId,
+                ifMatch, request.newAmount(), request.fromOccurrenceIndex(), request.effectiveFrom());
+        return ResponseEntity.ok().eTag(VersionGuard.etag(result.version())).body(result);
+    }
+
+    record PriceRequest(BigDecimal newAmount, Integer fromOccurrenceIndex, LocalDate effectiveFrom) { }
+
     private static <T> T parseEdit(Map<String, Object> body, Class<T> type) {
         try {
             return JSON.convertValue(body, type);

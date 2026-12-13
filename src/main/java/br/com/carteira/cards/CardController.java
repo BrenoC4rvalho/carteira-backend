@@ -104,8 +104,10 @@ class CardController {
             @RequestBody CardPurchaseService.Input input) {
         UUID actor = (UUID) authentication.getPrincipal();
         var result = idempotency.execute(actor, walletId, "CREATE_CARD_PURCHASE", key,
-                cardId + ":" + json(new LegacyPurchaseInput(input.description(), input.amount(), input.purchaseDate(),
-                        input.goalCode(), input.categoryId(), null, input.installments(), input.targetClosingMonth())), () -> {
+                cardId + ":" + (input.recurring() == null && input.mode() == null
+                        ? json(new LegacyPurchaseInput(input.description(), input.amount(), input.purchaseDate(),
+                                input.goalCode(), input.categoryId(), null, input.installments(), input.targetClosingMonth()))
+                        : json(input)), () -> {
                     access.requireMember(actor, walletId);
                     access.requireActive(walletId);
                 }, () -> new IdempotencyService.Result(201,

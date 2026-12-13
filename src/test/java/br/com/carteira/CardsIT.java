@@ -45,6 +45,9 @@ class CardsIT {
     @Autowired
     ControlledClock clock;
 
+    @Autowired
+    br.com.carteira.schedule.DailySeriesProcessor dailyProcessor;
+
     @BeforeEach
     void resetClock() {
         clock.reset();
@@ -701,6 +704,174 @@ class CardsIT {
     }
 
     @Test
+    void cardModalitiesRejectRecurringInstallmentsWhileKeepingLegacySeries() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"2000.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String base = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        var badPurchase = owner.post(base + "/purchases", "{\"description\":\"Inválida\",\"amount\":\"300.00\",\"purchaseDate\":\"2027-01-10\",\"goalCode\":\"KNOWLEDGE\",\"installments\":3,\"recurring\":true}");
+        assertThat(badPurchase.statusCode()).as(badPurchase.body()).isEqualTo(422);
+        assertThat(badPurchase.body()).contains("INVALID_CARD_MODALITY");
+        owner.csrf();
+        var installment = owner.post(base + "/purchases", "{\"description\":\"Parcelada\",\"amount\":\"300.00\",\"purchaseDate\":\"2027-01-10\",\"goalCode\":\"KNOWLEDGE\",\"installments\":3}");
+        assertThat(installment.statusCode()).as(installment.body()).isEqualTo(201);
+        owner.csrf();
+        var badEdit = owner.patch(base + "/purchases/" + id(installment.body()), "{\"recurring\":true}", "\"0\"");
+        assertThat(badEdit.statusCode()).as(badEdit.body()).isEqualTo(422);
+        assertThat(badEdit.body()).contains("INVALID_CARD_MODALITY");
+        owner.csrf();
+        var single = owner.post(base + "/purchases", "{\"description\":\"Única\",\"amount\":\"10.00\",\"purchaseDate\":\"2027-01-10\",\"goalCode\":\"COMFORT\"}");
+        assertThat(single.statusCode()).as(single.body()).isEqualTo(201);
+        String body = "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"300.00\",\"firstDate\":\"2027-01-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":3,\"goalCode\":\"KNOWLEDGE\"}";
+        owner.csrf();
+        var rejected = owner.post(base + "/purchase-series", body.replace("\"count\":3", "\"count\":3,\"installments\":3"));
+        assertThat(rejected.statusCode()).as(rejected.body()).isEqualTo(422);
+        assertThat(rejected.body()).contains("INVALID_CARD_MODALITY");
+        owner.csrf();
+        var excessive = owner.post(base + "/purchase-series", body.replace("\"count\":3", "\"count\":3,\"installments\":121"));
+        assertThat(excessive.statusCode()).as(excessive.body()).isEqualTo(422);
+        assertThat(excessive.body()).contains("INVALID_CARD_MODALITY");
+        owner.csrf();
+        var created = owner.post(base + "/purchase-series", body);
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = id(created.body());
+        owner.csrf();
+        var invalidEdit = owner.patch(base + "/purchase-series/" + series + "/occurrences/1", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"amount\":\"330.00\",\"installments\":3}", "\"0\"");
+        assertThat(invalidEdit.statusCode()).as(invalidEdit.body()).isEqualTo(422);
+        assertThat(invalidEdit.body()).contains("INVALID_CARD_MODALITY");
+        assertThat(owner.get(base + "/purchase-series/" + series).body()).contains("\"version\":0", "\"amount\":\"300.00\"");
+        jdbc.update("update card_purchase_series set installments = 3 where wallet_id = ? and id = ?", UUID.fromString(wallet), UUID.fromString(series));
+        assertThat(owner.get(base + "/purchase-series/" + series).body()).contains("\"installments\":3");
+        owner.csrf();
+        var confirmation = owner.post(base + "/purchase-series/" + series + "/occurrences/1/confirm", "{}");
+        assertThat(confirmation.statusCode()).as(confirmation.body()).isEqualTo(201);
+        owner.csrf();
+        var legacyEdit = owner.patch(base + "/purchases/" + id(confirmation.body()), "{\"amount\":\"110.00\",\"installments\":3}", "\"0\"");
+        assertThat(legacyEdit.statusCode()).as(legacyEdit.body()).isEqualTo(422);
+        assertThat(legacyEdit.body()).contains("INVALID_CARD_MODALITY");
+        assertThat(jdbc.queryForObject("select count(*) from card_purchase where wallet_id = ? and series_id = ?", Integer.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(3);
+    }
+
+    @Test
+    void cardPriceIncreaseSkipsConfirmedAndActivatesOnceInDailyWindow() throws Exception {
+        UUID userId = user();
+        Browser owner = login(userId);
+        Browser outsider = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"2000.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String route = "wallets/" + wallet + "/cards/" + card + "/purchase-series";
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"RECURRING\",\"description\":\"Plano\",\"amount\":\"100.00\",\"firstDate\":\"2027-01-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":4,\"goalCode\":\"COMFORT\"}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = id(created.body());
+        outsider.csrf();
+        assertThat(outsider.patch(route + "/" + series + "/price-change", "{\"newAmount\":\"120.00\",\"fromOccurrenceIndex\":1}", "\"0\"").statusCode()).isEqualTo(404);
+        owner.csrf();
+        assertThat(owner.post(route + "/" + series + "/occurrences/1/confirm", "{}").statusCode()).isEqualTo(201);
+        owner.csrf();
+        var changed = owner.patch(route + "/" + series + "/price-change", "{\"newAmount\":\"120.00\",\"fromOccurrenceIndex\":1}", "\"1\"");
+        assertThat(changed.statusCode()).as(changed.body()).isEqualTo(200);
+        assertThat(changed.body()).contains("\"firstOccurrenceIndex\":2", "2027-02-10");
+        assertThat(owner.get("wallets/" + wallet + "/alerts").body()).isEqualTo("[]");
+        assertThat(outsider.get("wallets/" + wallet + "/alerts").statusCode()).isEqualTo(404);
+        clock.advance(java.time.Duration.ofDays(17));
+        dailyProcessor.processWallet(UUID.fromString(wallet));
+        dailyProcessor.processWallet(UUID.fromString(wallet));
+        owner = login(userId);
+        var alerts = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get("wallets/" + wallet + "/alerts").body());
+        assertThat(alerts).hasSize(1);
+        assertThat(alerts.get(0).path("cardId").asText()).isEqualTo(card);
+        assertThat(alerts.get(0).path("difference").asText()).isEqualTo("20.00");
+        owner.csrf();
+        var cancel = owner.patch(route + "/" + series + "/occurrences/2", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"CANCEL\"}", "\"2\"");
+        assertThat(cancel.statusCode()).as(cancel.body()).isEqualTo(200);
+        assertThat(owner.get("wallets/" + wallet + "/alerts").body()).isEqualTo("[]");
+        assertThat(jdbc.queryForObject("select count(*) from card_purchase where wallet_id = ? and series_id = ?", Integer.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentCardPriceChangesCreateOnlyOneRevisionAndAlert() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"2000.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String route = "wallets/" + wallet + "/cards/" + card + "/purchase-series";
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"RECURRING\",\"description\":\"Plano\",\"amount\":\"100.00\",\"firstDate\":\"2027-01-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":3,\"goalCode\":\"COMFORT\"}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = id(created.body());
+        String path = route + "/" + series + "/price-change";
+        owner.csrf();
+        var one = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try { return owner.patch(path, "{\"newAmount\":\"120.00\",\"fromOccurrenceIndex\":1}", "\"0\"").statusCode(); }
+            catch (Exception error) { throw new RuntimeException(error); }
+        });
+        var two = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try { return owner.patch(path, "{\"newAmount\":\"130.00\",\"fromOccurrenceIndex\":1}", "\"0\"").statusCode(); }
+            catch (Exception error) { throw new RuntimeException(error); }
+        });
+        assertThat(java.util.List.of(one.get(), two.get())).containsExactlyInAnyOrder(200, 409);
+        assertThat(jdbc.queryForObject("select count(*) from card_series_alert where wallet_id = ? and series_id = ?", Integer.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from card_series_revision where wallet_id = ? and series_id = ?", Integer.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(1);
+    }
+
+    @Test
+    void priceChangeByDateFindsEligibleOccurrenceBeyond120Years() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"2000.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String route = "wallets/" + wallet + "/cards/" + card + "/purchase-series";
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"RECURRING\",\"description\":\"Plano\",\"amount\":\"100.00\",\"firstDate\":\"2027-01-10\",\"intervalUnit\":\"YEAR\",\"intervalCount\":120,\"count\":4,\"goalCode\":\"COMFORT\"}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = id(created.body());
+        owner.csrf();
+        assertThat(owner.post(route + "/" + series + "/occurrences/1/confirm", "{}").statusCode()).isEqualTo(201);
+        owner.csrf();
+        assertThat(owner.post(route + "/" + series + "/occurrences/2/confirm", "{}").statusCode()).isEqualTo(201);
+        owner.csrf();
+        var change = owner.patch(route + "/" + series + "/price-change", "{\"newAmount\":\"120.00\",\"effectiveFrom\":\"2027-01-01\"}", "\"2\"");
+        assertThat(change.statusCode()).as(change.body()).isEqualTo(200);
+        assertThat(change.body()).contains("\"firstOccurrenceIndex\":3", "2267-01-10");
+    }
+
+    @Test
+    void cardPriceIncreaseCreatesOneAlertAndPreservesPastOccurrences() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"2000.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String route = "wallets/" + wallet + "/cards/" + card + "/purchase-series";
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"RECURRING\",\"description\":\"Plano\",\"amount\":\"100.00\",\"firstDate\":\"2026-12-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":4,\"goalCode\":\"COMFORT\"}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = id(created.body());
+        owner.csrf();
+        var changed = owner.patch(route + "/" + series + "/price-change", "{\"newAmount\":\"120.00\",\"fromOccurrenceIndex\":2}", "\"0\"");
+        assertThat(changed.statusCode()).as(changed.body()).isEqualTo(200);
+        assertThat(changed.body()).contains("\"previousAmount\":\"100.00\"", "\"newAmount\":\"120.00\"", "\"difference\":\"20.00\"", "2027-01-10");
+        var detail = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get(route + "/" + series).body()).path("occurrences");
+        assertThat(detail.get(0).path("amount").asText()).isEqualTo("100.00");
+        assertThat(detail.get(1).path("amount").asText()).isEqualTo("120.00");
+        var alerts = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get("wallets/" + wallet + "/alerts").body());
+        assertThat(alerts).hasSize(1);
+        assertThat(alerts.get(0).path("cardId").asText()).isEqualTo(card);
+        assertThat(alerts.get(0).path("seriesId").asText()).isEqualTo(series);
+        assertThat(alerts.get(0).path("difference").asText()).isEqualTo("20.00");
+        owner.csrf();
+        var replacement = owner.patch(route + "/" + series + "/price-change", "{\"newAmount\":\"130.00\",\"effectiveFrom\":\"2027-01-01\"}", "\"1\"");
+        assertThat(replacement.statusCode()).as(replacement.body()).isEqualTo(200);
+        var nextAlerts = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get("wallets/" + wallet + "/alerts").body());
+        assertThat(nextAlerts).hasSize(1);
+        assertThat(nextAlerts.get(0).path("difference").asText()).isEqualTo("10.00");
+        assertThat(jdbc.queryForObject("select count(*) from card_series_alert where wallet_id = ? and series_id = ? and withdrawn_at is not null", Integer.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(1);
+    }
+
+    @Test
     void selectedInvoiceShowsRecurringInstallmentMovedBeforePurchaseDate() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
@@ -708,9 +879,10 @@ class CardsIT {
         String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"2000.00\",\"closingDay\":16,\"dueDay\":20}").body());
         String route = "wallets/" + wallet + "/cards/" + card;
         owner.csrf();
-        var created = owner.post(route + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"300.00\",\"firstDate\":\"2028-07-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":1,\"installments\":3,\"goalCode\":\"KNOWLEDGE\"}");
+        var created = owner.post(route + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"300.00\",\"firstDate\":\"2028-07-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":1,\"goalCode\":\"KNOWLEDGE\"}");
         assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
         String series = id(created.body());
+        jdbc.update("update card_purchase_series set installments = 3 where wallet_id = ? and id = ?", UUID.fromString(wallet), UUID.fromString(series));
         owner.csrf();
         var edit = owner.patch(route + "/purchase-series/" + series + "/occurrences/1", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"description\":\"Curso alterado\",\"purchaseDate\":\"2028-07-11\",\"amount\":\"330.00\",\"targetClosingMonth\":\"2027-01\"}", "\"0\"");
         assertThat(edit.statusCode()).as(edit.body()).isEqualTo(200);
@@ -735,9 +907,10 @@ class CardsIT {
         String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"2000.00\",\"closingDay\":16,\"dueDay\":20}").body());
         String route = "wallets/" + wallet + "/cards/" + card;
         owner.csrf();
-        var created = owner.post(route + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"300.00\",\"firstDate\":\"2026-12-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":2,\"installments\":3,\"goalCode\":\"KNOWLEDGE\"}");
+        var created = owner.post(route + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"300.00\",\"firstDate\":\"2026-12-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":2,\"goalCode\":\"KNOWLEDGE\"}");
         assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
         String series = id(created.body());
+        jdbc.update("update card_purchase_series set installments = 3 where wallet_id = ? and id = ?", UUID.fromString(wallet), UUID.fromString(series));
         owner.csrf();
         var edited = owner.patch(route + "/purchase-series/" + series + "/occurrences/1", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"description\":\"Curso revisado\",\"purchaseDate\":\"2026-12-11\"}", "\"0\"");
         assertThat(edited.statusCode()).as(edited.body()).isEqualTo(200);
@@ -788,9 +961,10 @@ class CardsIT {
         var paid = owner.post(route + "/invoices/2027-01/payments", "{\"accountId\":\"" + account + "\",\"amount\":\"20.00\",\"effectiveDate\":\"2026-12-15\"}");
         assertThat(paid.statusCode()).as(paid.body()).isEqualTo(201);
         owner.csrf();
-        var series = owner.post(route + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"300.00\",\"firstDate\":\"2026-12-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"installments\":3,\"goalCode\":\"COMFORT\"}");
+        var series = owner.post(route + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"300.00\",\"firstDate\":\"2026-12-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"goalCode\":\"COMFORT\"}");
         assertThat(series.statusCode()).as(series.body()).isEqualTo(201);
         String seriesId = id(series.body());
+        jdbc.update("update card_purchase_series set installments = 3 where wallet_id = ? and id = ?", UUID.fromString(wallet), UUID.fromString(seriesId));
         owner.csrf();
         var blocked = owner.post(route + "/purchase-series/" + seriesId + "/occurrences/1/confirm", "{}");
         assertThat(blocked.statusCode()).as(blocked.body()).isEqualTo(409);
@@ -804,9 +978,10 @@ class CardsIT {
         owner.csrf();
         String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"2000.00\",\"closingDay\":16,\"dueDay\":20}").body());
         owner.csrf();
-        var created = owner.post("wallets/" + wallet + "/cards/" + card + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"300.01\",\"firstDate\":\"2026-12-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":1,\"installments\":3,\"goalCode\":\"KNOWLEDGE\"}");
+        var created = owner.post("wallets/" + wallet + "/cards/" + card + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"300.01\",\"firstDate\":\"2026-12-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":1,\"goalCode\":\"KNOWLEDGE\"}");
         assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
         String series = id(created.body());
+        jdbc.update("update card_purchase_series set installments = 3 where wallet_id = ? and id = ?", UUID.fromString(wallet), UUID.fromString(series));
         owner.csrf();
         var confirmed = owner.post("wallets/" + wallet + "/recurring-occurrences/confirmations", "{\"month\":\"2026-12\",\"origin\":\"CARD\",\"items\":[{\"seriesId\":\"" + series + "\",\"occurrenceIndex\":1,\"cardId\":\"" + card + "\"}]}");
         assertThat(confirmed.statusCode()).as(confirmed.body()).isEqualTo(200);
@@ -823,10 +998,11 @@ class CardsIT {
         String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"2000.00\",\"closingDay\":16,\"dueDay\":20}").body());
         String route = "wallets/" + wallet + "/cards/" + card;
         owner.csrf();
-        var created = owner.post(route + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"300.01\",\"firstDate\":\"2026-12-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":3,\"installments\":3,\"goalCode\":\"KNOWLEDGE\"}");
+        var created = owner.post(route + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"300.01\",\"firstDate\":\"2026-12-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":3,\"goalCode\":\"KNOWLEDGE\"}");
         assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
         String series = id(created.body());
-        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().readTree(created.body()).path("installments").asInt()).isEqualTo(3);
+        jdbc.update("update card_purchase_series set installments = 3 where wallet_id = ? and id = ?", UUID.fromString(wallet), UUID.fromString(series));
+        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get(route + "/purchase-series/" + series).body()).path("installments").asInt()).isEqualTo(3);
         assertThat(owner.get(route).body()).contains("\"usedLimit\":\"0.00\"");
         var december = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get("wallets/" + wallet + "/monthly-overview?month=2026-12").body());
         var january = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get("wallets/" + wallet + "/monthly-overview?month=2027-01").body());

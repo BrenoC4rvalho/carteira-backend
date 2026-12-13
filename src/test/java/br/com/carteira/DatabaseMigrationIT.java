@@ -38,6 +38,25 @@ class DatabaseMigrationIT {
     }
 
     @Test
+    void cardAlertMigrationPreservesLegacySeriesAndCashAlerts() {
+        String schema = "upgrade_" + UUID.randomUUID().toString().replace("-", "");
+        Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).schemas(schema).target("47").load().migrate();
+        var old = new JdbcTemplate(new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
+        UUID user = UUID.randomUUID(), wallet = UUID.randomUUID(), card = UUID.randomUUID(), other = UUID.randomUUID(), series = UUID.randomUUID(), cash = UUID.randomUUID(), alert = UUID.randomUUID();
+        old.update("insert into " + schema + ".app_user(id,email,password_hash) values (?,?,?)", user, user + "@example.test", "hash");
+        old.update("insert into " + schema + ".wallet(id,owner_user_id,name) values (?,?,?)", wallet, user, "Old");
+        old.update("insert into " + schema + ".payment_card(id,wallet_id,name,credit_limit,closing_day,due_day) values (?,?,?,100,10,20)", card, wallet, "Card");
+        old.update("insert into " + schema + ".payment_card(id,wallet_id,name,credit_limit,closing_day,due_day) values (?,?,?,100,10,20)", other, wallet, "Other");
+        old.update("insert into " + schema + ".card_purchase_series(id,wallet_id,card_id,mode,description,amount,first_date,interval_unit,interval_count,goal_code,installments) values (?,?,?,'RECURRING','Legacy',300,'2027-01-01','MONTH',1,'COMFORT',3)", series, wallet, card);
+        old.update("insert into " + schema + ".transaction_series(id,wallet_id,description,kind,mode,amount,first_date,interval_unit,interval_count,goal_code) values (?,?,'Cash','EXPENSE','RECURRING',100,'2027-01-01','MONTH',1,'COMFORT')", cash, wallet);
+        old.update("insert into " + schema + ".series_alert(id,wallet_id,series_id,revision_number,first_occurrence_index,first_occurrence_date,previous_amount,new_amount,difference) values (?,?,?,1,1,'2027-01-01',100,120,20)", alert, wallet, cash);
+        Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).schemas(schema).load().migrate();
+        assertThat(old.queryForObject("select installments from " + schema + ".card_purchase_series where id = ?", Integer.class, series)).isEqualTo(3);
+        assertThat(old.queryForObject("select count(*) from " + schema + ".series_alert where id = ?", Integer.class, alert)).isEqualTo(1);
+        assertThatThrownBy(() -> old.update("insert into " + schema + ".card_series_price_change(wallet_id,card_id,series_id,revision_number,first_occurrence_index,first_occurrence_date,previous_amount,new_amount) values (?,?,?,1,1,'2027-01-01',100,120)", wallet, other, series)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
     void upgradesLegacyTransfersWithEstimatedAccountTypes() {
         String schema = "upgrade_" + UUID.randomUUID().toString().replace("-", "");
         Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
