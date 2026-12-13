@@ -4217,6 +4217,8 @@ components:
                   dueDate: { type: string, format: date }
                   dueMonth: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
                   goalCode: { type: string }
+                  categoryId: { type: [string, 'null'], format: uuid }
+                  installmentNumber: { type: integer, minimum: 1 }
                   status: { type: string, enum: [PREDICTED] }
     MonthlyBudget:
       type: object
@@ -4278,7 +4280,7 @@ components:
         goalCode: { type: string }
         categoryId: { type: [string, 'null'], format: uuid }
         version: { type: integer, format: int64 }
-        installments: { type: integer, minimum: 1, maximum: 120 }
+        installments: { type: integer, minimum: 1, maximum: 120, description: Omitted in legacy idempotency replays; treat as 1 }
         occurrences:
           type: array
           items:

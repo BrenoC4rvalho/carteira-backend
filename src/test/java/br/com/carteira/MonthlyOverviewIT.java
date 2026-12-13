@@ -76,6 +76,15 @@ class MonthlyOverviewIT {
         assertThat(negativeCash.path("expenses").asText()).isEqualTo("6500.00");
         assertThat(negativeCash.path("committed").asText()).isEqualTo("6500.00");
         assertThat(negativeCash.path("available").asText()).isEqualTo("500.00");
+        var details = json.readTree(owner.get("wallets/" + wallet + "/monthly-overview/items?month=2026-12").body()).path("items");
+        java.math.BigDecimal detailTotal = java.math.BigDecimal.ZERO;
+        for (var item : details) {
+            if ("EXPENSE".equals(item.path("type").asText())) {
+                detailTotal = detailTotal.add(new java.math.BigDecimal(item.path("confirmedAmount").asText()))
+                        .add(new java.math.BigDecimal(item.path("projectedAdditional").asText()));
+            }
+        }
+        assertThat(detailTotal).isEqualByComparingTo(negativeCash.path("expenses").asText());
         assertThat(negativeCash.path("alerts").toString()).contains("BUDGET_EXCEEDS_INCOME").doesNotContain("BUDGET_EXCEEDED");
         var positiveCash = json.readTree(owner.get(budget + "2027-01").body());
         assertThat(positiveCash.path("expenses").asText()).isEqualTo("6000.00");
@@ -154,6 +163,58 @@ class MonthlyOverviewIT {
         assertThat(december.path("withoutGoal").asText()).isEqualTo("25.00");
         var january = json.readTree(owner.get("wallets/" + wallet + "/budget/months/2027-01").body());
         assertThat(january.path("expenses").asText()).isEqualTo("30.00");
+    }
+
+    @Test
+    void budgetOutcomeCanDifferFromActualCashFlow() throws Exception {
+        Browser owner = login(user());
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (String[] scenario : new String[][] {{"5000.00", "6500.00", "7000.00", "500.00"}, {"8000.00", "6000.00", "5000.00", "-1000.00"}}) {
+            owner.csrf();
+            String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+            owner.csrf();
+            String account = id(owner.post("wallets/" + wallet + "/bank-accounts", "{\"name\":\"Conta\",\"confirmOpening\":true}").body());
+            String route = "wallets/" + wallet + "/transactions";
+            owner.csrf();
+            var income = owner.post(route, "{\"description\":\"Renda\",\"type\":\"INCOME\",\"amount\":\"" + scenario[0] + "\",\"plannedDate\":\"2026-12-15\",\"initialSettlement\":{\"accountId\":\"" + account + "\",\"amount\":\"" + scenario[0] + "\",\"effectiveDate\":\"2026-12-15\"}}");
+            assertThat(income.statusCode()).as(income.body()).isEqualTo(201);
+            owner.csrf();
+            var expense = owner.post(route, "{\"description\":\"Despesa\",\"type\":\"EXPENSE\",\"amount\":\"" + scenario[1] + "\",\"plannedDate\":\"2026-12-15\",\"goalCode\":\"COMFORT\",\"initialSettlement\":{\"accountId\":\"" + account + "\",\"amount\":\"" + scenario[1] + "\",\"effectiveDate\":\"2026-12-15\"}}");
+            assertThat(expense.statusCode()).as(expense.body()).isEqualTo(201);
+            owner.csrf();
+            String budget = "wallets/" + wallet + "/budget/months/2026-12";
+            assertThat(owner.put(budget, "{\"mode\":\"CUSTOM\",\"amount\":\"" + scenario[2] + "\"}", "\"0\"").statusCode()).isEqualTo(200);
+            var cash = json.readTree(owner.get("wallets/" + wallet + "/monthly-overview?month=2026-12").body());
+            assertThat(new java.math.BigDecimal(cash.path("cashReceived").asText()).subtract(new java.math.BigDecimal(cash.path("cashPaid").asText())))
+                    .isEqualByComparingTo(new java.math.BigDecimal(scenario[0]).subtract(new java.math.BigDecimal(scenario[1])));
+            assertThat(json.readTree(owner.get(budget).body()).path("available").asText()).isEqualTo(scenario[3]);
+        }
+    }
+
+    @Test
+    void budgetAlertsNeverBlockNewExpensesAndCancellationRemovesForecast() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String budget = "wallets/" + wallet + "/budget/months/2027-01";
+        owner.csrf();
+        assertThat(owner.put(budget, "{\"mode\":\"CUSTOM\",\"amount\":\"0.00\"}", "\"0\"").statusCode()).isEqualTo(200);
+        owner.csrf();
+        var expense = owner.post("wallets/" + wallet + "/transactions", "{\"description\":\"Conta\",\"type\":\"EXPENSE\",\"amount\":\"10.00\",\"plannedDate\":\"2027-01-10\",\"goalCode\":\"COMFORT\"}");
+        assertThat(expense.statusCode()).as(expense.body()).isEqualTo(201);
+        owner.csrf();
+        String route = "wallets/" + wallet + "/transaction-series";
+        var series = owner.post(route, "{\"mode\":\"RECURRING\",\"type\":\"EXPENSE\",\"description\":\"Plano\",\"amount\":\"20.00\",\"firstDate\":\"2027-01-15\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"goalCode\":\"COMFORT\"}");
+        assertThat(series.statusCode()).as(series.body()).isEqualTo(201);
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var before = json.readTree(owner.get(budget).body());
+        assertThat(before.path("expenses").asText()).isEqualTo("30.00");
+        assertThat(before.path("utilization").isNull()).isTrue();
+        assertThat(before.path("alerts").toString()).contains("BUDGET_EXCEEDED");
+        owner.csrf();
+        var cancelled = owner.patch(route + "/" + id(series.body()) + "/occurrences/1", "{\"scope\":\"THIS_ONLY\",\"action\":\"CANCEL\"}", "\"0\"");
+        assertThat(cancelled.statusCode()).as(cancelled.body()).isEqualTo(200);
+        var after = json.readTree(owner.get(budget).body());
+        assertThat(after.path("expenses").asText()).isEqualTo("10.00");
     }
 
     @Test

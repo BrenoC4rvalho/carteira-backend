@@ -211,7 +211,20 @@ class CardSeriesService {
         List<Forecast> forecasts = new ArrayList<>();
         for (UUID seriesId : ids) {
             View view = get(actor, walletId, cardId, seriesId, from, to);
-            for (Occurrence occurrence : view.occurrences()) {
+            List<Occurrence> selected = new ArrayList<>(view.occurrences());
+            if (from != null && to != null) {
+                List<Integer> moved = jdbc.query("select occurrence_index from card_series_exception "
+                                + "where wallet_id = ? and series_id = ? and target_closing_month >= ? and target_closing_month <= ?",
+                        (rs, number) -> rs.getInt(1), walletId, seriesId,
+                        YearMonth.from(from).minusMonths(1).toString(), YearMonth.from(to).toString());
+                for (int index : moved) {
+                    if (selected.stream().noneMatch(item -> item.index() == index)) {
+                        get(actor, walletId, cardId, seriesId, null, null, index).occurrences().stream()
+                                .filter(item -> item.index() == index).findFirst().ifPresent(selected::add);
+                    }
+                }
+            }
+            for (Occurrence occurrence : selected) {
                 if (!"PREDICTED".equals(occurrence.status())) {
                     continue;
                 }

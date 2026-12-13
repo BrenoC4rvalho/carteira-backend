@@ -701,6 +701,27 @@ class CardsIT {
     }
 
     @Test
+    void selectedInvoiceShowsRecurringInstallmentMovedBeforePurchaseDate() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"2000.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        var created = owner.post(route + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"300.00\",\"firstDate\":\"2028-07-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":1,\"installments\":3,\"goalCode\":\"KNOWLEDGE\"}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = id(created.body());
+        owner.csrf();
+        var edit = owner.patch(route + "/purchase-series/" + series + "/occurrences/1", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"targetClosingMonth\":\"2027-01\"}", "\"0\"");
+        assertThat(edit.statusCode()).as(edit.body()).isEqualTo(200);
+        var invoice = owner.get(route + "/invoices/2027-01/recurring-occurrences");
+        assertThat(invoice.statusCode()).as(invoice.body()).isEqualTo(200);
+        assertThat(invoice.body()).contains(series, "100.00", "PREDICTED");
+        var budget = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get("wallets/" + wallet + "/budget/months/2027-01").body());
+        assertThat(budget.path("expenses").asText()).isEqualTo("100.00");
+    }
+
+    @Test
     void recurringInstallmentsRollbackWhenAnInvoiceIsPaid() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());

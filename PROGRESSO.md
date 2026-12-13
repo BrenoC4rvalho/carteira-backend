@@ -2,6 +2,8 @@
 
 ## Em andamento
 
+- Revisão S12-T02/T04: teste HTTP reproduziu previsão ausente ao realocar ocorrência para fatura anterior à data da compra; a consulta de fatura e o orçamento agora resolvem a exceção. Testes também comprovaram caixa efetivo negativo/positivo, cancelamento, limite não bloqueante e reconciliação com o detalhamento. Migração da versão 44 preservou compra e grupo existentes. Testes dirigidos e `ApiContractIT` passaram com Docker.
+
 - Revisão S12-T01: UUID de categoria malformado nas edições de compra e de séries era convertido em erro incorreto; testes HTTP reproduziram a falha e passaram com `400 INVALID_REQUEST`, sem gravar alterações, juntamente com `ApiContractIT`.
 
 - S12-T04: testes HTTP reproduziram a ausência do comprometimento e passaram após implementar despesas por competência, previsões, aporte líquido, metas mínimas/máximas e alertas. Cobertos os dois cenários da spec, pagamentos parciais, parcelas, confirmação, despesa sem meta, histórico de tipo, retirada e estorno. V47 captura os tipos no lançamento e marca transferências antigas como estimadas; o tipo disponível na migração é a aproximação adotada para histórico irrecuperável. `./mvnw -q -Dit.test=MonthlyOverviewIT,CardsIT,DatabaseMigrationIT,ApiContractIT verify` e os testes dirigidos posteriores passaram com Docker.
@@ -53,6 +55,7 @@
 | 09 | Concluída | OPS-01–03; full verify, build, Compose smoke, produção Secure/loopback/segredos; tag `spec-09` após commit de fechamento |
 | 10 | Concluída | S10-T00–T08; relógio controlado, verify, contrato, migração e smoke validados |
 | 11 | Concluída | S11-T01–T03; migrações, recorrências, escopos, verify e smoke Compose validados |
+| 12 | Em andamento | S12-T01–T04 validadas; revisão final e verify pendentes |
 
 ## Tarefas por spec
 
@@ -159,6 +162,10 @@
 | S11-T01 | Categoria única e migração de subcategorias | S11-T01 | S10-T08 | Concluída | Migração PostgreSQL, links antigos, replays, 75 testes de integração e contrato |
 | S11-T02 | Expor dados efetivos de recorrências desde a primeira ocorrência | S11-T02 | S11-T01 | Concluída | 69 testes de integração, projeção sem efeitos financeiros e contrato atualizado |
 | S11-T03 | Editar por mês de referência no fuso da carteira | S11-T03 | S11-T02 | Concluída | 83 testes de integração, Clock, fuso, exceções e proteções |
+| S12-T01 | Categoria opcional e limpeza explícita | S12-T01 | S11-T03 | Concluída | HTTP caixa, recorrência e cartão; 73 regressões sem falhas |
+| S12-T02 | Recorrência parcelada de cartão | S12-T02 | S12-T01 | Concluída | Grupos, faturas, rollback, migração e idempotência |
+| S12-T03 | Orçamento mensal | S12-T03 | S12-T01 | Concluída | Modos, percentuais, centavos e concorrência |
+| S12-T04 | Comprometimento e metas | S12-T04 | S12-T02, S12-T03 | Concluída | Despesas, aportes, migração, alertas e reconciliação |
 
 ## Entregas verificadas
 
@@ -305,8 +312,3 @@
 - A tag `spec-03` fica pendente até a Spec 05 testar vínculo de despesa com subcategoria de outra carteira/categoria, critério BUD-03 cruzado. A mesma regra vale para aceites cruzados da Spec 02.
 - ACC-03 da Spec 04 foi comprovado na S05-T02A; a tag local `spec-04` deve ser criada após o commit dessa tarefa.
 - Auditoria de contrato detectou que os POSTs de abertura de conta e importação de categorias ainda não aplicavam `Idempotency-Key` de ARQ-03; S04-T01D corrigiu ambos antes de transferências.
-
-| S12-T01 | Categoria opcional e limpeza explícita | S12-T01 | S11-T03 | Concluída | HTTP caixa, recorrência e cartão; 73 regressões sem falhas |
-| S12-T02 | Recorrência parcelada de cartão | S12-T02 | S12-T01 | Concluída | Grupos, faturas, rollback, migração e idempotência |
-| S12-T03 | Orçamento mensal | S12-T03 | S12-T01 | Concluída | Modos, percentuais, centavos e concorrência |
-| S12-T04 | Comprometimento e metas | S12-T04 | S12-T02, S12-T03 | Concluída | Despesas, aportes, migração, alertas e reconciliação |

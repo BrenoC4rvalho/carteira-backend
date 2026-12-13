@@ -62,11 +62,16 @@ class DatabaseMigrationIT {
                 .schemas(schema).target("44").load().migrate();
         var old = new JdbcTemplate(new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
         UUID user = UUID.randomUUID(), wallet = UUID.randomUUID(), card = UUID.randomUUID(), series = UUID.randomUUID();
+        UUID invoice = UUID.randomUUID(), purchase = UUID.randomUUID(), group = UUID.randomUUID();
         old.update("insert into " + schema + ".app_user(id,email,password_hash) values (?,?,?)", user, user + "@example.test", "hash");
         old.update("insert into " + schema + ".wallet(id,owner_user_id,name) values (?,?,?)", wallet, user, "Old");
         old.update("insert into " + schema + ".payment_card(id,wallet_id,name,credit_limit,closing_day,due_day) values (?,?,?,100,10,20)", card, wallet, "Card");
         old.update("insert into " + schema + ".card_purchase_series(id,wallet_id,card_id,mode,description,amount,first_date,interval_unit,interval_count,goal_code) values (?,?,?,'RECURRING','Old',20,'2027-01-01','MONTH',1,'COMFORT')", series, wallet, card);
+        old.update("insert into " + schema + ".invoice(id,wallet_id,card_id,closing_month,closing_date,due_date) values (?,?,?,'2027-01','2027-01-10','2027-01-20')", invoice, wallet, card);
+        old.update("insert into " + schema + ".card_purchase(id,wallet_id,card_id,invoice_id,description,amount,purchase_date,goal_code,purchase_group_id,series_id,occurrence_index) values (?,?,?,?,'Old',20,'2027-01-01','COMFORT',?,?,1)", purchase, wallet, card, invoice, group, series);
         Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).schemas(schema).load().migrate();
+        assertThat(old.queryForObject("select purchase_group_id from " + schema + ".card_purchase where id = ?", UUID.class, purchase)).isEqualTo(group);
+        assertThat(old.queryForObject("select amount from " + schema + ".card_purchase where id = ?", java.math.BigDecimal.class, purchase)).isEqualByComparingTo("20.00");
         assertThat(old.queryForObject("select installments from " + schema + ".card_purchase_series where id = ?", Integer.class, series)).isEqualTo(1);
     }
 
