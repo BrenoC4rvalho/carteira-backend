@@ -57,7 +57,8 @@ public class MonthlyCardProjection {
                 }
                 result.add(new RecurringOccurrence("CARD", "EXPENSE", id.seriesId(), item.index(), id.cardId(), item.description(),
                         item.purchaseDate(), item.amount(), item.status().equals("PREDICTED") ? "TO_CONFIRM" : item.status(),
-                        item.purchaseId(), YearMonth.from(closing).toString(), YearMonth.from(due).toString()));
+                        item.purchaseId(), YearMonth.from(closing).toString(), YearMonth.from(due).toString(),
+                        item.goalCode(), item.categoryId(), item.intervalUnit(), item.intervalCount()));
             }
         }
         return List.copyOf(result);
@@ -69,7 +70,8 @@ public class MonthlyCardProjection {
     public record RecurringOccurrence(String origin, String type, UUID seriesId, int occurrenceIndex, UUID cardId, String description,
                                       LocalDate plannedDate, @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
                                       String state, UUID purchaseId,
-                                      String closingMonth, String dueMonth) {
+                                      String closingMonth, String dueMonth, String goalCode, UUID categoryId,
+                                      String intervalUnit, int intervalCount) {
     }
 
     public ConfirmedOccurrence confirm(UUID actor, UUID walletId, UUID cardId, UUID seriesId, int index) {

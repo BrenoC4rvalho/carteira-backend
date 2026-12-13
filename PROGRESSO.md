@@ -2,12 +2,12 @@
 
 ## Em andamento
 
-- Spec 11 em andamento: S11-T01 validada; próxima tarefa S11-T02, seguida por S11-T03.
+- Spec 11 em andamento: S11-T01 e S11-T02 validadas; S11-T03 em andamento.
 - S11-T01: verificar referências e categorias pai antes da remoção; validar banco vazio e atualização da versão 41, histórico financeiro e links antigos.
 - S11-T01 parcial, sem commit: testes de `DatabaseMigrationIT` reproduziram a ausência da remoção e da verificação; V42 não destrutiva verifica os seis grupos de vínculos e mapeia categoria ausente para o pai confiável. `./mvnw -q -Dit.test=DatabaseMigrationIT#preflightMapsMissingCardCategoryToSameWalletParent+migrationRejectsIncompatibleSubcategoryBeforeDroppingData verify` passou com Docker. A remoção física e o teste completo de migração continuam pendentes.
 - S11-T01 parcial: snapshots novos passaram a conter somente categorias; importação ignora subcategorias legadas e remove esse campo de replays antigos, sem alterar efeitos ou hash. Testes HTTP reproduziram os comportamentos antigos e `./mvnw -q -Dit.test=CategoryIT,ApiContractIT verify` passou com Docker. A remoção das rotas e demais campos foi concluída na etapa seguinte.
 - S11-T01 concluída: V42 valida e mapeia vínculos e V43 repete a verificação sob bloqueio antes de remover colunas e tabela. Base vazia e atualização da versão 41 foram testadas com caixa, séries, cartão, fatura, saldos, auditoria e links; vínculo incompatível e escrita entre migrações abortam sem remover a tabela. Rotas e campos operacionais removidos; replays legados normalizados. `./mvnw -q -Dit.test=DatabaseMigrationIT,CategoryIT,ApiContractIT,CardsIT,TransactionsIT,IdempotencyIT verify` passou com Docker: 75 testes, zero falhas ou erros.
-- S11-T02 depende de S11-T01: expor valores efetivos das ocorrências de caixa e cartão sem efeito financeiro.
+- S11-T02 concluída: projeções e detalhes de caixa e cartão retornam classificação, conta ou cartão e periodicidade efetivas desde a primeira ocorrência, inclusive séries sem término após os antigos limites. Os testes HTTP reproduziram campos ausentes e limites artificiais antes da correção e verificam ausência de baixa e cobrança. `./mvnw -q -Dit.test=TransactionsIT,CardsIT,MonthlyOverviewIT,ApiContractIT verify` passou com Docker: 69 testes, zero falhas ou erros.
 - S11-T03 depende de S11-T02: validar escopos pelo mês efetivo no fuso da carteira e preservar campos omitidos e itens protegidos.
 - Contrato de séries recorrentes de caixa: GET retorna `intervalUnit` e `intervalCount` por ocorrência usando a regra resolvida no índice, inclusive projeções, ocorrências materializadas e exceções individuais; parcelas não recebem esses campos. Ocorrências materializadas ainda visíveis sob cancelamento mantêm a última periodicidade definida.
 - Teste HTTP com `Clock` controlado reproduziu a ausência dos campos e passou após a correção, cobrindo mensal, bimestral, anual, revisão futura, exceção de data, alteração de valor e cancelamento. `./mvnw -q -Dit.test=TransactionsIT,ApiContractIT verify` e `./mvnw -q verify` passaram com Docker; Failsafe registrou 103 testes, sem falhas ou erros. Após acrescentar o exemplo OpenAPI, `./mvnw -q -Dit.test=ApiContractIT verify` passou.
@@ -144,7 +144,7 @@
 | S10-T07 | Consulta e confirmação mensal de recorrências | SER/CARD/TX | S10-T04–06 | Concluída | `TransactionsIT` e `CardsIT`: seleção atômica, baixa parcial, concorrência, identidade, mês e fatura |
 | S10-T08 | Sincronizar OpenAPI, guia e aceites finais | API | S10-T02–07 | Concluída | `./mvnw -q verify`, 101 integrações, relógio controlado, contrato, migração, cenário integrado, build e smoke |
 | S11-T01 | Categoria única e migração de subcategorias | S11-T01 | S10-T08 | Concluída | Migração PostgreSQL, links antigos, replays, 75 testes de integração e contrato |
-| S11-T02 | Expor dados efetivos de recorrências desde a primeira ocorrência | S11-T02 | S11-T01 | Aberta | Testes HTTP de caixa/cartão sem baixa ou cobrança confirmada |
+| S11-T02 | Expor dados efetivos de recorrências desde a primeira ocorrência | S11-T02 | S11-T01 | Concluída | 69 testes de integração, projeção sem efeitos financeiros e contrato atualizado |
 | S11-T03 | Editar por mês de referência no fuso da carteira | S11-T03 | S11-T02 | Aberta | Testes HTTP de janeiro, fevereiro e março com Clock controlado |
 
 ## Entregas verificadas

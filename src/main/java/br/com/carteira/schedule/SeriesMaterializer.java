@@ -56,18 +56,27 @@ public class SeriesMaterializer {
                             rs.getBigDecimal(3), rs.getDate(4) == null ? null
                                     : rs.getDate(4).toLocalDate())), walletId, item.id())
                     .forEach(entry -> exceptions.put(entry.getKey(), entry.getValue()));
-            int limit = item.count() == null ? 10000 : item.count();
+            int limit = item.count() != null ? item.count() : selectedIndex != null
+                    ? selectedIndex : Integer.MAX_VALUE;
+            int lastChangedIndex = Math.max(exceptions.keySet().stream().mapToInt(Integer::intValue).max().orElse(0),
+                    revisions.stream().mapToInt(SeriesSchedule.Revision::startIndex).max().orElse(0));
             for (int index = 1; index <= limit; index++) {
                 SeriesSchedule.Plan plan = SeriesSchedule.resolve(item.firstDate(),
                         item.intervalUnit(), item.intervalCount(), item.amount(), index,
                         revisions);
                 if (plan.cancelled()) {
-                    break;
+                    if (index >= lastChangedIndex) {
+                        break;
+                    }
+                    continue;
                 }
                 LocalDate date = plan.date();
                 if (date.isAfter(month.atEndOfMonth())
                         || item.untilDate() != null && date.isAfter(item.untilDate())) {
-                    break;
+                    if (index >= lastChangedIndex) {
+                        break;
+                    }
+                    continue;
                 }
                 if (!YearMonth.from(date).equals(month) || exceptions.containsKey(index)
                         || selectedIndex != null && selectedIndex != index) {

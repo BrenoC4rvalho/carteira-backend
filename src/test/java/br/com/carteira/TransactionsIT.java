@@ -903,6 +903,71 @@ class TransactionsIT {
     }
 
     @Test
+    void unboundedCashRecurrenceRemainsVisibleAfterTenThousandOccurrences() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        var created = owner.post("wallets/" + wallet + "/transaction-series", "{\"mode\":\"RECURRING\","
+                + "\"type\":\"INCOME\",\"description\":\"Plano\",\"amount\":\"20.00\","
+                + "\"firstDate\":\"2027-01-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        var result = owner.get("wallets/" + wallet + "/recurring-occurrences?origin=CASH&month=3000-01");
+        assertThat(result.statusCode()).as(result.body()).isEqualTo(200);
+        assertThat(result.body()).contains("\"occurrenceIndex\":11677", "\"plannedDate\":\"3000-01-10\"");
+        assertThat(jdbc.queryForObject("select count(*) from cash_transaction where wallet_id = ?", Integer.class,
+                UUID.fromString(wallet))).isZero();
+    }
+
+    @Test
+    void recurringCashReadReturnsEffectiveDataWithoutFinancialEffects() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String category = id(owner.post("wallets/" + wallet + "/categories", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts",
+                "{\"name\":\"Banco\",\"confirmOpening\":true}").body());
+        owner.csrf();
+        var created = owner.post("wallets/" + wallet + "/transaction-series", "{\"mode\":\"RECURRING\","
+                + "\"type\":\"EXPENSE\",\"description\":\"Plano\",\"amount\":\"20.00\","
+                + "\"firstDate\":\"2027-01-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":2,"
+                + "\"goalCode\":\"COMFORT\",\"categoryId\":\"" + category
+                + "\",\"suggestedAccountId\":\"" + account + "\"}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String series = id(created.body());
+        JsonNode seriesRead = new ObjectMapper().readTree(owner.get("wallets/" + wallet + "/transaction-series/"
+                + series).body()).path("occurrences").get(0);
+        assertThat(seriesRead.path("categoryId").asText()).isEqualTo(category);
+        assertThat(seriesRead.path("suggestedAccountId").asText()).isEqualTo(account);
+        assertThat(seriesRead.path("goalCode").asText()).isEqualTo("COMFORT");
+        String monthly = "wallets/" + wallet + "/recurring-occurrences?origin=CASH&month=";
+        for (String month : new String[] {"2027-01", "2027-03"}) {
+            JsonNode items = new ObjectMapper().readTree(owner.get(monthly + month).body());
+            assertThat(items).hasSize(1);
+            assertThat(items.get(0).path("seriesId").asText()).isEqualTo(series);
+            assertThat(items.get(0).path("categoryId").asText()).isEqualTo(category);
+            assertThat(items.get(0).path("suggestedAccountId").asText()).isEqualTo(account);
+            assertThat(items.get(0).path("goalCode").asText()).isEqualTo("COMFORT");
+            assertThat(items.get(0).path("intervalUnit").asText()).isEqualTo("MONTH");
+            assertThat(items.get(0).path("intervalCount").asInt()).isEqualTo(2);
+        }
+        owner.csrf();
+        var edited = owner.patch("wallets/" + wallet + "/transaction-series/" + series + "/occurrences/2",
+                "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"goalCode\":\"FIXED_COSTS\"}", "\"0\"");
+        assertThat(edited.statusCode()).as(edited.body()).isEqualTo(200);
+        JsonNode changed = new ObjectMapper().readTree(owner.get(monthly + "2027-03").body());
+        assertThat(changed.get(0).path("goalCode").asText()).isEqualTo("FIXED_COSTS");
+        assertThat(changed.get(0).path("categoryId").asText()).isEqualTo(category);
+        assertThat(changed.get(0).path("suggestedAccountId").asText()).isEqualTo(account);
+        materializer.materializeMonth(UUID.fromString(wallet), YearMonth.parse("2027-01"));
+        assertThat(new ObjectMapper().readTree(owner.get(monthly + "2027-01").body())).hasSize(1);
+        assertThat(jdbc.queryForObject("select count(*) from cash_settlement where wallet_id = ?", Integer.class,
+                UUID.fromString(wallet))).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from bank_entry where wallet_id = ?", Integer.class,
+                UUID.fromString(wallet))).isEqualTo(1);
+    }
+
+    @Test
     void recurringSeriesReturnsEffectiveIntervalPerOccurrence() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());

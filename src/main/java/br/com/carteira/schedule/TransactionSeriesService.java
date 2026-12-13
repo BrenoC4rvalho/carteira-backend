@@ -555,14 +555,16 @@ class TransactionSeriesService {
                     "Provide a date range of at most two years");
         }
         List<SeriesRow> rows = jdbc.query("select description, kind, mode, amount, first_date, "
-                        + "occurrence_count, version, interval_unit, interval_count, until_date "
+                        + "occurrence_count, version, interval_unit, interval_count, until_date, "
+                        + "goal_code, category_id, suggested_account_id "
                         + "from transaction_series "
                         + "where wallet_id = ? and id = ?",
                 (rs, row) -> new SeriesRow(rs.getString(1), rs.getString(2),
                         rs.getString(3), rs.getBigDecimal(4), rs.getDate(5).toLocalDate(),
                         (Integer) rs.getObject(6), rs.getLong(7), rs.getString(8),
                         rs.getInt(9), rs.getDate(10) == null ? null
-                                : rs.getDate(10).toLocalDate()), walletId, id);
+                                : rs.getDate(10).toLocalDate(), rs.getString(11),
+                        (UUID) rs.getObject(12), (UUID) rs.getObject(13)), walletId, id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "SERIES_NOT_FOUND",
                     "Series not found");
@@ -577,7 +579,8 @@ class TransactionSeriesService {
                                 : rs.getDate(4).toLocalDate())), walletId, id)
                 .forEach(entry -> exceptions.put(entry.getKey(), entry.getValue()));
         List<Occurrence> allOccurrences = jdbc.query("select id, occurrence_index, "
-                        + "planned_date, amount, cancelled_at is not null "
+                        + "planned_date, amount, cancelled_at is not null, description, goal_code, "
+                        + "category_id, suggested_account_id "
                         + "from cash_transaction "
                         + "where wallet_id = ? and series_id = ? order by occurrence_index",
                 (rs, number) -> {
@@ -588,20 +591,24 @@ class TransactionSeriesService {
                     return new Occurrence((UUID) rs.getObject(1), index,
                             rs.getDate(3).toLocalDate(), rs.getBigDecimal(4), false,
                             rs.getBoolean(5), plan == null ? null : plan.intervalUnit(),
-                            plan == null ? null : plan.intervalCount());
+                            plan == null ? null : plan.intervalCount(), rs.getString(6), rs.getString(7),
+                            (UUID) rs.getObject(8), (UUID) rs.getObject(9));
                 }, walletId, id);
         List<Occurrence> occurrences = allOccurrences.stream()
                 .filter(item -> from == null || !item.plannedDate().isBefore(from)
                         && !item.plannedDate().isAfter(to)).toList();
         if ("RECURRING".equals(row.mode())) {
             var projections = new java.util.ArrayList<Occurrence>();
-            int limit = row.count() == null ? (from == null ? 12 : 10000) : row.count();
+            int limit = row.count() == null ? (from == null ? 12 : Integer.MAX_VALUE) : row.count();
             int lastChangedIndex = Math.max(exceptions.keySet().stream().mapToInt(Integer::intValue).max().orElse(0),
                     revisions.stream().mapToInt(SeriesSchedule.Revision::startIndex).max().orElse(0));
             for (int index = 1; index <= limit; index++) {
                 SeriesSchedule.Plan plan = SeriesSchedule.resolve(row.firstDate(),
                         row.intervalUnit(), row.intervalCount(), row.amount(), index, revisions);
                 if (plan.cancelled()) {
+                    if (index >= lastChangedIndex) {
+                        break;
+                    }
                     continue;
                 }
                 LocalDate date = plan.date();
@@ -629,10 +636,19 @@ class TransactionSeriesService {
                 }
                 final int occurrenceIndex = index;
                 if (allOccurrences.stream().noneMatch(item -> item.index() == occurrenceIndex)) {
+                    List<ProjectionMetadata> metadataRows = jdbc.query("select description, goal_code, category_id "
+                                    + "from cash_series_metadata_revision where wallet_id = ? and series_id = ? "
+                                    + "and start_index <= ? order by revision_number desc limit 1",
+                            (rs, number) -> new ProjectionMetadata(rs.getString(1), rs.getString(2),
+                                    (UUID) rs.getObject(3)), walletId, id, index);
+                    ProjectionMetadata metadata = metadataRows.isEmpty()
+                            ? new ProjectionMetadata(row.description(), row.goalCode(), row.categoryId())
+                            : metadataRows.getFirst();
                     projections.add(new Occurrence(null, index, date,
                             exception != null && exception.amount() != null
                                     ? exception.amount() : plan.amount(), true, false,
-                            plan.intervalUnit(), plan.intervalCount()));
+                            plan.intervalUnit(), plan.intervalCount(), metadata.description(), metadata.goalCode(),
+                            metadata.categoryId(), row.suggestedAccountId()));
                 }
             }
             projections.addAll(occurrences);
@@ -676,7 +692,8 @@ class TransactionSeriesService {
                       @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
                       boolean projected, boolean cancelled,
                       @JsonInclude(JsonInclude.Include.NON_NULL) String intervalUnit,
-                      @JsonInclude(JsonInclude.Include.NON_NULL) Integer intervalCount) {
+                      @JsonInclude(JsonInclude.Include.NON_NULL) Integer intervalCount,
+                      String description, String goalCode, UUID categoryId, UUID suggestedAccountId) {
     }
 
     record View(UUID id, UUID walletId, String description, String type, String mode,
@@ -692,7 +709,11 @@ class TransactionSeriesService {
 
     private record SeriesRow(String description, String type, String mode, BigDecimal amount,
                              LocalDate firstDate, Integer count, long version,
-                             String intervalUnit, int intervalCount, LocalDate untilDate) {
+                             String intervalUnit, int intervalCount, LocalDate untilDate,
+                             String goalCode, UUID categoryId, UUID suggestedAccountId) {
+    }
+
+    private record ProjectionMetadata(String description, String goalCode, UUID categoryId) {
     }
 
     private record EditRow(String mode, LocalDate firstDate, String intervalUnit,

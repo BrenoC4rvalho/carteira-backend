@@ -2549,6 +2549,10 @@ paths:
                     amount: { type: string, example: '20.00' }
                     description: { type: string }
                     state: { type: string, enum: [TO_CONFIRM, CONFIRMED, CANCELLED] }
+                    goalCode: { type: [string, 'null'] }
+                    categoryId: { type: [string, 'null'], format: uuid }
+                    intervalUnit: { type: string, enum: [MONTH, YEAR] }
+                    intervalCount: { type: integer, minimum: 1 }
                     transactionId: { type: [string, 'null'], format: uuid }
                     suggestedAccountId: { type: [string, 'null'], format: uuid }
                     cardId: { type: string, format: uuid }
@@ -2556,7 +2560,7 @@ paths:
                     closingMonth: { type: string, example: '2027-02' }
                     dueMonth: { type: string, example: '2027-03' }
               example:
-                - { origin: CASH, seriesId: 3770081c-2740-4c90-98e2-62e8dc6fd323, occurrenceIndex: 1, type: EXPENSE, plannedDate: '2027-02-10', amount: '20.00', description: Plano, state: TO_CONFIRM, transactionId: null, suggestedAccountId: null }
+                - { origin: CASH, seriesId: 3770081c-2740-4c90-98e2-62e8dc6fd323, occurrenceIndex: 1, type: EXPENSE, plannedDate: '2027-02-10', amount: '20.00', description: Plano, state: TO_CONFIRM, transactionId: null, suggestedAccountId: null, categoryId: null, goalCode: COMFORT, intervalUnit: MONTH, intervalCount: 1 }
         '400': { description: Invalid month or origin }
         '401': { description: Missing or revoked access session }
         '404': { description: Wallet not found }
@@ -4157,6 +4161,12 @@ components:
               status: { type: string, enum: [PREDICTED, CONFIRMED, CANCELLED] }
               purchaseId: { type: [string, 'null'], format: uuid }
               forecastId: { type: string, description: Stable seriesId:index token for the purchase confirmation route }
+              description: { type: string }
+              goalCode: { type: string }
+              categoryId: { type: [string, 'null'], format: uuid }
+              cardId: { type: string, format: uuid }
+              intervalUnit: { type: string, enum: [MONTH, YEAR] }
+              intervalCount: { type: integer, minimum: 1 }
     CardInvoicePayment:
       type: object
       required: [id, invoiceId, accountId, amount, effectiveDate, reversed, reversedEffectiveDate]
@@ -4284,6 +4294,10 @@ components:
               cancelled: { type: boolean, description: True for a cancelled materialized installment }
               intervalUnit: { type: string, enum: [MONTH, YEAR], description: Effective recurrence interval unit at this index; present for recurring series }
               intervalCount: { type: integer, minimum: 1, description: Effective recurrence interval count at this index; present for recurring series }
+              description: { type: string }
+              goalCode: { type: [string, 'null'] }
+              categoryId: { type: [string, 'null'], format: uuid }
+              suggestedAccountId: { type: [string, 'null'], format: uuid }
         protectedOccurrenceIds:
           type: array
           description: Populated on future revision response for past or paid materialized occurrences retained unchanged

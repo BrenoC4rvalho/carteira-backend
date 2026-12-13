@@ -75,6 +75,11 @@ class CardSeriesService {
 
     View get(UUID actor, UUID walletId, UUID cardId, UUID seriesId,
             LocalDate from, LocalDate to) {
+        return get(actor, walletId, cardId, seriesId, from, to, null);
+    }
+
+    private View get(UUID actor, UUID walletId, UUID cardId, UUID seriesId,
+            LocalDate from, LocalDate to, Integer requestedIndex) {
         access.requireMember(actor, walletId);
         requireCard(walletId, cardId);
         List<Row> rows = jdbc.query("select description, mode, amount, first_date, "
@@ -122,17 +127,15 @@ class CardSeriesService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_SERIES_RANGE",
                     "From must not follow to");
         }
-        int max = row.count() == null ? 360 : row.count();
+        int max = row.count() != null ? row.count() : requestedIndex != null ? requestedIndex
+                : to == null ? 12 : Integer.MAX_VALUE;
+        int lastChangedIndex = Math.max(Math.max(exceptions.keySet().stream().mapToInt(Integer::intValue).max().orElse(0),
+                confirmed.keySet().stream().mapToInt(Integer::intValue).max().orElse(0)),
+                revisions.stream().mapToInt(Revision::fromIndex).max().orElse(0));
         List<Occurrence> occurrences = new ArrayList<>();
         for (int index = 1; index <= max; index++) {
             LocalDate baseDate = date(row.firstDate(), row.intervalUnit(),
                     row.intervalCount(), index);
-            if (row.untilDate() != null && baseDate.isAfter(row.untilDate())) {
-                break;
-            }
-            if (to == null && row.count() == null && index > 12) {
-                break;
-            }
             Revision revision = null;
             for (Revision candidate : revisions) {
                 if (candidate.fromIndex() <= index) {
@@ -149,10 +152,19 @@ class CardSeriesService {
             if (charge != null) {
                 date = charge.purchaseDate();
             }
-            if (from != null && date.isBefore(from)) {
+            if (row.untilDate() != null && date.isAfter(row.untilDate())) {
+                if (index >= lastChangedIndex) {
+                    break;
+                }
                 continue;
             }
             if (to != null && date.isAfter(to)) {
+                if (index >= lastChangedIndex) {
+                    break;
+                }
+                continue;
+            }
+            if (from != null && date.isBefore(from)) {
                 continue;
             }
             UUID purchaseId = charge == null ? null : charge.purchaseId();
@@ -168,7 +180,9 @@ class CardSeriesService {
                     : new SeriesMetadata(charge.description(), charge.goalCode(), charge.categoryId());
             occurrences.add(new Occurrence(index, date, amount.setScale(2),
                     status, purchaseId, seriesId + ":" + index, edit == null ? null : edit.targetClosingMonth(),
-                    metadata.description(), metadata.goalCode(), metadata.categoryId()));
+                    metadata.description(), metadata.goalCode(), metadata.categoryId(), cardId,
+                    revision == null ? row.intervalUnit() : revision.intervalUnit(),
+                    revision == null ? row.intervalCount() : revision.intervalCount()));
         }
         return new View(seriesId, cardId, row.description(), row.mode(),
                 row.amount().setScale(2), row.firstDate(), row.intervalUnit(),
@@ -242,7 +256,7 @@ class CardSeriesService {
                     "Card purchase series not found");
         }
         Row row = rows.getFirst();
-        if (index < 1 || index > 360 || row.count() != null && index > row.count()) {
+        if (index < 1 || row.count() != null && index > row.count()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_OCCURRENCE_INDEX",
                     "Occurrence index is outside the series");
         }
@@ -260,7 +274,7 @@ class CardSeriesService {
                     "Occurrence already has a confirmed purchase");
         }
         Occurrence occurrence = get(actor, walletId, cardId, seriesId,
-                null, LocalDate.MAX).occurrences().stream()
+                null, null, index).occurrences().stream()
                 .filter(item -> item.index() == index).findFirst().orElseThrow();
         if ("CANCELLED".equals(occurrence.status())) {
             throw new ApiException(HttpStatus.CONFLICT, "OCCURRENCE_CANCELLED",
@@ -308,7 +322,7 @@ class CardSeriesService {
         }
         Row row = rows.getFirst();
         VersionGuard.check(ifMatch, row.version());
-        if (index < 1 || index > 360 || row.count() != null && index > row.count()
+        if (index < 1 || row.count() != null && index > row.count()
                 || row.untilDate() != null && date(row.firstDate(), row.intervalUnit(),
                     row.intervalCount(), index).isAfter(row.untilDate())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_OCCURRENCE_INDEX",
@@ -373,7 +387,7 @@ class CardSeriesService {
                     "CANCEL".equals(edit.action()), edit.targetClosingMonth());
         } else {
             Occurrence current = get(actor, walletId, cardId, seriesId,
-                    null, LocalDate.MAX).occurrences().stream()
+                    null, null, index).occurrences().stream()
                     .filter(item -> item.index() == index).findFirst().orElseThrow();
             List<Revision> revisions = jdbc.query("select from_index, start_date, amount, "
                             + "interval_unit, interval_count, cancelled, series_version "
@@ -454,7 +468,8 @@ class CardSeriesService {
     record Occurrence(int index, LocalDate purchaseDate,
                       @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
                       String status, UUID purchaseId, String forecastId, String targetClosingMonth,
-                      String description, String goalCode, UUID categoryId) {
+                      String description, String goalCode, UUID categoryId, UUID cardId,
+                      String intervalUnit, int intervalCount) {
     }
 
     record Forecast(String forecastId, UUID seriesId, int index,
