@@ -2,6 +2,8 @@
 
 ## Em andamento
 
+- Fechamento Spec 12: `./mvnw verify` retornou código 0 com Docker; Failsafe registrou 137 testes, zero falhas, erros ou ignorados; Surefire executou 9 testes e Checkstyle registrou zero violações. `IntegratedScenarioIT` passou. `docker build -t carteira-api:local .` e `bash docker/smoke.sh` retornaram código 0; o smoke validou fluxo HTTP, persistência e restauração isolada. A spec local não rastreada foi preservada.
+
 - Revisão S12-T02: a confirmação mensal de compra parcelada retornava apenas o valor da primeira parcela. Teste HTTP reproduziu 100,01 em vez de 300,01; o total e o item agora retornam o valor integral da ocorrência. Testes dirigidos e contrato passaram com Docker.
 
 - Revisão S12-T02/T04: teste HTTP reproduziu previsão ausente ao realocar ocorrência para fatura anterior à data da compra; a consulta de fatura e o orçamento agora resolvem a exceção. Testes também comprovaram caixa efetivo negativo/positivo, cancelamento, limite não bloqueante e reconciliação com o detalhamento. Migração da versão 44 preservou compra e grupo existentes. Testes dirigidos e `ApiContractIT` passaram com Docker.
@@ -16,7 +18,7 @@
 
 - S12-T01: testes HTTP reproduziram rejeição de `categoryId: null` e preservação incorreta; limpeza individual e futura, preservação por omissão e categoria de outra carteira passaram. `./mvnw -q -Dit.test=TransactionsIT,CardsIT,ApiContractIT verify` passou com Docker: 73 testes sem falhas; após ampliar o teste de isolamento e atualizar o contrato, os testes dirigidos e `ApiContractIT` passaram.
 
-- Spec 12 em andamento: S12-T01 validada; S12-T02 validada; S12-T03 validada; S12-T04 validada; fechamento em andamento; S12-T02 depende de T01; S12-T03 depende da base existente; S12-T04 depende de T02 e T03. Critérios: testes HTTP e migração, documentação, commits locais e verify com Docker antes da tag.
+- Spec 12 concluída: S12-T01–T04, migrações V45–V47, contrato, testes HTTP, verify completo e smoke Compose validados.
 
 - Spec 11 concluída: S11-T01–T03, migrações, contrato, verify completo e smoke Compose validados.
 - S11-T01: verificar referências e categorias pai antes da remoção; validar banco vazio e atualização da versão 41, histórico financeiro e links antigos.
@@ -57,7 +59,7 @@
 | 09 | Concluída | OPS-01–03; full verify, build, Compose smoke, produção Secure/loopback/segredos; tag `spec-09` após commit de fechamento |
 | 10 | Concluída | S10-T00–T08; relógio controlado, verify, contrato, migração e smoke validados |
 | 11 | Concluída | S11-T01–T03; migrações, recorrências, escopos, verify e smoke Compose validados |
-| 12 | Em andamento | S12-T01–T04 validadas; revisão final e verify pendentes |
+| 12 | Concluída | S12-T01–T04; migrações, contratos, verify e smoke Compose validados |
 
 ## Tarefas por spec
 
