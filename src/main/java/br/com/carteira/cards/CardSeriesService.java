@@ -8,6 +8,8 @@ import br.com.carteira.wallets.WalletAccess;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.Clock;
+import java.time.ZoneId;
 import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -24,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 class CardSeriesService {
 
     private final JdbcTemplate jdbc;
+    private final Clock clock;
     private final WalletAccess access;
     private final ClassificationAccess classification;
     private final AuditService audit;
@@ -31,8 +34,9 @@ class CardSeriesService {
 
     CardSeriesService(JdbcTemplate jdbc, WalletAccess access,
             ClassificationAccess classification, AuditService audit,
-            CardPurchaseService purchases) {
+            CardPurchaseService purchases, Clock clock) {
         this.jdbc = jdbc;
+        this.clock = clock;
         this.access = access;
         this.classification = classification;
         this.audit = audit;
@@ -260,12 +264,6 @@ class CardSeriesService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_OCCURRENCE_INDEX",
                     "Occurrence index is outside the series");
         }
-        LocalDate date = date(row.firstDate(), row.intervalUnit(),
-                row.intervalCount(), index);
-        if (row.untilDate() != null && date.isAfter(row.untilDate())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_OCCURRENCE_INDEX",
-                    "Occurrence index is outside the series");
-        }
         Integer existing = jdbc.queryForObject("select count(*) from card_purchase "
                         + "where wallet_id = ? and series_id = ? and occurrence_index = ?",
                 Integer.class, walletId, seriesId, index);
@@ -275,7 +273,8 @@ class CardSeriesService {
         }
         Occurrence occurrence = get(actor, walletId, cardId, seriesId,
                 null, null, index).occurrences().stream()
-                .filter(item -> item.index() == index).findFirst().orElseThrow();
+                .filter(item -> item.index() == index).findFirst().orElseThrow(() ->
+                        new ApiException(HttpStatus.BAD_REQUEST, "INVALID_OCCURRENCE_INDEX", "Occurrence index is outside the series"));
         if ("CANCELLED".equals(occurrence.status())) {
             throw new ApiException(HttpStatus.CONFLICT, "OCCURRENCE_CANCELLED",
                     "Cancelled occurrence cannot be confirmed");
@@ -322,9 +321,7 @@ class CardSeriesService {
         }
         Row row = rows.getFirst();
         VersionGuard.check(ifMatch, row.version());
-        if (index < 1 || row.count() != null && index > row.count()
-                || row.untilDate() != null && date(row.firstDate(), row.intervalUnit(),
-                    row.intervalCount(), index).isAfter(row.untilDate())) {
+        if (index < 1 || row.count() != null && index > row.count()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_OCCURRENCE_INDEX",
                     "Occurrence index is outside the series");
         }
@@ -346,6 +343,16 @@ class CardSeriesService {
                     || !edit.targetClosingMonth().matches("[0-9]{4}-(0[1-9]|1[0-2])"))) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_OCCURRENCE_EDIT",
                     "Provide a valid occurrence edit or cancellation");
+        }
+        Occurrence effective = get(actor, walletId, cardId, seriesId, null, null, index)
+                .occurrences().stream().filter(item -> item.index() == index).findFirst()
+                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "INVALID_OCCURRENCE_INDEX", "Occurrence not found"));
+        LocalDate today = LocalDate.now(clock.withZone(ZoneId.of(jdbc.queryForObject(
+                "select zone_id from wallet where id = ?", String.class, walletId))));
+        if ("THIS_AND_FUTURE".equals(edit.scope())
+                && YearMonth.from(effective.purchaseDate()).isBefore(YearMonth.from(today))) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_EDIT_SCOPE",
+                    "Past months allow individual edits only");
         }
         Integer confirmed = jdbc.queryForObject("select count(*) from card_purchase "
                         + "where wallet_id = ? and series_id = ? and occurrence_index "
@@ -386,9 +393,6 @@ class CardSeriesService {
                     walletId, seriesId, index, edit.amount(), edit.purchaseDate(),
                     "CANCEL".equals(edit.action()), edit.targetClosingMonth());
         } else {
-            Occurrence current = get(actor, walletId, cardId, seriesId,
-                    null, null, index).occurrences().stream()
-                    .filter(item -> item.index() == index).findFirst().orElseThrow();
             List<Revision> revisions = jdbc.query("select from_index, start_date, amount, "
                             + "interval_unit, interval_count, cancelled, series_version "
                             + "from card_series_revision where wallet_id = ? and series_id = ? "
@@ -407,9 +411,11 @@ class CardSeriesService {
                             + "series_version, from_index, start_date, amount, interval_unit, "
                             + "interval_count, cancelled) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     UUID.randomUUID(), walletId, seriesId, row.version() + 1, index,
-                    edit.purchaseDate() == null ? current.purchaseDate()
+                    edit.purchaseDate() == null ? previous == null
+                            ? date(row.firstDate(), row.intervalUnit(), row.intervalCount(), index)
+                            : date(previous.startDate(), previous.intervalUnit(), previous.intervalCount(), index - previous.fromIndex() + 1)
                             : edit.purchaseDate(),
-                    edit.amount() == null ? current.amount() : edit.amount(), unit,
+                    edit.amount() == null ? previous == null ? row.amount() : previous.amount() : edit.amount(), unit,
                     interval, "CANCEL".equals(edit.action()));
         }
         jdbc.update("update card_purchase_series set version = version + 1 "

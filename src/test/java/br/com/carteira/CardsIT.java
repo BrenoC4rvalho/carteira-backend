@@ -490,6 +490,115 @@ class CardsIT {
     }
 
     @Test
+    void recurringScopeUsesExceptionDateWithoutChangingFollowingCalendar() throws Exception {
+        UUID userId = user();
+        clock.advance(java.time.Duration.ofDays(62));
+        Browser owner = login(userId);
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"500.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String route = "wallets/" + wallet + "/cards/" + card + "/purchase-series";
+        String input = "{\"mode\":\"RECURRING\",\"description\":\"Plano\",\"amount\":\"20.00\",\"firstDate\":\"2027-01-07\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":4,\"goalCode\":\"COMFORT\"}";
+        owner.csrf();
+        var created = owner.post(route, input);
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String detail = route + "/" + id(created.body());
+        owner.csrf();
+        var moved = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"purchaseDate\":\"2027-01-20\"}", "\"0\"");
+        assertThat(moved.statusCode()).as(moved.body()).isEqualTo(200);
+        owner.csrf();
+        var blocked = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"amount\":\"30.00\",\"purchaseDate\":\"2027-03-20\"}", "\"1\"");
+        assertThat(blocked.statusCode()).as(blocked.body()).isEqualTo(422);
+        owner.csrf();
+        var movedAgain = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"purchaseDate\":\"2027-02-20\"}", "\"1\"");
+        assertThat(movedAgain.statusCode()).as(movedAgain.body()).isEqualTo(200);
+        owner.csrf();
+        var revised = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"amount\":\"30.00\"}", "\"2\"");
+        assertThat(revised.statusCode()).as(revised.body()).isEqualTo(200);
+        var occurrences = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get(detail).body()).path("occurrences");
+        assertThat(occurrences.get(1).path("purchaseDate").asText()).isEqualTo("2027-02-20");
+        assertThat(occurrences.get(2).path("purchaseDate").asText()).isEqualTo("2027-03-07");
+    }
+
+    @Test
+    void cardRecurrenceEndDateUsesRevisedSchedule() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"500.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String route = "wallets/" + wallet + "/cards/" + card + "/purchase-series";
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"RECURRING\",\"description\":\"Plano\",\"amount\":\"20.00\",\"firstDate\":\"2027-01-07\",\"intervalUnit\":\"MONTH\",\"intervalCount\":2,\"untilDate\":\"2027-06-30\",\"goalCode\":\"COMFORT\"}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String detail = route + "/" + id(created.body());
+        owner.csrf();
+        var revised = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"intervalCount\":1}", "\"0\"");
+        assertThat(revised.statusCode()).as(revised.body()).isEqualTo(200);
+        owner.csrf();
+        var individual = owner.patch(detail + "/occurrences/4", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"amount\":\"25.00\"}", "\"1\"");
+        assertThat(individual.statusCode()).as(individual.body()).isEqualTo(200);
+    }
+
+    @Test
+    void recurringScopeUsesWalletZoneAtMonthBoundary() throws Exception {
+        UUID userId = user();
+        clock.advance(java.time.Duration.between(clock.instant(), java.time.Instant.parse("2027-02-01T01:00:00Z")));
+        Browser owner = login(userId);
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\",\"zoneId\":\"America/Sao_Paulo\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"500.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String route = "wallets/" + wallet + "/cards/" + card + "/purchase-series";
+        String input = "{\"mode\":\"RECURRING\",\"description\":\"Plano\",\"amount\":\"20.00\",\"firstDate\":\"2027-01-07\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":2,\"goalCode\":\"COMFORT\"}";
+        owner.csrf();
+        var created = owner.post(route, input);
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String detail = route + "/" + id(created.body());
+        owner.csrf();
+        var january = owner.patch(detail + "/occurrences/1", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"amount\":\"30.00\"}", "\"0\"");
+        assertThat(january.statusCode()).as(january.body()).isEqualTo(200);
+        clock.advance(java.time.Duration.ofHours(3));
+        owner = login(userId);
+        owner.csrf();
+        var february = owner.patch(detail + "/occurrences/1", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"amount\":\"40.00\"}", "\"1\"");
+        assertThat(february.statusCode()).as(february.body()).isEqualTo(422);
+    }
+
+    @Test
+    void recurringEditScopeUsesEffectiveOccurrenceMonth() throws Exception {
+        UUID userId = user();
+        clock.advance(java.time.Duration.ofDays(62));
+        Browser owner = login(userId);
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"500.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String route = "wallets/" + wallet + "/cards/" + card + "/purchase-series";
+        String input = "{\"mode\":\"RECURRING\",\"description\":\"Plano\",\"amount\":\"20.00\",\"firstDate\":\"2027-01-07\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":4,\"goalCode\":\"COMFORT\"}";
+        owner.csrf();
+        var created = owner.post(route, input);
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String detail = route + "/" + id(created.body());
+        owner.csrf();
+        var blocked = owner.patch(detail + "/occurrences/1", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"amount\":\"30.00\",\"purchaseDate\":\"2027-03-07\"}", "\"0\"");
+        assertThat(blocked.statusCode()).as(blocked.body()).isEqualTo(422);
+        owner.csrf();
+        var past = owner.patch(detail + "/occurrences/1", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"amount\":\"21.00\"}", "\"0\"");
+        assertThat(past.statusCode()).as(past.body()).isEqualTo(200);
+        owner.csrf();
+        var current = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"amount\":\"30.00\"}", "\"1\"");
+        assertThat(current.statusCode()).as(current.body()).isEqualTo(200);
+        var occurrences = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get(detail).body()).path("occurrences");
+        assertThat(occurrences.get(0).path("amount").asText()).isEqualTo("21.00");
+        assertThat(occurrences.get(1).path("amount").asText()).isEqualTo("30.00");
+        assertThat(occurrences.get(2).path("purchaseDate").asText()).isEqualTo("2027-03-07");
+        assertThat(occurrences.get(2).path("intervalCount").asInt()).isEqualTo(1);
+        clock.advance(java.time.Duration.ofDays(14));
+        owner = login(userId);
+        owner.csrf();
+        var previous = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"amount\":\"35.00\"}", "\"2\"");
+        assertThat(previous.statusCode()).as(previous.body()).isEqualTo(422);
+    }
+
+    @Test
     void recurringCardReadReturnsEffectiveDataWithoutConfirmingCharge() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());

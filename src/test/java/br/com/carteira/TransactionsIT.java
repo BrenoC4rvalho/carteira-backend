@@ -919,6 +919,123 @@ class TransactionsIT {
     }
 
     @Test
+    void recurringScopeUsesExceptionDateWithoutChangingFollowingCalendar() throws Exception {
+        UUID userId = user();
+        clock.advance(java.time.Duration.ofDays(62));
+        Browser owner = login(userId);
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        String input = "{\"mode\":\"RECURRING\",\"type\":\"INCOME\",\"description\":\"Plano\",\"amount\":\"20.00\",\"firstDate\":\"2027-01-07\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":4}";
+        owner.csrf();
+        var created = owner.post(route, input);
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String detail = route + "/" + id(created.body());
+        owner.csrf();
+        var moved = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"plannedDate\":\"2027-01-20\"}", "\"0\"");
+        assertThat(moved.statusCode()).as(moved.body()).isEqualTo(200);
+        owner.csrf();
+        var valueOnly = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"amount\":\"22.00\"}", "\"1\"");
+        assertThat(valueOnly.statusCode()).as(valueOnly.body()).isEqualTo(200);
+        assertThat(new ObjectMapper().readTree(owner.get(detail).body()).path("occurrences").get(1).path("plannedDate").asText()).isEqualTo("2027-01-20");
+        owner.csrf();
+        var blocked = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"amount\":\"30.00\",\"plannedDate\":\"2027-03-20\"}", "\"2\"");
+        assertThat(blocked.statusCode()).as(blocked.body()).isEqualTo(422);
+        owner.csrf();
+        var movedAgain = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"plannedDate\":\"2027-02-20\"}", "\"2\"");
+        assertThat(movedAgain.statusCode()).as(movedAgain.body()).isEqualTo(200);
+        owner.csrf();
+        var revised = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"amount\":\"30.00\"}", "\"3\"");
+        assertThat(revised.statusCode()).as(revised.body()).isEqualTo(200);
+        var occurrences = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get(detail).body()).path("occurrences");
+        assertThat(occurrences.get(1).path("plannedDate").asText()).isEqualTo("2027-02-20");
+        assertThat(occurrences.get(2).path("plannedDate").asText()).isEqualTo("2027-03-07");
+    }
+
+    @Test
+    void recurringScopeUsesWalletZoneAtMonthBoundary() throws Exception {
+        UUID userId = user();
+        clock.advance(java.time.Duration.between(clock.instant(), java.time.Instant.parse("2027-02-01T01:00:00Z")));
+        Browser owner = login(userId);
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\",\"zoneId\":\"America/Sao_Paulo\"}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        String input = "{\"mode\":\"RECURRING\",\"type\":\"INCOME\",\"description\":\"Plano\",\"amount\":\"20.00\",\"firstDate\":\"2027-01-07\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":2}";
+        owner.csrf();
+        var created = owner.post(route, input);
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String detail = route + "/" + id(created.body());
+        owner.csrf();
+        var january = owner.patch(detail + "/occurrences/1", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"amount\":\"30.00\"}", "\"0\"");
+        assertThat(january.statusCode()).as(january.body()).isEqualTo(200);
+        clock.advance(java.time.Duration.ofHours(3));
+        owner = login(userId);
+        owner.csrf();
+        var february = owner.patch(detail + "/occurrences/1", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"amount\":\"40.00\"}", "\"1\"");
+        assertThat(february.statusCode()).as(february.body()).isEqualTo(422);
+    }
+
+    @Test
+    void recurringEditScopeUsesEffectiveOccurrenceMonth() throws Exception {
+        UUID userId = user();
+        clock.advance(java.time.Duration.ofDays(62));
+        Browser owner = login(userId);
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        String input = "{\"mode\":\"RECURRING\",\"type\":\"INCOME\",\"description\":\"Plano\",\"amount\":\"20.00\",\"firstDate\":\"2027-01-07\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":4}";
+        owner.csrf();
+        var created = owner.post(route, input);
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String detail = route + "/" + id(created.body());
+        owner.csrf();
+        var blocked = owner.patch(detail + "/occurrences/1", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"amount\":\"30.00\",\"plannedDate\":\"2027-03-07\"}", "\"0\"");
+        assertThat(blocked.statusCode()).as(blocked.body()).isEqualTo(422);
+        owner.csrf();
+        var past = owner.patch(detail + "/occurrences/1", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"amount\":\"21.00\"}", "\"0\"");
+        assertThat(past.statusCode()).as(past.body()).isEqualTo(200);
+        owner.csrf();
+        var current = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"amount\":\"30.00\"}", "\"1\"");
+        assertThat(current.statusCode()).as(current.body()).isEqualTo(200);
+        var occurrences = new com.fasterxml.jackson.databind.ObjectMapper().readTree(owner.get(detail).body()).path("occurrences");
+        assertThat(occurrences.get(0).path("amount").asText()).isEqualTo("21.00");
+        assertThat(occurrences.get(1).path("amount").asText()).isEqualTo("30.00");
+        assertThat(occurrences.get(2).path("plannedDate").asText()).isEqualTo("2027-03-07");
+        assertThat(occurrences.get(2).path("intervalCount").asInt()).isEqualTo(1);
+        clock.advance(java.time.Duration.ofDays(14));
+        owner = login(userId);
+        owner.csrf();
+        var previous = owner.patch(detail + "/occurrences/2", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"amount\":\"35.00\"}", "\"2\"");
+        assertThat(previous.statusCode()).as(previous.body()).isEqualTo(422);
+    }
+
+    @Test
+    void recurringAccountCanBeChangedIndividuallyAndForFollowingOccurrences() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String account = id(owner.post("wallets/" + wallet + "/bank-accounts", "{\"name\":\"A\",\"confirmOpening\":true}").body());
+        owner.csrf();
+        String other = id(owner.post("wallets/" + wallet + "/bank-accounts", "{\"name\":\"B\",\"confirmOpening\":true}").body());
+        String route = "wallets/" + wallet + "/transaction-series";
+        owner.csrf();
+        var created = owner.post(route, "{\"mode\":\"RECURRING\",\"type\":\"INCOME\",\"description\":\"Plano\",\"amount\":\"20.00\",\"firstDate\":\"2027-01-07\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":4,\"suggestedAccountId\":\"" + account + "\"}");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        String detail = route + "/" + id(created.body());
+        owner.csrf();
+        var individual = owner.patch(detail + "/occurrences/1", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"suggestedAccountId\":\"" + other + "\"}", "\"0\"");
+        assertThat(individual.statusCode()).as(individual.body()).isEqualTo(200);
+        owner.csrf();
+        var future = owner.patch(detail + "/occurrences/3", "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"EDIT\",\"suggestedAccountId\":\"" + other + "\"}", "\"1\"");
+        assertThat(future.statusCode()).as(future.body()).isEqualTo(200);
+        var occurrences = new ObjectMapper().readTree(owner.get(detail).body()).path("occurrences");
+        assertThat(occurrences.get(0).path("suggestedAccountId").asText()).isEqualTo(other);
+        assertThat(occurrences.get(1).path("suggestedAccountId").asText()).isEqualTo(account);
+        assertThat(occurrences.get(2).path("suggestedAccountId").asText()).isEqualTo(other);
+        assertThat(occurrences.get(3).path("suggestedAccountId").asText()).isEqualTo(other);
+        materializer.materializeMonth(UUID.fromString(wallet), YearMonth.parse("2027-04"));
+        occurrences = new ObjectMapper().readTree(owner.get(detail).body()).path("occurrences");
+        assertThat(occurrences.get(3).path("suggestedAccountId").asText()).isEqualTo(other);
+    }
+
+    @Test
     void recurringCashReadReturnsEffectiveDataWithoutFinancialEffects() throws Exception {
         Browser owner = login(user());
         String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());

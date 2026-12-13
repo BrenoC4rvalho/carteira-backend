@@ -2775,6 +2775,7 @@ paths:
     patch:
       operationId: changeTransactionSeriesOccurrence
       summary: Edit/cancel projected recurrence or cancel one unpaid installment; owner or member
+      description: For recurring series the effective pre-edit occurrence month is compared with the current month in the wallet time zone. Past months accept THIS_ONLY; current and future months also accept THIS_AND_FUTURE. Settled occurrences and individual exceptions are preserved by future revisions. Omitted fields retain their values.
       security: [{ accessCookie: [] }]
       parameters:
         - name: walletId
@@ -2807,13 +2808,14 @@ paths:
               properties:
                 scope: { type: string, enum: [THIS_ONLY, THIS_AND_FUTURE] }
                 action: { type: string, enum: [EDIT, CANCEL], description: CANCEL with THIS_AND_FUTURE stops future projections; a later EDIT revision at the same pivot may restore them }
-                amount: { type: string, description: Positive replacement amount on EDIT; required for future revision }
+                amount: { type: string, description: Positive replacement amount on EDIT; omitted fields retain their effective values }
                 description: { type: string, maxLength: 255, description: Individual or future occurrence edit }
                 goalCode: { type: string }
                 categoryId: { type: string, format: uuid }
-                plannedDate: { type: string, format: date, description: Replacement date or new anchor on EDIT; future anchor cannot precede pivot }
-                intervalUnit: { type: string, enum: [MONTH, YEAR], description: Required for THIS_AND_FUTURE EDIT }
-                intervalCount: { type: integer, minimum: 1, description: Required for THIS_AND_FUTURE EDIT }
+                suggestedAccountId: { type: string, format: uuid, description: Active account of this wallet }
+                plannedDate: { type: string, format: date, description: Replacement date or new anchor on EDIT; future anchor cannot precede scheduled pivot }
+                intervalUnit: { type: string, enum: [MONTH, YEAR], description: Future scope only; omitted value preserves effective interval }
+                intervalCount: { type: integer, minimum: 1, description: Future scope only; omitted value preserves effective interval }
                 futureTotalAmount: { type: string, description: Required for INSTALLMENTS THIS_AND_FUTURE EDIT; redistributed only over eligible unpaid installments }
             example: { scope: THIS_ONLY, action: EDIT, amount: '25.00', plannedDate: '2027-02-15' }
       responses:
@@ -2838,8 +2840,8 @@ paths:
           description: Version conflict, archived wallet or materialized occurrence
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: VERSION_CONFLICT } } }
         '422':
-          description: Invalid scope, action, index, amount or date
-          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_SERIES } } }
+          description: Invalid data or THIS_AND_FUTURE for an occurrence in a past month
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_EDIT_SCOPE } } }
   /api/v1/wallets/{walletId}/transaction-series/{seriesId}/price-change:
     patch:
       operationId: scheduleTransactionSeriesPriceChange
@@ -3514,6 +3516,7 @@ paths:
     patch:
       operationId: editCardPurchaseSeriesOccurrence
       summary: Edit or cancel one predicted occurrence or this and future occurrences
+      description: The effective pre-edit occurrence month is compared with the current month in the wallet time zone. Past months accept THIS_ONLY; current and future months also accept THIS_AND_FUTURE. Confirmed charges and individual exceptions remain protected.
       security: [{ accessCookie: [] }]
       parameters:
         - name: walletId
@@ -3531,7 +3534,7 @@ paths:
         - name: index
           in: path
           required: true
-          schema: { type: integer, minimum: 1, maximum: 360 }
+          schema: { type: integer, minimum: 1 }
         - name: If-Match
           in: header
           required: true
@@ -3578,11 +3581,11 @@ paths:
           description: Wallet, card or series inaccessible
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 404, code: CARD_SERIES_NOT_FOUND } } }
         '409':
-          description: Confirmed occurrence in affected range, stale version or archived wallet
+          description: Confirmed individual occurrence, stale version or archived wallet
           content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 409, code: CONFIRMED_OCCURRENCE } } }
         '422':
-          description: Invalid edit action or amount
-          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_OCCURRENCE_EDIT } } }
+          description: Invalid edit or THIS_AND_FUTURE for an occurrence in a past month
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, example: { status: 422, code: INVALID_EDIT_SCOPE } } }
   /api/v1/wallets/{walletId}/cards/{cardId}/purchase-series/{seriesId}/occurrences/{index}/confirm:
     post:
       operationId: confirmCardSeriesOccurrence
@@ -3604,7 +3607,7 @@ paths:
         - name: index
           in: path
           required: true
-          schema: { type: integer, minimum: 1, maximum: 360 }
+          schema: { type: integer, minimum: 1 }
         - name: X-XSRF-TOKEN
           in: header
           required: true

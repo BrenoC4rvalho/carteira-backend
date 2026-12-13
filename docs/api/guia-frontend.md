@@ -643,9 +643,9 @@ const futureOccurrences = (await futureResponse.json()).occurrences;
 
 `changeTransactionSeriesOccurrence` permite ao membro ou dono editar (`EDIT`, com `amount` e/ou `plannedDate`) ou cancelar (`CANCEL`) somente uma projeção recorrente (`scope: "THIS_ONLY"`). Envie `If-Match` com a versão atual da série e CSRF; a resposta `200` retorna a visão atualizada e novo `ETag`. A exceção é persistida por índice: editar fevereiro não altera março, e uma ocorrência cancelada não entra no lote mensal. Uma ocorrência já materializada exige edição individual pela rota da movimentação; esta rota responde `409 OCCURRENCE_PROTECTED`. Erros adicionais: `400 INVALID_VERSION`, `401 UNAUTHENTICATED`, `403 CSRF_INVALID`, `404 SERIES_NOT_FOUND`/`WALLET_NOT_FOUND`, `409 VERSION_CONFLICT`/`WALLET_ARCHIVED`, `422 INVALID_SERIES`.
 
-Para alterar a agenda a partir de um índice, use a mesma operação com `scope: "THIS_AND_FUTURE"`, `action: "EDIT"`, `amount`, `plannedDate` (nova âncora), `intervalUnit` e `intervalCount`. Os índices anteriores não mudam; o índice pivô deve ter data futura e a nova âncora não pode anteceder sua data prevista. Uma revisão mantém os mesmos índices de ocorrência. Frequência bimestral usa `MONTH`/`2`; a versão da série aumenta uma vez por revisão.
+Para alterar a agenda a partir de um índice, use a mesma operação com `scope: "THIS_AND_FUTURE"` e `action: "EDIT"`. Os campos omitidos preservam seus valores e a periodicidade efetiva; a nova âncora, quando enviada, não pode anteceder a data prevista na agenda. Os índices anteriores não mudam. Uma revisão mantém os mesmos índices de ocorrência. Frequência bimestral usa `MONTH`/`2`; a versão da série aumenta uma vez por revisão.
 
-O GET de uma série recorrente retorna `intervalUnit` e `intervalCount` em cada ocorrência, conforme a regra vigente no índice. Uma exceção individual de data ou valor mantém a periodicidade da agenda. Para alterar somente o valor de uma ocorrência futura e das seguintes, reutilize a data e a periodicidade lidas no índice; após uma revisão, índices anteriores podem ter intervalo diferente dos posteriores. Os campos não são retornados para parcelas. O exemplo a seguir usa um pivô sem exceção que antecipe sua data; a âncora da revisão continua sujeita à validação de data da agenda.
+O GET de uma série recorrente retorna `intervalUnit` e `intervalCount` em cada ocorrência, conforme a regra vigente no índice. Uma exceção individual de data ou valor mantém a periodicidade da agenda. Para alterar somente o valor de uma ocorrência e das seguintes, envie apenas o novo valor; após uma revisão, índices anteriores podem ter intervalo diferente dos posteriores. Os campos não são retornados para parcelas. O exemplo a seguir usa um pivô sem exceção que antecipe sua data; a âncora da revisão continua sujeita à validação de data da agenda.
 
 Se uma ocorrência materializada continuar visível após o cancelamento futuro da série, sua resposta informa a última periodicidade definida para aquele índice.
 
@@ -668,7 +668,7 @@ if (!response.ok) throw await response.json();
 
 Com `scope: "THIS_AND_FUTURE"` e `action: "CANCEL"`, as projeções a partir do índice pivô deixam a lista ativa. Uma revisão `EDIT` posterior no mesmo pivô pode reativar a agenda; exceções `THIS_ONLY` posteriores permanecem salvas e voltam a ser aplicadas. A ordenação das revisões é pela versão da série, evitando depender do relógio para resolver duas alterações do mesmo índice.
 
-Ao revisar em diante, as ocorrências já materializadas e liquidadas (ou passadas) permanecem com seus valores originais e IDs; a resposta da revisão lista esses IDs em `protectedOccurrenceIds`. O frontend deve sinalizá-los como preservados, não recalculados. Um GET comum devolve `protectedOccurrenceIds: []`.
+Ao revisar em diante, as ocorrências já materializadas e liquidadas (ou de meses passados) permanecem com seus valores originais e IDs; a resposta da revisão lista esses IDs em `protectedOccurrenceIds`. O frontend deve sinalizá-los como preservados, não recalculados. Um GET comum devolve `protectedOccurrenceIds: []`.
 
 Para parcelamento, `changeTransactionSeriesOccurrence` aceita `scope: "THIS_ONLY"` e `action: "CANCEL"` em parcela ainda não liquidada. A resposta mantém `totalAmount` histórico, todos os índices/números e marca apenas a parcela cancelada com `cancelled: true`; ela deixa de compor a previsão ativa. Use o `ETag` atualizado para a próxima edição. Parcela já liquidada retorna `409 OCCURRENCE_PROTECTED`, e repetição com nova versão de parcela já cancelada retorna `409 OCCURRENCE_UNAVAILABLE`.
 
@@ -676,7 +676,7 @@ Para recalcular parcelas futuras, envie `scope: "THIS_AND_FUTURE"`, `action: "ED
 
 Se alguma parcela futura já tiver uma baixa ativa, ela não participa do novo total. O `200` lista seu ID em `protectedOccurrenceIds`, preserva seu valor e não altera o diário bancário; o novo total é dividido apenas entre as demais parcelas elegíveis.
 
-`scheduleTransactionSeriesPriceChange` usa `PATCH W/transaction-series/{seriesId}/price-change` com `newAmount` e `fromOccurrenceIndex` para alterar o valor de uma recorrência a partir do índice informado, sem mudar a agenda. Envie cookies, CSRF e `If-Match` da série. O `200` expõe `previousAmount`, `newAmount`, `difference`, `firstOccurrenceIndex`, `firstOccurrenceDate` e a nova versão/`ETag`. No exemplo da Spec 06, índice 12 (dezembro de 2026) mantém 20,00; índice 13 (10/01/2027) passa a 100,00, diferença de 80,00. Índice ausente/inválido ou ocorrência pivô passada retorna `422 INVALID_SERIES`; versão antiga retorna `409 VERSION_CONFLICT`.
+`scheduleTransactionSeriesPriceChange` usa `PATCH W/transaction-series/{seriesId}/price-change` com `newAmount` e `fromOccurrenceIndex` para alterar o valor de uma recorrência a partir do índice informado, sem mudar a agenda. Envie cookies, CSRF e `If-Match` da série. O `200` expõe `previousAmount`, `newAmount`, `difference`, `firstOccurrenceIndex`, `firstOccurrenceDate` e a nova versão/`ETag`. No exemplo da Spec 06, índice 12 (dezembro de 2026) mantém 20,00; índice 13 (10/01/2027) passa a 100,00, diferença de 80,00. Índice ausente/inválido retorna `422 INVALID_SERIES`; pivô em mês anterior retorna `422 INVALID_EDIT_SCOPE`; versão antiga retorna `409 VERSION_CONFLICT`.
 
 Quando `newAmount` é maior e a primeira ocorrência afetada cai entre hoje e o fim do próximo mês no fuso da carteira, o mesmo comando gera um alerta interno único por série/revisão. `listActiveAlerts` (`GET W/alerts`) permite ao dono e membro consultar esses alertas; não há corpo nem cabeçalhos especiais no GET além dos cookies de autenticação. O `200` é uma lista (possivelmente vazia) de `{id, seriesId, revisionNumber, firstOccurrenceIndex, firstOccurrenceDate, previousAmount, newAmount, difference}`. Sem sessão: `401 UNAUTHENTICATED`; sem acesso à carteira: `404 WALLET_NOT_FOUND`.
 
@@ -966,7 +966,7 @@ if (!editForecast.ok) throw await editForecast.json();
 const seriesVersion = editForecast.headers.get('ETag');
 ```
 
-Na mesma rota `PATCH W/cards/{cardId}/purchase-series/{seriesId}/occurrences/{index}`, `scope: "THIS_AND_FUTURE"` cria uma revisão a partir do índice indicado. `action: "EDIT"` aceita novo `amount`, `purchaseDate` para o primeiro índice afetado, `intervalUnit` e/ou `intervalCount`; os demais seguem o novo intervalo. `action: "CANCEL"` cancela o índice e todos os futuros. Exceções `THIS_ONLY` anteriores prevalecem por índice; se qualquer ocorrência no alcance já foi confirmada, retorna `409 CONFIRMED_OCCURRENCE` e nada muda. A versão da série aumenta e o novo `ETag` deve ser usado na próxima edição. Outros erros e autenticação seguem as regras da edição individual acima.
+Na mesma rota `PATCH W/cards/{cardId}/purchase-series/{seriesId}/occurrences/{index}`, `scope: "THIS_AND_FUTURE"` cria uma revisão a partir do índice indicado. `action: "EDIT"` aceita novo `amount`, `purchaseDate` para o primeiro índice afetado, `intervalUnit` e/ou `intervalCount`; os demais seguem o novo intervalo. `action: "CANCEL"` cancela o índice e todos os futuros. Exceções `THIS_ONLY` anteriores prevalecem por índice; cobranças já confirmadas permanecem preservadas; edição individual de cobrança confirmada retorna `409 CONFIRMED_OCCURRENCE`. A versão da série aumenta e o novo `ETag` deve ser usado na próxima edição. Outros erros e autenticação seguem as regras da edição individual acima.
 
 ```ts
 const reviseFuture = await authenticatedFetch(
@@ -1071,3 +1071,17 @@ Uma revisão `THIS_AND_FUTURE` da recorrência de caixa também aceita descriç�
 A edição individual ou futura de recorrência de cartão aceita descrição e classificação; exceções individuais permanecem após revisões futuras e a compra confirmada usa os dados editados.
 
 Revisões futuras de séries de cartão preservam compras já confirmadas; elas mantêm data, valor e classificação próprios.
+
+### Escopo de edição de recorrências (Spec 11)
+
+Caixa e cartão comparam o mês da data efetiva **antes** do PATCH com o mês corrente no fuso da carteira. Em mês anterior, apenas `THIS_ONLY` é aceito; `THIS_AND_FUTURE` retorna `422 INVALID_EDIT_SCOPE` sem alterar a série. No mês corrente e em meses futuros, ambos são aceitos, inclusive para um dia já transcorrido dentro do mês corrente. A data enviada no corpo não muda a elegibilidade. Parcelas mantêm suas regras próprias.
+
+Por exemplo, em 15/02/2027, consulte as ocorrências pelo GET da série e envie com CSRF e `If-Match` da versão lida:
+
+| Ocorrência efetiva | Corpo PATCH possível |
+| --- | --- |
+| 07/01/2027 | `{ "scope": "THIS_ONLY", "action": "EDIT", "amount": "21.00" }` |
+| 07/02/2027 | `{ "scope": "THIS_AND_FUTURE", "action": "EDIT", "amount": "30.00" }` |
+| 07/03/2027 | `{ "scope": "THIS_ONLY", "action": "EDIT", "amount": "25.00" }` ou `THIS_AND_FUTURE` |
+
+No caixa, `suggestedAccountId` permite trocar a conta prevista por uma conta ativa da mesma carteira em qualquer escopo. A leitura mensal e o GET da série informam a conta efetiva; o cartão vinculado é exposto nas ocorrências de cartão. Exceções individuais mantêm precedência e lançamentos liquidados ou cobranças confirmadas preservam seus dados; o caixa lista os IDs protegidos na resposta da revisão. Consultar ou editar uma previsão não cria baixa nem cobrança.
