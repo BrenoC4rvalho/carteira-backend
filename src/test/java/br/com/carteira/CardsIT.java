@@ -53,6 +53,69 @@ class CardsIT {
         clock.reset();
     }
 
+    @Test
+    void cardPreferenceCanBeChangedRemovedAndIsScopedToUserAndWallet() throws Exception {
+        UUID ownerId = user();
+        UUID memberId = user();
+        Browser owner = login(ownerId);
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String otherWallet = id(owner.post("wallets", "{\"name\":\"Outra\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Principal\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":16,\"dueDay\":20}").body());
+        owner.csrf();
+        String secondCard = id(owner.post("wallets/" + wallet + "/cards",
+                "{\"name\":\"Alternativo\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":16,\"dueDay\":20}").body());
+        owner.csrf();
+        String foreignCard = id(owner.post("wallets/" + otherWallet + "/cards",
+                "{\"name\":\"Externo\",\"creditLimit\":\"500.00\","
+                        + "\"closingDay\":16,\"dueDay\":20}").body());
+        String preference = "wallets/" + wallet + "/card-preference";
+        assertThat(owner.get(preference).body()).contains("\"cardId\":null");
+
+        owner.csrf();
+        assertThat(owner.put(preference, "{\"cardId\":\"" + card + "\"}").statusCode())
+                .isEqualTo(200);
+        assertThat(owner.get(preference).body()).contains(card);
+        owner.csrf();
+        assertThat(owner.put(preference, "{\"cardId\":\"" + secondCard + "\"}").statusCode())
+                .isEqualTo(200);
+        assertThat(owner.get(preference).body()).contains(secondCard);
+
+        owner.csrf();
+        String invalid = owner.put(preference, "{\"cardId\":\"" + foreignCard + "\"}").body();
+        assertThat(invalid).contains("CARD_NOT_FOUND");
+        assertThat(owner.get(preference).body()).contains(secondCard);
+
+        jdbc.update("insert into wallet_member(wallet_id, user_id, joined_at) values (?, ?, now())",
+                UUID.fromString(wallet), memberId);
+        Browser member = login(memberId);
+        member.csrf();
+        assertThat(member.put(preference, "{\"cardId\":\"" + card + "\"}").statusCode())
+                .isEqualTo(200);
+        assertThat(member.get(preference).body()).contains(card);
+        assertThat(owner.get(preference).body()).contains(secondCard);
+        assertThat(owner.get("wallets/" + otherWallet + "/card-preference").body())
+                .contains("\"cardId\":null");
+
+        Browser stranger = login(user());
+        assertThat(stranger.get(preference).statusCode()).isEqualTo(404);
+        stranger.csrf();
+        assertThat(stranger.put(preference, "{\"cardId\":\"" + card + "\"}").statusCode())
+                .isEqualTo(404);
+
+        member.csrf();
+        assertThat(member.delete(preference).statusCode()).isEqualTo(204);
+        assertThat(member.get(preference).body()).contains("\"cardId\":null");
+        assertThat(owner.get(preference).body()).contains(secondCard);
+        owner.csrf();
+        assertThat(owner.delete(preference).statusCode()).isEqualTo(204);
+        assertThat(owner.get(preference).body()).contains("\"cardId\":null");
+    }
+
     @Autowired
     JdbcTemplate jdbc;
 
@@ -974,11 +1037,13 @@ class CardsIT {
         String purchase = jdbc.queryForObject("select id from card_purchase where wallet_id = ? and series_id = ? and occurrence_index = 1 and installment_number = 2", UUID.class, UUID.fromString(wallet), UUID.fromString(series)).toString();
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
         var original = json.readTree(owner.get(route + "/invoices/2026-12/recurring-occurrences").body()).get(0);
+        assertThat(original.path("goalCode").asText()).isEqualTo("KNOWLEDGE");
         assertThat(original.path("occurrenceDescription").asText()).isEqualTo("Curso persistido");
         assertThat(original.path("occurrenceDate").isTextual()).isTrue();
         assertThat(original.path("occurrenceDate").asText()).isEqualTo("2026-12-11");
         assertThat(original.path("occurrenceTotalAmount").asText()).isEqualTo("305.00");
         assertThat(original.path("amount").asText()).isEqualTo("105.00");
+        assertThat(owner.get(route + "/invoices/2026-12").body()).contains("\"goalCode\":\"KNOWLEDGE\"");
         owner.csrf();
         var moved = owner.post(route + "/purchases/" + purchase + "/move-invoice", "{\"targetClosingMonth\":\"2029-02\",\"reason\":\"Realocação\",\"version\":0}");
         assertThat(moved.statusCode()).as(moved.body()).isEqualTo(200);
@@ -1484,7 +1549,7 @@ class CardsIT {
                         + "\"purchaseDate\":\"2027-02-28\","
                         + "\"goalCode\":\"COMFORT\"}").statusCode()).isEqualTo(201);
         assertThat(owner.get(route + "/invoices/2027-02").body())
-                .contains("\"paymentStatus\":\"PARTIAL\"",
+                .contains("\"paymentStatus\":\"PARTIAL\"", "\"goalCode\":\"KNOWLEDGE\"",
                         "\"openBalance\":\"10.00\"");
         assertThat(owner.get(route).body()).contains("\"usedLimit\":\"110.00\"");
     }
@@ -1547,6 +1612,14 @@ class CardsIT {
                     HttpResponse.BodyHandlers.ofString());
         }
 
+        HttpResponse<String> put(String path, String json) throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("Content-Type", "application/json")
+                    .header("X-XSRF-TOKEN", csrf)
+                    .PUT(HttpRequest.BodyPublishers.ofString(json)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+
         HttpResponse<String> patch(String path, String json, String version) throws Exception {
             return client.send(HttpRequest.newBuilder(base.resolve(path))
                     .header("Content-Type", "application/json")
@@ -1561,6 +1634,12 @@ class CardsIT {
                     .header("X-XSRF-TOKEN", csrf)
                     .header("If-Match", version)
                     .DELETE().build(), HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> delete(String path) throws Exception {
+            return client.send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("X-XSRF-TOKEN", csrf).DELETE().build(),
+                    HttpResponse.BodyHandlers.ofString());
         }
     }
 }
