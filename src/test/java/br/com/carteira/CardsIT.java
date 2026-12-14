@@ -899,6 +899,56 @@ class CardsIT {
     }
 
     @Test
+    void invoiceBatchConfirmsOnlyItsPendingOriginsIncludingDifferentOccurrenceMonth() throws Exception {
+        Browser owner = login(user());
+        String wallet = id(owner.post("wallets", "{\"name\":\"Casa\"}").body());
+        owner.csrf();
+        String card = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Visa\",\"creditLimit\":\"2000.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        String route = "wallets/" + wallet + "/cards/" + card;
+        owner.csrf();
+        String series = id(owner.post(route + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Curso\",\"amount\":\"30.00\",\"firstDate\":\"2026-12-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":2,\"goalCode\":\"KNOWLEDGE\"}").body());
+        jdbc.update("update card_purchase_series set installments = 3 where wallet_id = ? and id = ?", UUID.fromString(wallet), UUID.fromString(series));
+        owner.csrf();
+        String otherSeries = id(owner.post(route + "/purchase-series", "{\"mode\":\"RECURRING\",\"description\":\"Outra fatura\",\"amount\":\"15.00\",\"firstDate\":\"2026-12-10\",\"intervalUnit\":\"MONTH\",\"intervalCount\":1,\"count\":1,\"goalCode\":\"KNOWLEDGE\"}").body());
+        owner.csrf();
+        var moved = owner.patch(route + "/purchase-series/" + series + "/occurrences/1", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"targetClosingMonth\":\"2027-02\"}", "\"0\"");
+        assertThat(moved.statusCode()).as(moved.body()).isEqualTo(200);
+        owner.csrf();
+        var movedOther = owner.patch(route + "/purchase-series/" + otherSeries + "/occurrences/1", "{\"scope\":\"THIS_ONLY\",\"action\":\"EDIT\",\"targetClosingMonth\":\"2027-05\"}", "\"0\"");
+        assertThat(movedOther.statusCode()).as(movedOther.body()).isEqualTo(200);
+        owner.csrf();
+        String request = "{\"month\":\"2026-12\",\"origin\":\"CARD\",\"cardId\":\"" + card
+                + "\",\"closingMonth\":\"2027-02\",\"items\":[]}";
+        String key = UUID.randomUUID().toString();
+        var result = owner.post("wallets/" + wallet + "/recurring-occurrences/confirmations", request, key);
+        assertThat(result.statusCode()).as(result.body()).isEqualTo(200);
+        assertThat(result.body()).contains("\"count\":2", series);
+        owner.csrf();
+        assertThat(owner.post("wallets/" + wallet + "/recurring-occurrences/confirmations", request, key).body()).isEqualTo(result.body());
+        assertThat(owner.get(route + "/invoices/2027-02/recurring-occurrences").body()).contains("CONFIRMED");
+        assertThat(owner.get(route + "/invoices/2027-05/recurring-occurrences").body()).contains(otherSeries, "PREDICTED");
+        assertThat(jdbc.queryForObject("select count(*) from card_purchase where wallet_id = ? and series_id = ? and occurrence_index = 1", Integer.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(3);
+        assertThat(jdbc.queryForObject("select count(*) from card_purchase where wallet_id = ? and series_id = ? and occurrence_index = 2", Integer.class, UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(3);
+        owner.csrf();
+        String otherCard = id(owner.post("wallets/" + wallet + "/cards", "{\"name\":\"Outro\",\"creditLimit\":\"1000.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        owner.csrf();
+        var other = owner.post("wallets/" + wallet + "/recurring-occurrences/confirmations",
+                "{\"month\":\"2026-12\",\"origin\":\"CARD\",\"cardId\":\"" + otherCard
+                        + "\",\"closingMonth\":\"2027-02\",\"items\":[]}");
+        assertThat(other.statusCode()).as(other.body()).isEqualTo(200);
+        assertThat(other.body()).contains("\"count\":0");
+        owner.csrf();
+        String foreignWallet = id(owner.post("wallets", "{\"name\":\"Outra carteira\"}").body());
+        owner.csrf();
+        String foreignCard = id(owner.post("wallets/" + foreignWallet + "/cards", "{\"name\":\"Alheio\",\"creditLimit\":\"1000.00\",\"closingDay\":16,\"dueDay\":20}").body());
+        owner.csrf();
+        var foreign = owner.post("wallets/" + wallet + "/recurring-occurrences/confirmations",
+                "{\"month\":\"2026-12\",\"origin\":\"CARD\",\"cardId\":\"" + foreignCard
+                        + "\",\"closingMonth\":\"2027-02\",\"items\":[]}");
+        assertThat(foreign.statusCode()).as(foreign.body()).isEqualTo(404);
+    }
+
+    @Test
     void invoiceRecurringItemsExposePersistedOriginAfterDistantMove() throws Exception {
         Browser owner = login(user());
         Browser outsider = login(user());

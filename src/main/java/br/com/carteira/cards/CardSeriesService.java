@@ -24,7 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-class CardSeriesService {
+public class CardSeriesService {
 
     private final JdbcTemplate jdbc;
     private final Clock clock;
@@ -258,7 +258,7 @@ class CardSeriesService {
         return forecasts;
     }
 
-    List<InvoiceOccurrence> invoiceOccurrences(UUID actor, UUID walletId, UUID cardId, String monthText) {
+    public List<InvoiceOccurrence> invoiceOccurrences(UUID actor, UUID walletId, UUID cardId, String monthText) {
         access.requireMember(actor, walletId);
         requireCard(walletId, cardId);
         YearMonth month;
@@ -300,7 +300,7 @@ class CardSeriesService {
         return List.copyOf(result);
     }
 
-    record InvoiceOccurrence(UUID invoiceId, String closingMonth, UUID seriesId, int occurrenceIndex,
+    public record InvoiceOccurrence(UUID invoiceId, String closingMonth, UUID seriesId, int occurrenceIndex,
                              UUID purchaseId, UUID purchaseGroupId, int installmentNumber,
                              @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
                              String goalCode, UUID categoryId, String status, String occurrenceDescription,

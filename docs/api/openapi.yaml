@@ -2567,7 +2567,7 @@ paths:
   /api/v1/wallets/{walletId}/recurring-occurrences/confirmations:
     post:
       operationId: confirmRecurringOccurrences
-      summary: Atomically confirm explicitly selected occurrences from one origin
+      summary: Atomically confirm selected occurrences, or all pending card origins in one invoice
       security: [{ accessCookie: [] }]
       parameters:
         - { name: walletId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -2585,7 +2585,10 @@ paths:
                 origin: { type: string, enum: [CASH, CARD] }
                 accountId: { type: string, format: uuid }
                 effectiveDate: { type: string, format: date }
+                cardId: { type: string, format: uuid, description: Required for invoice scoped CARD confirmation. }
+                closingMonth: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', description: When supplied with origin CARD, the server resolves every pending eligible origin linked to this card invoice. The occurrence month is not used to select origins. }
                 items:
+                  description: For invoice scoped CARD confirmation, send an empty array; the server resolves all pending origins. Legacy month scoped requests continue to provide explicit items.
                   type: array
                   items:
                     type: object

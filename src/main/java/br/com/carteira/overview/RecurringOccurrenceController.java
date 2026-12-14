@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import br.com.carteira.cards.MonthlyCardProjection;
+import br.com.carteira.cards.CardSeriesService;
 import br.com.carteira.schedule.MonthlySeriesProjection;
 import br.com.carteira.wallets.WalletAccess;
 import java.time.YearMonth;
@@ -42,16 +43,18 @@ class RecurringOccurrenceController {
     private final WalletAccess access;
     private final MonthlySeriesProjection cash;
     private final MonthlyCardProjection cards;
+    private final CardSeriesService cardSeries;
     private final RecurringCashConfirmation confirmations;
     private final IdempotencyService idempotency;
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
     RecurringOccurrenceController(WalletAccess access, MonthlySeriesProjection cash, MonthlyCardProjection cards,
-            RecurringCashConfirmation confirmations, IdempotencyService idempotency, JdbcTemplate jdbc, Clock clock) {
+            RecurringCashConfirmation confirmations, CardSeriesService cardSeries, IdempotencyService idempotency, JdbcTemplate jdbc, Clock clock) {
         this.access = access;
         this.cash = cash;
         this.cards = cards;
+        this.cardSeries = cardSeries;
         this.confirmations = confirmations;
         this.idempotency = idempotency;
         this.jdbc = jdbc;
@@ -97,12 +100,27 @@ class RecurringOccurrenceController {
             throw invalid();
         }
         if ((!"CASH".equals(request.origin()) && !"CARD".equals(request.origin()))
-                || request.items() == null || request.items().isEmpty() || request.items().size() > 100
+                || request.items() == null
+                || (request.closingMonth() == null && request.items().isEmpty())
+                || request.items().size() > 100
                 || request.items().stream().anyMatch(item -> item == null || item.seriesId() == null
                         || item.occurrenceIndex() < 1 || "CARD".equals(request.origin()) && item.cardId() == null)) {
             throw invalid();
         }
-        List<Item> ordered = new ArrayList<>(request.items());
+        List<Item> requested = new ArrayList<>(request.items());
+        if ("CARD".equals(request.origin()) && request.closingMonth() != null) {
+            if (request.cardId() == null) throw invalid();
+            YearMonth closing;
+            try { closing = YearMonth.parse(request.closingMonth()); }
+            catch (RuntimeException exception) { throw invalid(); }
+            access.requireMember(actor, walletId);
+            requested = cardSeries.invoiceOccurrences(actor, walletId, request.cardId(), closing.toString()).stream()
+                    .filter(found -> "PREDICTED".equals(found.status()))
+                    .map(found -> new Item(found.seriesId(), found.occurrenceIndex(), request.cardId(), null, null))
+                    .distinct().toList();
+            if (requested.isEmpty()) return new ConfirmationResult(0, BigDecimal.ZERO, List.of());
+        }
+        List<Item> ordered = new ArrayList<>(requested);
         ordered.sort(Comparator.comparing(Item::seriesId).thenComparingInt(Item::occurrenceIndex));
         if (ordered.stream().map(item -> item.seriesId() + ":" + item.occurrenceIndex()).distinct().count()
                 != ordered.size()) {
@@ -118,14 +136,20 @@ class RecurringOccurrenceController {
         jdbc.query("select id from " + table + " where wallet_id = ? and id = any(?) order by id for update",
                 (rs, row) -> (UUID) rs.getObject(1), walletId, seriesIds);
         var cashItems = "CASH".equals(request.origin()) ? cash.occurrences(actor, walletId, month) : List.<MonthlySeriesProjection.Occurrence>of();
-        var cardItems = "CARD".equals(request.origin()) ? cards.occurrences(actor, walletId, month, null)
+        var cardItems = "CARD".equals(request.origin()) && request.closingMonth() == null ? cards.occurrences(actor, walletId, month, null)
                 : List.<MonthlyCardProjection.RecurringOccurrence>of();
         for (Item item : ordered) {
-            boolean eligible = "CASH".equals(request.origin()) ? cashItems.stream().anyMatch(found ->
-                    found.seriesId().equals(item.seriesId()) && found.occurrenceIndex() == item.occurrenceIndex()
-                            && found.state().equals("TO_CONFIRM")) : cardItems.stream().anyMatch(found ->
-                    found.seriesId().equals(item.seriesId()) && found.occurrenceIndex() == item.occurrenceIndex()
-                            && found.cardId().equals(item.cardId()) && found.state().equals("TO_CONFIRM"));
+            boolean eligible;
+            if ("CARD".equals(request.origin()) && request.closingMonth() != null) {
+                eligible = true; // invoiceOccurrences supplied only pending origins from this exact invoice.
+            } else if ("CASH".equals(request.origin())) {
+                eligible = cashItems.stream().anyMatch(found -> found.seriesId().equals(item.seriesId())
+                        && found.occurrenceIndex() == item.occurrenceIndex() && found.state().equals("TO_CONFIRM"));
+            } else {
+                eligible = cardItems.stream().anyMatch(found -> found.seriesId().equals(item.seriesId())
+                        && found.occurrenceIndex() == item.occurrenceIndex() && found.cardId().equals(item.cardId())
+                        && found.state().equals("TO_CONFIRM"));
+            }
             if (!eligible) {
                 throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "OCCURRENCE_UNAVAILABLE",
                         "Selected occurrence is unavailable: " + item.seriesId() + ":" + item.occurrenceIndex());
@@ -166,7 +190,8 @@ class RecurringOccurrenceController {
     }
 
     record Item(UUID seriesId, int occurrenceIndex, UUID cardId, UUID accountId, LocalDate effectiveDate) { }
-    record ConfirmationRequest(String month, String origin, UUID accountId, LocalDate effectiveDate, List<Item> items) { }
+    record ConfirmationRequest(String month, String origin, UUID accountId, LocalDate effectiveDate, List<Item> items,
+                               UUID cardId, String closingMonth) { }
     record ConfirmedItem(UUID seriesId, int occurrenceIndex, UUID resultId,
                          @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount, String state) { }
     record ConfirmationResult(int count, @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal totalAmount,
