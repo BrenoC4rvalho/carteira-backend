@@ -3668,7 +3668,7 @@ paths:
             example: { scope: THIS_ONLY, action: EDIT, amount: '35.00', purchaseDate: '2027-03-04' }
       responses:
         '200':
-          description: Series with updated projections and new version; existing individual exceptions remain
+          description: Series with updated projections and new version; confirmed purchases are never reversed, and protectedPurchaseIds lists the active purchases preserved by THIS_AND_FUTURE cancellation
           headers:
             ETag: { schema: { type: string, example: '"1"' } }
           content: { application/json: { schema: { $ref: '#/components/schemas/CardPurchaseSeries' } } }
@@ -4372,7 +4372,7 @@ components:
               reversal: { type: boolean }
     CardPurchaseSeries:
       type: object
-      required: [id, cardId, description, mode, amount, firstDate, intervalUnit, intervalCount, count, untilDate, goalCode, categoryId, version, occurrences]
+      required: [id, cardId, description, mode, amount, firstDate, intervalUnit, intervalCount, count, untilDate, goalCode, categoryId, version, occurrences, protectedPurchaseIds]
       properties:
         id: { type: string, format: uuid }
         cardId: { type: string, format: uuid }
@@ -4406,6 +4406,10 @@ components:
               cardId: { type: string, format: uuid }
               intervalUnit: { type: string, enum: [MONTH, YEAR] }
               intervalCount: { type: integer, minimum: 1 }
+        protectedPurchaseIds:
+          type: array
+          description: Confirmed purchases preserved by a THIS_AND_FUTURE cancellation response
+          items: { type: string, format: uuid }
     CardInvoicePayment:
       type: object
       required: [id, invoiceId, accountId, amount, effectiveDate, reversed, reversedEffectiveDate]

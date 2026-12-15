@@ -200,7 +200,7 @@ public class CardSeriesService {
         return new View(seriesId, cardId, row.description(), row.mode(),
                 row.amount().setScale(2), row.firstDate(), row.intervalUnit(),
                 row.intervalCount(), row.count(), row.untilDate(), row.goalCode(),
-                row.categoryId(), row.version(), row.installments(), occurrences);
+                row.categoryId(), row.version(), row.installments(), occurrences, List.of());
     }
 
     List<Forecast> forecasts(UUID actor, UUID walletId, UUID cardId) {
@@ -515,7 +515,15 @@ public class CardSeriesService {
         }
         audit.record(actor, walletId, "CARD_OCCURRENCE_EDITED",
                 "card_purchase_series", seriesId, "{}");
-        return get(actor, walletId, cardId, seriesId, null, null);
+        View changed = get(actor, walletId, cardId, seriesId, null, null);
+        if ("CANCEL".equals(edit.action()) && "THIS_AND_FUTURE".equals(edit.scope())) {
+            List<UUID> protectedIds = jdbc.query("select id from card_purchase where wallet_id = ? "
+                            + "and series_id = ? and occurrence_index >= ? and cancelled_at is null "
+                            + "order by occurrence_index, id",
+                    (rs, number) -> (UUID) rs.getObject(1), walletId, seriesId, index);
+            return changed.withProtectedPurchaseIds(protectedIds);
+        }
+        return changed;
     }
 
     @Transactional
@@ -653,7 +661,13 @@ public class CardSeriesService {
                 @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal amount,
                 LocalDate firstDate, String intervalUnit, int intervalCount,
                 Integer count, LocalDate untilDate, String goalCode, UUID categoryId,
-                long version, int installments, List<Occurrence> occurrences) {
+                long version, int installments, List<Occurrence> occurrences,
+                List<UUID> protectedPurchaseIds) {
+        View withProtectedPurchaseIds(List<UUID> ids) {
+            return new View(id, cardId, description, mode, amount, firstDate, intervalUnit,
+                    intervalCount, count, untilDate, goalCode, categoryId, version,
+                    installments, occurrences, ids);
+        }
     }
 
     private record Row(String description, String mode, BigDecimal amount,

@@ -1347,8 +1347,7 @@ class CardsIT {
         assertThat(owner.post(seriesRoute + "/occurrences/3/confirm", "{}")
                 .statusCode()).isEqualTo(409);
         owner.csrf();
-        assertThat(owner.post(seriesRoute + "/occurrences/1/confirm", "{}")
-                .statusCode()).isEqualTo(201);
+        assertThat(owner.post(seriesRoute + "/occurrences/1/confirm", "{}").statusCode()).isEqualTo(201);
         owner.csrf();
         assertThat(owner.patch(seriesRoute + "/occurrences/1",
                 "{\"scope\":\"THIS_ONLY\",\"action\":\"CANCEL\"}", "\"3\"")
@@ -1385,13 +1384,15 @@ class CardsIT {
         assertThat(future.body()).contains("\"version\":2", "2027-03-05",
                 "2027-04-05", "2027-05-05", "\"amount\":\"45.00\"");
         owner.csrf();
-        assertThat(owner.post(seriesRoute + "/occurrences/1/confirm", "{}")
-                .statusCode()).isEqualTo(201);
+        var confirmedPurchase = owner.post(seriesRoute + "/occurrences/1/confirm", "{}");
+        assertThat(confirmedPurchase.statusCode()).as(confirmedPurchase.body()).isEqualTo(201);
+        String confirmedPurchaseId = id(confirmedPurchase.body());
         owner.csrf();
         var cancelFromConfirmed = owner.patch(seriesRoute + "/occurrences/1",
                 "{\"scope\":\"THIS_AND_FUTURE\",\"action\":\"CANCEL\"}", "\"3\"");
         assertThat(cancelFromConfirmed.statusCode()).as(cancelFromConfirmed.body()).isEqualTo(200);
-        assertThat(cancelFromConfirmed.body()).contains("\"status\":\"CONFIRMED\"", "\"status\":\"CANCELLED\"");
+        assertThat(cancelFromConfirmed.body()).contains("\"status\":\"CONFIRMED\"", "\"status\":\"CANCELLED\"",
+                "\"protectedPurchaseIds\":[\"" + confirmedPurchaseId + "\"]");
         assertThat(jdbc.queryForObject("select count(*) from card_purchase where wallet_id = ? and series_id = ? "
                         + "and occurrence_index = 1 and cancelled_at is null", Integer.class,
                 UUID.fromString(wallet), UUID.fromString(series))).isEqualTo(1);

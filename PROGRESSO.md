@@ -1,5 +1,11 @@
 # Progresso da implementação
 
+## Cancelamento de recorrências — validação backend
+- Reaproveitado o `PATCH .../occurrences/{index}` existente para cancelamento individual e a partir de um índice em séries de caixa e cartão. A API já valida carteira, permissão de membro, cartão, ETag e bloqueia `THIS_AND_FUTURE` para ocorrência de mês passado; o cancelamento cria exceção/revisão sem estornar liquidações ou compras.
+- Resposta da série de cartão agora inclui `protectedPurchaseIds` (vazio por padrão; no cancelamento futuro lista compras ativas confirmadas preservadas). Caixa já retornava `protectedOccurrenceIds` para registros liquidados preservados. OpenAPI atualizado.
+- `./mvnw -q -Dtest=br.com.carteira.CardsIT,br.com.carteira.TransactionsIT test` passou; o teste de cancelamento futuro de cartão confirma status CONFIRMED preservado e ID em `protectedPurchaseIds`. `./mvnw -q -Dtest=br.com.carteira.ApiContractIT test` passou.
+- API local reconstruída com `docker compose up -d --build`, porém readiness via `127.0.0.1:8080` falha com curl 7; novas chamadas Docker retornam `permission denied` no socket, impedindo validar o serviço publicado no runner.
+
 ## Em andamento
 
 - Modalidades e reajustes de cartão: Única, Parcelada e Recorrente passam a ser exclusivas; criação e edição rejeitam `installments > 1` com recorrência por `422 INVALID_CARD_MODALITY`, sem gravação. A regra substitui a combinação da Spec 12 para novos dados; séries e grupos legados seguem consultáveis e confirmáveis, com parcelas, vencimentos e limite preservados.
